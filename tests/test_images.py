@@ -65,15 +65,24 @@ class ImageLabels(unittest.TestCase):
                 func(c, object(), device="cpu")
 
     def test_native_records(self):
-        from validation.replay_models import CASES, replay
+        from validation.replay_models import CASES, replay, summarize
 
+        results = {}
         for key in CASES:
             with self.subTest(key=key):
-                result = replay(key)
+                result = results[key] = replay(key)
                 if result["resolved"]:
                     self.assertEqual(result["candidates"], result["blocks"])
                     self.assertLess(result["max_abs"]["image_blocks_eV_A2"], 1e-8)
                 self.assertLess(result["max_abs"]["commensurate_eV_A2"], 1e-8)
+
+        if len(results) == len(CASES):
+            # The same image table can have direct and skew references.
+            summary = summarize(results)
+            self.assertEqual(summary["reference_sets"], 37)
+            self.assertEqual(summary["resolved_cases"], 31)
+            self.assertEqual(summary["ordered_blocks"], 13486)
+            self.assertLess(summary["max_image_error_eV_A2"], 1e-8)
 
     def test_skew_cell_reconstruction(self):
         from mosaic._comparison import normals, reconstruct

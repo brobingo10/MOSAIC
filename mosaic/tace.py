@@ -1,4 +1,4 @@
-"""TACE-OAM-L adapter. No downloads, Pusher imports, mesh assumptions or relaxations."""
+"""TACE-OAM-L adapter for fixed-geometry, image-resolved energy derivatives."""
 
 import hashlib
 import os

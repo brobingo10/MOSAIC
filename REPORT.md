@@ -1,6 +1,6 @@
 # Image-resolved force constants from fitted MACE, NequIP, SevenNet and TACE models
 
-**MOSAIC 0.4 · Numerical study · 23 December 2026**
+**MOSAIC v0.4.0 · Numerical study · 23 December 2026**
 
 ## Abstract
 
@@ -19,7 +19,7 @@ These comparisons concern differentiation of the specified potentials at fixed g
 
 ## 1. What must survive differentiation
 
-With lattice rows \(A\), the unwrapped site \(i\) in cell \(T\) lies at \(x_i+TA\). The desired block and Cartesian Fourier matrix are
+With lattice rows $A$, the unwrapped site $i$ in cell $T$ lies at $x_i+TA$. The desired block and Cartesian Fourier matrix are
 
 $$
 \Phi_{i\alpha,j\beta}(R)=
@@ -28,30 +28,30 @@ $$
 H(q)=\sum_R \Phi(R)e^{2\pi\mathrm{i} q\cdot R}.
 $$
 
-Here \(E\) denotes the sum of translated site energies. Only finitely many terms involve a given pair. Waves \(q\) are fractional reciprocal coordinates. A calculation that identifies all copies of each basis atom before taking second derivatives gives \(H(0)\). A periodic repeat gives sums over congruent translations. In either case, arbitrary phases generally cannot be reconstructed from the sums.
+Here $E$ denotes the sum of translated site energies. Only finitely many terms involve a given pair. Waves $q$ are fractional reciprocal coordinates. A calculation that identifies all copies of each basis atom before taking second derivatives gives $H(0)$. A periodic repeat gives sums over congruent translations. In either case, arbitrary phases generally cannot be reconstructed from the sums.
 
-The one-site Cu chain provides a direct test. Every neighbor is a periodic copy of Cu, so a primitive displacement translates the entire system and \(H(0)\) vanishes. MACE-OMAT, TACE-OAM-L, NequIP-OAM-L and SevenNet-0 give 17, 41, 49 and 41 nonzero ordered image blocks, respectively. Replacing their responses by the Γ matrix produces maximum errors of 2.56, 2.67, 3.26 and 3.35 eV/Å² over the five test waves. In OAM-L, six layers and second-neighbor self-images give a maximum input separation of 24 chain cells.
+The one-site Cu chain provides a direct test. Every neighbor is a periodic copy of Cu, so a primitive displacement translates the entire system and $H(0)$ vanishes. MACE-OMAT, TACE-OAM-L, NequIP-OAM-L and SevenNet-0 give 17, 41, 49 and 41 nonzero ordered image blocks, respectively. Replacing their responses by the Γ matrix produces maximum errors of 2.56, 2.67, 3.26 and 3.35 eV/Å² over the five test waves. In NequIP-OAM-L, six layers and second-neighbor self-images give a maximum input separation of 24 chain cells.
 
 ![Cu chain force constants by image separation and Cartesian response against direct energy derivatives](validation/results/chain.png)
 
-**Figure 1.** Panel A shows positive separations and the onsite block. Reciprocal partners have the same maximum magnitude. Panel B compares MOSAIC Fourier sums (lines) with discrete transforms of native total-energy Hessian rows (open symbols) at the repeat's commensurate waves. Both axes in panel B refer to the original one-atom basis. The chain is slightly tilted, so the plotted component is Cartesian \(xx\). The tiny farthest blocks show the extent of the graph calculation. The absolute tolerance does not establish relative accuracy in that tail.
+**Figure 1.** Panel A shows positive separations and the onsite block. Reciprocal partners have the same maximum magnitude. Panel B compares MOSAIC Fourier sums (lines) with discrete transforms of native total-energy Hessian rows (open symbols) at the repeat's commensurate waves. Both axes in panel B refer to the original one-atom basis. The chain is slightly tilted, so the plotted component is Cartesian $xx$. The tiny farthest blocks show the extent of the graph calculation. The absolute tolerance does not establish relative accuracy in that tail.
 
 ## 2. Shared mathematical operations
 
 ### Image support
 
-An edge \(j\to i\) has vector \(x_i-x_j+S_e A\). In the receiver frame its sender lives at \(-S_e\). Starting with \(I_i^0=\{(i,0)\}\), form
+An edge $j\to i$ has vector $x_i-x_j+S_e A$. In the receiver frame its sender lives at $-S_e$. Starting with $I_i^0=\{(i,0)\}$, form
 
 $$
 I_i^k=I_i^{k-1}\cup
 \bigcup_{e:j\to i}\{(a,T-S_e):(a,T)\in I_j^{k-1}\}.
 $$
 
-The union merges paths that refer to the same displaced input. Different images of one atom stay distinct. The old receiver support remains a prefix for residual connections. A site energy after \(L\) layers depends on at most \(L\)-hop inputs. Two such inputs may be \(2L\) hops apart. A one-edge cutoff on the final IFCs would discard allowed contributions.
+The union merges paths that refer to the same displaced input. Different images of one atom stay distinct. The old receiver support remains a prefix for residual connections. A site energy after $L$ layers depends on at most $L$-hop inputs. Two such inputs may be $2L$ hops apart. A one-edge cutoff on the final IFCs would discard allowed contributions.
 
 ### Local second variation
 
-For a receiver operation \(y=f(z)\), let \(U\) be the Jacobian of its input slots with respect to independent Cartesian image displacements. At the periodic base structure the downstream energy adjoint \(a=\partial E/\partial y\) is identical for every translated copy. One periodic reverse pass gives these coefficients and the forces.
+For a receiver operation $y=f(z)$, let $U$ be the Jacobian of its input slots with respect to independent Cartesian image displacements. At the periodic base structure the downstream energy adjoint $a=\partial E/\partial y$ is identical for every translated copy. One periodic reverse pass gives these coefficients and the forces.
 
 Applying the chain rule twice yields a term linear in the second variation of the inputs, plus a term quadratic in their first variations. Passing the linear term backward produces the adjoint of the preceding operation. Summing the remaining local contributions gives the complete energy curvature because the initial Cartesian coordinates are affine and the initial embeddings are fixed. Each receiver contributes
 
@@ -60,11 +60,11 @@ K=U^\mathsf{T}\nabla_z^2(a^\mathsf{T}f)U,
 \qquad J_{\mathrm{next}}=f'(z)U.
 $$
 
-The [generic PyTorch implementation](mosaic/_response.py) constructs \(z+Uu\) at \(u=0\). Earlier tangents are detached. Differentiating \(g=\nabla_u[a^\mathsf{T}f(z+Uu)]\) with respect to \(u\) gives \(K\). Differentiating the same \(g\) with respect to an independent copy of \(a\) gives \(J_{\mathrm{next}}^\mathsf{T}\). This computes curvature in Cartesian image coordinates without a dense Hessian over all neural feature slots. The local adjoint stays fixed during the \(u\) derivative, preventing double counting.
+The [generic PyTorch implementation](mosaic/_response.py) constructs $z+Uu$ at $u=0$. Earlier tangents are detached. Differentiating $g=\nabla_u[a^\mathsf{T}f(z+Uu)]$ with respect to $u$ gives $K$. Differentiating the same $g$ with respect to an independent copy of $a$ gives $J_{\mathrm{next}}^\mathsf{T}$. This computes curvature in Cartesian image coordinates without a dense Hessian over all neural feature slots. The local adjoint stays fixed during the $u$ derivative, preventing double counting.
 
 ### Translation and accumulation
 
-A Cartesian subblock connecting \((a,T_a)\) and \((b,T_b)\) contributes to \(\Phi_{ab}(T_b-T_a)\). Translating its center by \(-T_a\) places the first input at the origin. This accounts for every translated energy center once, with no repeat-size factor. [Support](mosaic/_support.py) and [ImageAccumulator](mosaic/_images.py) implement the same operation for all four trained backends. No magnitude threshold, minimum-image selection or onsite sum-rule repair is applied.
+A Cartesian subblock connecting $(a,T_a)$ and $(b,T_b)$ contributes to $\Phi_{ab}(T_b-T_a)$. Translating its center by $-T_a$ places the first input at the origin. This accounts for every translated energy center once, with no repeat-size factor. [Support](mosaic/_support.py) and [ImageAccumulator](mosaic/_images.py) implement the same operation for all four trained backends. No magnitude threshold, minimum-image selection or onsite sum-rule repair is applied.
 
 ## 3. How the architectures differ
 
@@ -99,13 +99,13 @@ Supported model files must be loadable by the tested upstream runtime. Unknown e
 
 In the NequIP-OAM series, the trained convolution includes its tensor products, gating and residual connections. Only the central output advances to the next layer. At the last layer the scalar readout, per-type scale and shift, and native cut-off ZBL repulsion produce one energy per receiver. The ZBL module already assigns half a pair to each direction. MOSAIC sums the site energies once and accumulates the raw ordered derivatives. The primitive build uses no repeat or finite displacement.
 
-The solver keeps the original positive Fourier sign, input basis, masses, signed square roots and factor 15.633302. A basis change \(x_i\mapsto x_i+L_iA\) relabels blocks by \(R'=R+L_i-L_j\). The position-gauge matrix must remain invariant.
+The solver keeps the original positive Fourier sign, input basis, masses, signed square roots and factor 15.633302. A basis change $x_i\mapsto x_i+L_iA$ relabels blocks by $R'=R+L_i-L_j$. The position-gauge matrix must remain invariant.
 
 ## 4. Independent experiment
 
 [The control](validation/reference.py) reopens the trusted checkpoint and evaluates the upstream model on an ordinary periodic repeat. It uses the model package's own graph builder and total-energy forward call, independently of MOSAIC receiver decomposition, layer derivatives and image indexing. Autograd differentiates the scalar energy with respect to all unwrapped positions, then differentiates each origin-cell gradient component against every position. Only the energy is divided by the number of repeats for comparison per input cell. The forces and Hessian rows carry no such factor.
 
-For a resolved case, separate ASE neighbor tuples locate the possible energy centers up to \(L\) steps from the first displaced atom by reversing the dependency edges. A second walk follows the inputs of each such center for up to \(L\) steps. On an undirected graph this gives the usual \(2L\)-hop bound. The two legs preserve direction when the cutoff depends on the ordered pair. For each ordered pair the test requires that distinct candidate translations have distinct residues modulo the repeat. This is a sufficient injectivity check even when the original basis lies outside the cell. Unused residue slots are checked against zero. The block test compares the union of native and MOSAIC keys. A shorter repeat can verify folded sums only.
+For a resolved case, separate ASE neighbor tuples locate the possible energy centers up to $L$ steps from the first displaced atom by reversing the dependency edges. A second walk follows the inputs of each such center for up to $L$ steps. On an undirected graph this gives the usual $2L$-hop bound. The two legs preserve direction when the cutoff depends on the ordered pair. For each ordered pair the test requires that distinct candidate translations have distinct residues modulo the repeat. This is a sufficient injectivity check even when the original basis lies outside the cell. Unused residue slots are checked against zero. The block test compares the union of native and MOSAIC keys. A shorter repeat can verify folded sums only.
 
 ### Independent fits and serialization controls
 
@@ -160,21 +160,21 @@ All unused slots in these direct checks were zero. No candidate with a nonzero d
 
 ### Image-resolved 3D validation from skew supercells
 
-For the expanded Si primitive cell, the six-layer NequIP-OAM-L model produces 3,294 ordered blocks across 923 translations. A direct \(13^3\) repeat would require 4,394 atoms. We obtained its central rows by differentiating smaller periodic total energies. This construction serves only as a validation control. It does not use any layer adjoints, image gathers or IFC values from MOSAIC.
+For the expanded Si primitive cell, the six-layer NequIP-OAM-L model produces 3,294 ordered blocks across 923 translations. A direct $13^3$ repeat would require 4,394 atoms. We obtained its central rows by differentiating smaller periodic total energies. This construction serves only as a validation control. It does not use any layer adjoints, image gathers or IFC values from MOSAIC.
 
-Fix a prime \(p\) and let \(F(r)\) be the sum of all true image blocks with \(R \equiv r \pmod p\), for a fixed ordered atom pair. Choose one direction \(d\) for each line through the origin over the integers modulo \(p\), normalized so its first nonzero coordinate is one. There are \(p^2+p+1\) directions. For each direction, construct a periodic supercell with translation lattice \(\{R: d\cdot R = 0 \bmod p\}\). If the first nonzero coordinate is \(k\), the lattice has basis \(p e_k\) and \(e_j-d_j e_k\) for the other two coordinates. Its \(p\) primitive copies have representatives \(t e_k\). A unimodular basis reduction leaves this lattice unchanged. Differentiation with respect to those atoms measures
+Fix a prime $p$ and let $F(r)$ be the sum of all true image blocks with $R \equiv r \pmod p$, for a fixed ordered atom pair. Choose one direction $d$ for each line through the origin over the integers modulo $p$, normalized so its first nonzero coordinate is one. There are $p^2+p+1$ directions. For each direction, construct a periodic supercell with translation lattice $\{R: d\cdot R = 0 \bmod p\}$. If the first nonzero coordinate is $k$, the lattice has basis $p e_k$ and $e_j-d_j e_k$ for the other two coordinates. Its $p$ primitive copies have representatives $t e_k$. A unimodular basis reduction leaves this lattice unchanged. Differentiation with respect to those atoms measures
 
 $$
 C_d(t) = \sum_{r:\,d\cdot r=t\bmod p} F(r).
 $$
 
-Two different residues share a plane precisely when \(d\) is orthogonal to their nonzero difference. The perpendicular space has \(p+1\) directions. A residue coincides with itself in all directions. Thus with \(G=\sum_t C_d(t)\), independent of \(d\),
+Two different residues share a plane precisely when $d$ is orthogonal to their nonzero difference. The perpendicular space has $p+1$ directions. A residue coincides with itself in all directions. Thus with $G=\sum_t C_d(t)$, independent of $d$,
 
 $$
 F(r)= \frac{\sum_d C_d(d\cdot r \bmod p) - (p+1)G}{p^2}.
 $$
 
-[The reconstruction](mosaic/_comparison.py) uses the mean of the measured \(G\) values. It imposes no symmetry and does not assume \(G=0\). Independent ASE walks certify that each candidate for the same atom pair has a distinct residue in the cubic repeat. This converts each recovered sum into an individual block. [The test](validation/check_projections.py) also compares every original plane sum, all forces and energies, unused residues, all \(p^3\) commensurate waves and the five arbitrary waves.
+[The reconstruction](mosaic/_comparison.py) uses the mean of the measured $G$ values. It imposes no symmetry and does not assume $G=0$. Independent ASE walks certify that each candidate for the same atom pair has a distinct residue in the cubic repeat. This converts each recovered sum into an individual block. [The test](validation/check_projections.py) also compares every original plane sum, all forces and energies, unused residues, all $p^3$ commensurate waves and the five arbitrary waves.
 
 | Model and Si cell | p | Native cells × atoms per cell | Blocks / slots | Max plane sum error | Max block error | Max arbitrary H(q) error |
 |---|---:|---:|---:|---:|---:|---:|
@@ -235,6 +235,6 @@ The [reproduction guide](validation/README.md) lists the environments, commands 
 | SevenNet-Omni | `ca81bd3aac9fc2696c93dd386615f5a0fe41b92ab9ed7f69fa9526baaa9bab64` |
 | SevenNet-Omni-i12 | `771543388f360d2762e09f62de685bfb85e9f637a06575f2545f03974d6f0522` |
 
-The runs used one CPU core per supervised job, a single job at a time and no GPU. Sampled account usage during the recorded controls and regression suites peaked at 31.581 GiB, below the 32 GiB account limit. The largest service used about 2.9 GiB. This study did not benchmark CUDA or throughput.
+The reported native comparisons used one CPU core per job and no GPU. Peak memory in the largest of these jobs was approximately 2.9 GiB. This observation depends on the structure, package versions and model. It is not a memory bound for new calculations. This study did not benchmark CUDA or throughput.
 
-The local chain rule assumes smooth, deterministic, finite-range updates on a fixed graph. Global electrostatics, self-consistent electronic variables, magnetic inputs and nonanalytic field corrections need additional derivatives. The pinned TACE path and the generic `LocalModel` require a neighbor at each site. Its padded output grid and dense translation slabs limit large or badly wrapped bases. A useful next experiment is to profile projected derivative rows and accumulation separately on larger primitive cells while retaining the native checks as regression tests.
+The local chain rule assumes smooth, deterministic, finite-range updates on a fixed graph. Global electrostatics, self-consistent electronic variables, magnetic inputs and nonanalytic field corrections need additional derivatives. The pinned TACE path and the generic `LocalModel` require a neighbor at each site. Its padded output grid and dense translation slabs limit large or badly wrapped bases. Run `mosaic plan` for the padded output size and `mosaic validate --plan-only` for the size of the independent reference problem. Neither estimates the full memory cost of automatic differentiation.

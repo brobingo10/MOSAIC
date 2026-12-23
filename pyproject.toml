@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,12 +7,20 @@ name = "mosaic-ifc"
 version = "0.4.0"
 description = "Image-resolved harmonic force constants and phonons for periodic local potentials"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26"]
+
+[project.urls]
+Repository = "https://github.com/brobingo10/MOSAIC"
+Documentation = "https://github.com/brobingo10/MOSAIC/blob/v0.4.0/README.md"
+Validation = "https://github.com/brobingo10/MOSAIC/blob/v0.4.0/validation/README.md"
 
 [project.optional-dependencies]
 local = ["torch>=2.4", "ase>=3.23"]
 phonopy = ["phonopy>=4"]
+plots = ["matplotlib>=3.8"]
 mace = [
   "torch==2.10.0", "ase==3.29.0", "mace-torch==0.3.17", "e3nn==0.4.4", "matscipy==1.1.1",
   "numpy==1.26.4",
@@ -27,6 +35,7 @@ nequip = [
 ]
 tace = [
   "torch==2.10.0", "ase==3.29.0", "torch-geometric==2.8.1", "e3nn==0.6.0", "matscipy==1.1.1",
+  "numpy==1.26.4",
   "tace @ https://github.com/xvzemin/tace/archive/81f65a4c188bd09cec8d1419388f7afdcc1b6fd0.tar.gz#sha256=a3158e01313a8649d8be2ee312eb8a40bca051626ee6723b92c3478f149266d2"
 ]
 

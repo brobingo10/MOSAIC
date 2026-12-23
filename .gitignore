@@ -14,3 +14,6 @@ dist/
 *.model
 *.nequip.zip
 *.ckpt
+.venv-*/
+trial-*/
+weights/

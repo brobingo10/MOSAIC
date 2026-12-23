@@ -91,7 +91,7 @@ def _parser():
         if name in ("build", "validate"):
             sub.add_argument("--device", default="cpu")
             sub.add_argument("--tile", type=int, default=256)
-    sub = cmds.add_parser("convert", help="import archived Worker 20 runs or Worker 19 stencils")
+    sub = cmds.add_parser("convert", help="import a legacy run directory or a compact IFC stencil")
     sub.add_argument("source", type=Path, help="full run directory or stencil.npz")
     sub.add_argument("output", type=Path)
     sub = cmds.add_parser("inspect", help="show IFC diagnostics and provenance as JSON")

@@ -1,30 +1,55 @@
 # Reproducing the energy derivative tests
 
-The [report](../REPORT.md) explains the image chain rule and the numerical controls. All commands here run from the calculator root. The experiments use the native angular constants from each checkpoint. [Historical 0.1 results](legacy.md) use the legacy TACE convention.
+The [report](../REPORT.md) explains the image chain rule and the numerical controls. All commands here run from the calculator root. The v0.4.0 experiments promote the angular constants stored with each model. [Historical 0.1 results](legacy.md) use the legacy TACE convention.
 
 ## Offline checks
 
-With NumPy and this source tree, run
+Install the base package from the [quick start](../README.md#try-the-solver-without-a-checkpoint). Run these commands in the checkout or extracted source distribution. No checkpoint, PyTorch, network connection or additional data directory is needed.
 
 ```bash
+python -m validation.verify_release
 python -m validation.replay_models --summary
 python -m validation.replay_models
 python -m unittest discover -s tests -v
 ```
 
-The replay reads the saved **native total-energy derivatives** and newly built IFCs. It checks forces, energy, all Cartesian rows after folding, individual image blocks where uniquely resolvable, complex Fourier matrices and mass-weighted eigenpairs. The repeated-basis calculation is part of the live study. Unit tests requiring unavailable extras or explicit checkpoint opt-in are skipped. The saved arrays are pickle-free.
+The expected summary is **37 reference sets, 31 resolved cases and 13,486 ordered blocks**. The largest measured absolute block component error was 4.99 × 10⁻¹³ eV/Å². The replay reads saved **native total-energy derivatives** and the corresponding MOSAIC IFCs. It checks forces, energy, all Cartesian rows after folding, individual image blocks where uniquely resolvable, complex Fourier matrices and mass-weighted eigenpairs. The repeated-basis calculation is part of the live study. Unit tests requiring unavailable extras or explicit checkpoint opt-in are skipped. The saved arrays are pickle-free.
 
 Each structure in [results](results/) has a JSON summary and a `.native.npz` file. The latter contains `rows[i, α, t, j, β]` for atom i in the origin cell and j in cell t of the repeat. Cell enumeration uses C order with z fastest. Each row of `labels` gives `i, j, t, Rx, Ry, Rz`. An empty map identifies a folded-only check. The archive also contains the primitive energy, central forces, repeat counts, unwrapped structure and model digest. The corresponding `.ifc.npz` is in the same directory, except for [La₂IrPt with MACE](../examples/la.mace.ifc.npz), [TACE](../examples/la.tace.ifc.npz), [NequIP-OAM-L](../examples/la.nequip.ifc.npz) or [SevenNet-0](../examples/la.sevennet.ifc.npz). The prefix `nequip-` alone denotes OAM-L. The smaller models use `nequip-s-` and `nequip-m-`.
 
 The five additional `.projections.npz` files hold independent skew-cell derivatives for dense Si with MACE and expanded Si with NequIP or SevenNet. They store normalized directions and a leading direction axis on the native energy, forces and rows. The residue index t is the dot product of the direction and R modulo the prime period. The labels refer to the reconstructed cubic repeat. The replay compares **each raw skew-cell sum** and the individual reconstructed blocks. It also compares the full OAM-S reconstruction to a separate direct 250-atom calculation.
 
+## Verify a source release
+
+`validation.verify_release` compares every file listed in `SHA256SUMS` with its recorded digest and checks the library version against `pyproject.toml`. The [release notes](../CHANGELOG.md) identify the separate pre-release research snapshot. In a Git checkout, add `--tracked` to require exact coverage of the Git index. The `--dist` option checks the wheel and source distribution. To build both from a checkout, use
+
+```bash
+python -m pip install build
+python -m build
+python -m validation.verify_release --tracked --dist dist
+```
+
+The wheel installs `mosaic` and its console entry point. The additional validation modules, tests, example data and report are in the source distribution. The model weights are distributed by their authors.
+
 ## Fresh calculations
 
-Use separate Python environments and the checkpoints from the [installation guide](../README.md). We used Python 3.12.16, PyTorch 2.10.0 and ASE 3.29.0. MACE, SevenNet and TACE used NumPy 1.26.4 and matscipy 1.1.1. NequIP used NumPy 2.2.6 and matscipy 1.3.0. The per-case summaries list backend versions. The following commands use one CPU thread and a fresh process per case.
+Use separate Python environments and the backend extras from the [installation guide](../README.md#choose-a-backend-and-environment). We used Python 3.12.16, PyTorch 2.10.0 and ASE 3.29.0. MACE, SevenNet and TACE used NumPy 1.26.4 and matscipy 1.1.1. NequIP used NumPy 2.2.6 and matscipy 1.3.0. The per-case summaries list backend versions. The following commands use one CPU thread and a fresh process per case.
+
+For each backend, start a new shell and use a different environment directory. For example, the following sets up MACE on Linux x86-64 with CPU PyTorch before installing the backend. Substitute `nequip`, `sevennet` or `tace` in both the environment name and the extra to change backends. The package requirements are recorded in [pyproject.toml](../pyproject.toml).
+
+```bash
+python -m venv .venv-mace
+. .venv-mace/bin/activate
+python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.10.0'
+python -m pip install '.[mace]'
+python -m pip check
+```
+
+The following examples write to new paths. Use a fresh copy of the source tree for reruns, or select distinct output names. Generating all the native rows can be expensive. Use the offline checks for a quick numerical regression. The published study loads only the specific [checksummed files](../REPORT.md#5-reproducibility-and-limits). Use the `mosaic validate` interface for other compatible files.
 
 ### Fits made from scratch
 
-In each of the three corresponding environments, run the matching line below from the source tree. Each destination must be new.
+In each of the three corresponding environments, run the matching line below from the source tree. Each destination must be new. Skip a command if you already made that fit in the [main guide](../README.md).
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
@@ -54,12 +79,11 @@ The public `validate` path uses the selected loaded model and the complete upstr
 
 ### SevenNet
 
-The July and May SevenNet-0 files, SevenNet-MF-0 and SevenNet-l3i5 come with [sevenn 0.13.0](https://pypi.org/project/sevenn/0.13.0/). The following commands use their local paths from the package.
+The July and May SevenNet-0 files, SevenNet-MF-0 and SevenNet-l3i5 come with [sevenn 0.13.0](https://pypi.org/project/sevenn/0.13.0/). The following commands use their local paths from the installed SevenNet package.
 
 ```bash
 set -eu
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-python -m pip install '.[sevennet]'
 seven_path() {
   python -c 'from sevenn.util import pretrained_name_to_path; import sys; print(pretrained_name_to_path(sys.argv[1]))' "$1"
 }
@@ -92,13 +116,12 @@ python -m validation.check_models sevennet la --checkpoint checkpoint_sevennet_o
 
 ### NequIP
 
-Run with the three original eager packages in the same directory. To test one model, select just its size in the loop. The opt-in tests verify CLI builds and independently differentiate the Cu chain. The final command for each size obtains the 3D reference from repeated native energy evaluations.
+Download the original [NequIP-OAM S, M and L eager packages](https://doi.org/10.5281/zenodo.18775904) to a `weights` directory under the checkout. Keep their original filenames. To test one model, select just its size in the loop. The opt-in tests verify CLI builds and independently differentiate the Cu chain. The final command for each size obtains the 3D reference from repeated native energy evaluations.
 
 ```bash
 set -eu
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-python -m pip install '.[nequip]'
-packages=/path/to/packages
+packages=weights
 for size in S M L; do
   export NEQUIP_CHECKPOINT="$packages/NequIP-OAM-$size-0.1.nequip.zip"
   MOSAIC_TEST_NEQUIP=1 python -m unittest discover -s tests -v
@@ -120,12 +143,11 @@ done
 
 ### MACE and TACE
 
-In the MACE environment run
+Download [MACE-OMAT-0-medium](https://github.com/ACEsuit/mace-foundations/releases/download/mace_omat_0/mace-omat-0-medium.model) to `weights/mace-omat-0-medium.model`. In the MACE environment run
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-export MACE_CHECKPOINT=/path/to/mace-omat-0-medium.model
-python -m pip install 'numpy==1.26.4' '.[mace]'
+export MACE_CHECKPOINT=weights/mace-omat-0-medium.model
 MOSAIC_TEST_MACE=1 python -m unittest discover -s tests -v
 for case in la si chain dense; do
   python -m validation.check_models mace "$case" \
@@ -147,12 +169,11 @@ for selection in "0 omat_pbe" "1 omat_pbe" "1 matpes_r2scan"; do
 done
 ```
 
-In the TACE environment run
+Download [TACE-OAM-L](https://huggingface.co/xvzemin/tace-foundations/resolve/main/TACE-OAM-L.pt) to `weights/TACE-OAM-L.pt`. In the TACE environment run
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-export TACE_CHECKPOINT=/path/to/TACE-OAM-L.pt
-python -m pip install 'numpy==1.26.4' '.[tace]'
+export TACE_CHECKPOINT=weights/TACE-OAM-L.pt
 MOSAIC_TEST_TACE=1 python -m unittest discover -s tests -v
 for case in la si chain; do
   python -m validation.check_models tace "$case" \
@@ -160,7 +181,7 @@ for case in la si chain; do
 done
 ```
 
-Install the optional Phonopy extra to exercise interoperability. With Matplotlib installed, `python -m validation.plot_response` regenerates the chain figure from the saved arrays.
+The [legacy checks](legacy.md) include the optional Phonopy bridge, the mesh and the earlier TACE convention. With the `plots` extra, `python -m validation.plot_response` regenerates the chain figure from the saved arrays.
 
 ## Independence and acceptance
 

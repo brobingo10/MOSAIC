@@ -1,4 +1,4 @@
-"""Import the supplied periodic image data. Neither path calls a potential."""
+"""Import legacy periodic image data without loading a potential."""
 
 import hashlib
 import json
@@ -15,12 +15,12 @@ def _sha(path):
 
 
 def from_worker20(directory):
-    """Worker 20 full runs split geometry, IFCs and method between different files."""
+    """Read a legacy run directory with separate geometry, IFCs and provenance."""
     root = Path(directory)
     receipt = json.loads((root / "receipt.json").read_text())
     for name in ("ifc.npz", "minimum.npz", "observation.json"):
         if name not in receipt["files"] or _sha(root / name) != receipt["files"][name]:
-            raise ValueError(f"absent or changed Worker 20 artifact {name}")
+            raise ValueError(f"absent or changed run artifact {name}")
     obs = json.loads((root / "observation.json").read_text())
     with np.load(root / "minimum.npz", allow_pickle=False) as f:
         c = Crystal(f["cell"], f["x"], f["z"], f["mass"])
@@ -41,7 +41,7 @@ def from_worker20(directory):
 
 
 def from_stencil(filename):
-    """Unpack the supplied Worker 19 Ta2O5 compact Cartesian IFC archive."""
+    """Unpack a legacy compact Cartesian IFC stencil."""
     with np.load(filename, allow_pickle=False) as f:
         c = Crystal(f["lattice"], f["x"], f["z"], f["mass"])
         n = len(c)

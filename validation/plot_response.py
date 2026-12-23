@@ -1,5 +1,6 @@
 """Reproduce the Cu chain comparison in the report from the saved native controls."""
 
+import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -78,4 +79,9 @@ def plot(destination):
 
 
 if __name__ == "__main__":
-    plot(RESULTS / "chain.png")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-o", "--output", type=Path, default=Path("chain.png"))
+    args = parser.parse_args()
+    if args.output.exists():
+        parser.error(f"refusing to overwrite {args.output}")
+    plot(args.output)

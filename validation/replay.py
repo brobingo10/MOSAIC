@@ -1,5 +1,6 @@
-"""Compare the new core with archived complex responses and an optional Phonopy export."""
+"""Run the original solver cross-checks. External 0.1 reference data are optional."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -11,15 +12,15 @@ from mosaic.ifc import THZ
 from mosaic.phonopy import fold_to_phonopy
 
 ROOT = Path(__file__).resolve().parents[1]
-RESEARCH = ROOT.parent / "research"
-RESULTS = RESEARCH / "worker20/results"
 
 
 def peak(x):
     return float(np.abs(x).max())
 
 
-def run():
+def archived_responses(archive):
+    """Read a separately supplied MOSAIC 0.1 research archive in its original layout."""
+    results = archive / "worker20/results"
     report = {}
     for name, source in [
         ("ta2", "002"),
@@ -30,12 +31,12 @@ def run():
         ("la", None),
     ]:
         if name.startswith("ta"):
-            fc = from_stencil(RESEARCH / f"ta2o5-image-response/derivatives/{source}/stencil.npz")
+            fc = from_stencil(archive / f"ta2o5-image-response/derivatives/{source}/stencil.npz")
         elif source:
-            fc = from_worker20(RESULTS / "runs" / source)
+            fc = from_worker20(results / "runs" / source)
         else:
             fc = IFCs.load(ROOT / "examples/la.ifc.npz")
-        with np.load(RESULTS / f"direct/fused/{name}.npz", allow_pickle=False) as f:
+        with np.load(results / f"direct/fused/{name}.npz", allow_pickle=False) as f:
             matrix = peak(fc.hessian(f["q"]) - f["H"])
             product = peak(fc.hessian(f["generic_q"]) @ f["z"] - f["generic_hz"])
             negative = peak(fc.hessian(-f["generic_q"]) @ f["z"] - f["generic_hz"])
@@ -50,13 +51,19 @@ def run():
         )
         del fc
     fc = IFCs.load(ROOT / "examples/la.ifc.npz")
-    with np.load(RESULTS / "runs/quick_la/minimum.npz", allow_pickle=False) as f:
+    with np.load(results / "runs/quick_la/minimum.npz", allow_pickle=False) as f:
         np.testing.assert_allclose(fc.dynamical_matrix(f["q"]), f["D"], rtol=0, atol=1.0e-9)
         report["quick_la"] = {
             "q": f["q"].tolist(),
             "lowest_THz": fc.frequencies(f["q"])[0],
             "max_matrix_THz2": peak(fc.dynamical_matrix(f["q"]) - f["D"]),
         }
+    return report
+
+
+def run(archive=None):
+    report = {} if archive is None else archived_responses(Path(archive))
+    fc = IFCs.load(ROOT / "examples/la.ifc.npz")
     grid = (32, 32, 32)
     fft = fc.mesh_frequencies(grid)
     direct = fc.frequencies(mesh(grid))
@@ -85,4 +92,6 @@ def run():
 
 
 if __name__ == "__main__":
-    print(json.dumps(run(), indent=2, allow_nan=False))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, help="optional original 0.1 research data root")
+    print(json.dumps(run(parser.parse_args().archive), indent=2, allow_nan=False))
