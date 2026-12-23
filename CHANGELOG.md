@@ -1,4 +1,4 @@
-# MOSAIC v0.5.0 · Local release candidate
+# MOSAIC v0.5.0
 
 - `IFCs.hessian` packs phase components for dense matrix multiplication, reuses its private exponential buffer and fills one complex output. Mass weighting scales that fresh result in place. This applies to all backends.
 - Added CPU-only `row_batch` and `--row-batch` for MACE, NequIP and SevenNet. Scalar construction stays the default. The TACE kernel is unchanged.

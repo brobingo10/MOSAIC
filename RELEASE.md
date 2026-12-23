@@ -1,6 +1,6 @@
 # MOSAIC v0.5.0
 
-**Local candidate prepared for owner review.** This intermediate release focuses on exact CPU operations for existing models.
+This intermediate release focuses on exact CPU operations for existing models.
 
 ### What changes
 
