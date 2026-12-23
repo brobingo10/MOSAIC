@@ -1,21 +1,49 @@
 """Exact per-receiver support in integer cell coordinates, plus resource forecasts."""
 
 from dataclasses import dataclass
+from math import prod
 
 import numpy as np
 
 
+def periodic_graph(atoms, cutoff, *, pair_cutoffs=None):
+    """Uncapped edges. S is the cell of dst relative to src in x_dst - x_src + S A."""
+    from matscipy.neighbours import neighbour_list
+
+    if not np.isfinite(cutoff) or cutoff <= 0:
+        raise ValueError("expected a positive finite cutoff")
+    if np.linalg.svd(atoms.cell.array, compute_uv=False).min() < 0.5:
+        raise ValueError("reduce ill-conditioned cell before constructing the graph")
+    i, j, s, d = neighbour_list("ijSd", atoms, cutoff + 0.5)
+    if np.any(d < 1e-8):
+        raise ValueError("coincident atoms or periodic images")
+    limit = cutoff if pair_cutoffs is None else pair_cutoffs[atoms.numbers[i], atoms.numbers[j]]
+    gap = float(np.min(np.abs(d - limit), initial=0.5))
+    if gap <= 1e-8:
+        raise ValueError("neighbor at the cutoff, fixed-graph Hessian is ambiguous")
+    inside = d < limit
+    return i[inside], j[inside], s[inside], gap
+
+
 @dataclass
 class Support:
+    """Nested, distinct input images for each receiver and layer.
+
+    A directed edge src -> dst carries the translation S of dst relative
+    to src. In a receiver's frame the sender and all its inputs move by -S.
+    A previous support is always a prefix, including the receiver at index 0.
+    """
+
     n: int
     src: np.ndarray
     dst: np.ndarray
     S: np.ndarray
-    depth: int = 5
+    depth: int
+    allow_empty_receivers: bool = False
 
     def __post_init__(self):
         n = self.n
-        if min(n, self.depth) <= 0 or not len(self.src):
+        if min(n, self.depth) <= 0 or (not len(self.src) and not self.allow_empty_receivers):
             raise ValueError("empty support")
         if (
             self.src.shape != self.dst.shape
@@ -23,18 +51,18 @@ class Support:
             or not np.isfinite(self.S).all()
             or np.any(abs(self.S) > 100000)
             or not np.array_equal(self.S, np.rint(self.S))
-            or min(self.src.min(), self.dst.min()) < 0
-            or max(self.src.max(), self.dst.max()) >= n
+            or np.any((self.src < 0) | (self.src >= n))
+            or np.any((self.dst < 0) | (self.dst >= n))
         ):
             raise ValueError("invalid graph")
         self.S = self.S.astype(np.int64)
         self.edges = [np.flatnonzero(self.dst == i) for i in range(n)]
         self.degree = max(map(len, self.edges))
-        if not min(map(len, self.edges)):
+        if not self.allow_empty_receivers and not min(map(len, self.edges)):
             raise ValueError("isolated site")
-        self.span = abs(self.S).max(axis=0) * self.depth
+        self.span = abs(self.S).max(axis=0, initial=0) * self.depth
         self.dims = 2 * self.span + 1
-        self.N = int(np.prod(self.dims)) * n
+        self.N = prod(map(int, self.dims)) * n
         if self.N > 20000000:
             raise ValueError("reduce the lattice basis before planning")
         self.mult = np.array([self.dims[1] * self.dims[2], self.dims[2], 1])
@@ -67,7 +95,7 @@ class Support:
         )
         self.out_dims = 2 * self.ranges + 1
         self.out_mult = np.array([self.out_dims[1] * self.out_dims[2], self.out_dims[2], 1])
-        self.size = int(np.prod(self.out_dims))
+        self.size = prod(map(int, self.out_dims))
         self.length = self.size * n * n
         if self.length > 2**31 - 1:
             raise ValueError("too large intermediate grid")
@@ -80,11 +108,8 @@ class Support:
             raise RuntimeError("image label overflow")
         return a, shift
 
-    def slots(self, k, i):
-        """Padded sender x input indices and direct displacement columns.
-        Missing tangents index a final all-zero element. Prefixes align for
-        the skip map. Input label at i = input label at j minus S.
-        """
+    def gather(self, k, i):
+        """Return direct sender columns and each sender's old-to-new image map."""
         current = self.orders[k][i]
         lookup = np.full(self.N, len(current), dtype=np.int32)
         lookup[current] = np.arange(len(current))
@@ -92,17 +117,28 @@ class Support:
         col = lookup[self.first[edges]]
         if np.any(col >= len(current)) or not np.array_equal(current[col], self.first[edges]):
             raise ValueError("missing incoming edge")
+        mapped = []
+        if k > 1:
+            for e in edges:
+                prev = self.orders[k - 1][self.src[e]]
+                pos = lookup[prev - self.rr[e]]
+                if np.any(pos >= len(current)):
+                    raise ValueError("missing input address")
+                mapped.append(pos)
+        return col, mapped
+
+    def slots(self, k, i):
+        """Padded sender x input indices and direct displacement columns.
+        Missing tangents index a final all-zero element. Prefixes align for
+        the skip map. Input label at i = input label at j minus S.
+        """
+        col, mapped = self.gather(k, i)
         if k == 1:
             return col, None
-        prev_k = k - 1
-        slots = np.full((self.degree, len(current)), self.total[prev_k], np.int32)
-        for r, e in enumerate(edges):
-            j = self.src[e]
-            prev = self.orders[prev_k][j]
-            lo, hi = self.cuts[prev_k][j : j + 2]
-            pos = lookup[prev - self.rr[e]]
-            if np.any(pos >= len(current)):
-                raise ValueError("missing input address")
+        slots = np.full((self.degree, self.counts[k][i]), self.total[k - 1], np.int32)
+        for r, (edge, pos) in enumerate(zip(self.edges[i], mapped, strict=True)):
+            j = self.src[edge]
+            lo, hi = self.cuts[k - 1][j : j + 2]
             slots[r, pos] = np.arange(lo, hi)
         return col, slots
 
@@ -114,9 +150,9 @@ class Support:
         right = r * self.n + a
         return left, right
 
-    def cost(self):
+    def cost(self, hidden_width=None):
         sizes = np.array(self.counts)
-        return {
+        result = {
             "n": self.n,
             "edges": len(self.src),
             "degree": self.degree,
@@ -126,10 +162,17 @@ class Support:
             "output_bytes": self.length * 9 * 8,
             "all_pairs": int((sizes[1:] ** 2).sum()),
             "coord_pairs": int(9 * (sizes[1:] ** 2).sum()),
-            "layer_gather": int((sizes[2:] * self.degree).sum()),
-            "host_slots": int((sizes[2:] * self.degree).sum()) * 4,
-            "prev_bytes": self.total[-2] * 2304 * 3 * 8,
-            "fp64_hidden_peak": max(
-                (self.total[k] + self.total[k - 1]) * 2304 * 3 * 8 for k in range(1, self.depth)
-            ),
         }
+        if hidden_width is not None:
+            # For a backend using padded gathers and fixed-width hidden states.
+            gather = int((sizes[2:] * self.degree).sum())
+            result.update(
+                layer_gather=gather,
+                host_slots=gather * 4,
+                prev_bytes=self.total[-2] * hidden_width * 3 * 8,
+                fp64_hidden_peak=max(
+                    ((a + b) * hidden_width * 3 * 8 for a, b in zip(self.total, self.total[1:-1])),
+                    default=0,
+                ),
+            )
+        return result

@@ -11,3 +11,6 @@ dist/
 *.pt
 *.pth
 .env
+*.model
+*.nequip.zip
+*.ckpt

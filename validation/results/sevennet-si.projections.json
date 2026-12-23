@@ -1,0 +1,80 @@
+{
+  "reference_atoms": 22,
+  "central_rows": 6,
+  "commensurate_waves": 1331,
+  "blocks": 1962,
+  "translations": 561,
+  "resolved": true,
+  "max_abs": {
+    "energy_eV": 8.881784197001252e-16,
+    "force_eV_A": 5.440092820663267e-15,
+    "asr_eV_A2": 4.218847493575595e-15,
+    "reciprocity_eV_A2": 3.3306690738754696e-16,
+    "folded_rows_eV_A2": 7.119305145408816e-15,
+    "commensurate_eV_A2": 2.7777780076121417e-13,
+    "unused_slots_eV_A2": 9.235036977563802e-16,
+    "image_blocks_eV_A2": 7.119305145408816e-15,
+    "arbitrary_q_eV_A2": 1.0080825063596421e-13,
+    "reciprocal_shift_eV_A2": 1.0080825063596421e-13,
+    "hermiticity_eV_A2": 8.504308368628699e-14,
+    "mode_residual_THz2": 9.2192919964873e-13,
+    "all_energies_eV": 4.440892098500626e-15,
+    "all_forces_eV_A": 3.885780586188048e-14,
+    "all_plane_sums_eV_A2": 6.04793992664554e-14
+  },
+  "candidates": 1962,
+  "slots": 5324,
+  "missing_nonzero": 0,
+  "outside_support": 0,
+  "waves": [
+    {
+      "q": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "error_eV_A2": 1.0080825063596421e-13
+    },
+    {
+      "q": [
+        1e-09,
+        -3e-10,
+        7e-10
+      ],
+      "error_eV_A2": 1.0080825063596421e-13
+    },
+    {
+      "q": [
+        0.20203050891044216,
+        -0.241660973353061,
+        0.31687
+      ],
+      "error_eV_A2": 8.660851522917148e-15
+    },
+    {
+      "q": [
+        -0.09,
+        0.17,
+        0.51
+      ],
+      "error_eV_A2": 1.0082764404885429e-14
+    },
+    {
+      "q": [
+        0.0,
+        0.375,
+        0.3125
+      ],
+      "error_eV_A2": 1.0265025908081542e-14
+    }
+  ],
+  "gamma_only_error_eV_A2": 1.8338768259985188,
+  "reversed_phase_error_eV_A2": 2.9434752545607425,
+  "effective_repeats": [
+    11,
+    11,
+    11
+  ],
+  "native_supercells": 133,
+  "model": "SevenNet-0 (11Jul2024)"
+}

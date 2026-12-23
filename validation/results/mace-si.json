@@ -1,0 +1,133 @@
+{
+  "reference_atoms": 250,
+  "repeats": [
+    5,
+    5,
+    5
+  ],
+  "central_rows": 6,
+  "commensurate_waves": 125,
+  "blocks": 166,
+  "translations": 55,
+  "resolved": true,
+  "max_abs": {
+    "energy_eV": 3.9968028886505635e-15,
+    "force_eV_A": 2.6645352591003757e-15,
+    "asr_eV_A2": 3.3306690738754696e-16,
+    "reciprocity_eV_A2": 6.661338147750939e-16,
+    "folded_rows_eV_A2": 3.3861802251067274e-15,
+    "commensurate_eV_A2": 7.512896516400688e-15,
+    "unused_slots_eV_A2": 0.0,
+    "image_blocks_eV_A2": 3.3861802251067274e-15,
+    "arbitrary_q_eV_A2": 6.152040709806804e-15,
+    "reciprocal_shift_eV_A2": 5.938979794670785e-15,
+    "hermiticity_eV_A2": 5.485220867312013e-15,
+    "mode_residual_THz2": 7.37188088351104e-14,
+    "relabelled_blocks_eV_A2": 2.213507155346406e-15,
+    "position_gauge_eV_A2": 2.5574695861600178e-15
+  },
+  "candidates": 166,
+  "slots": 500,
+  "missing_nonzero": 0,
+  "outside_support": 0,
+  "waves": [
+    {
+      "q": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "error_eV_A2": 3.615163723935666e-15
+    },
+    {
+      "q": [
+        1e-09,
+        -3e-10,
+        7e-10
+      ],
+      "error_eV_A2": 3.615163723935666e-15
+    },
+    {
+      "q": [
+        0.20203050891044216,
+        -0.241660973353061,
+        0.31687
+      ],
+      "error_eV_A2": 3.78494878410924e-15
+    },
+    {
+      "q": [
+        -0.09,
+        0.17,
+        0.51
+      ],
+      "error_eV_A2": 6.152040709806804e-15
+    },
+    {
+      "q": [
+        0.0,
+        0.375,
+        0.3125
+      ],
+      "error_eV_A2": 5.661048867003676e-15
+    }
+  ],
+  "gamma_only_error_eV_A2": 1.4373847183769175,
+  "reversed_phase_error_eV_A2": 2.280296801466819,
+  "case": "si",
+  "metadata": {
+    "backend": "mosaic.mace",
+    "model": "MACE-OMAT-0-medium",
+    "sha256": "d4b14be9afa294eebdbe31a0280b26a0fa29715771e978cbfd3ca24e0d90307a",
+    "head": "default",
+    "interactions": [
+      "RealAgnosticDensityInteractionBlock",
+      "RealAgnosticDensityResidualInteractionBlock"
+    ],
+    "pair_repulsion": true,
+    "versions": {
+      "mace-torch": "0.3.17",
+      "torch": "2.10.0",
+      "e3nn": "0.4.4",
+      "ase": "3.29.0",
+      "matscipy": "1.1.1"
+    },
+    "device": "cpu",
+    "tile": 8,
+    "cutoff_A": 6.0,
+    "cutoff_gap_A_capped": 0.22253967444161837,
+    "energy_eV": -3.381545125765838,
+    "layers": 2,
+    "dtype": "float64",
+    "plan": {
+      "n": 2,
+      "edges": 8,
+      "degree": 4,
+      "reached": [
+        2,
+        10,
+        34
+      ],
+      "per_site_max": [
+        1,
+        5,
+        17
+      ],
+      "slab_count": 125,
+      "output_bytes": 36000,
+      "all_pairs": 628,
+      "coord_pairs": 5652
+    },
+    "derivative": "image-projected local second variations"
+  },
+  "diagnostics": {
+    "atoms": 2,
+    "translations": 55,
+    "asr_eV_A2": 3.3306690738754696e-16,
+    "reciprocity_eV_A2": 6.661338147750939e-16,
+    "fmax_eV_A": 0.02756533069492319
+  },
+  "python": "3.12.16",
+  "numpy": "1.26.4",
+  "tolerance": 1e-08
+}

@@ -1,0 +1,133 @@
+{
+  "reference_atoms": 36,
+  "repeats": [
+    1,
+    1,
+    9
+  ],
+  "central_rows": 12,
+  "commensurate_waves": 9,
+  "blocks": 132,
+  "translations": 59,
+  "resolved": true,
+  "max_abs": {
+    "energy_eV": 0.0,
+    "force_eV_A": 7.549516567451064e-15,
+    "asr_eV_A2": 3.9968028886505635e-15,
+    "reciprocity_eV_A2": 2.6645352591003757e-15,
+    "folded_rows_eV_A2": 6.927791673660977e-14,
+    "commensurate_eV_A2": 7.105427357601002e-14,
+    "unused_slots_eV_A2": 0.0,
+    "image_blocks_eV_A2": 6.927791673660977e-14,
+    "arbitrary_q_eV_A2": 7.105427357601002e-14,
+    "reciprocal_shift_eV_A2": 7.105427357601002e-14,
+    "hermiticity_eV_A2": 4.8552681736782204e-14,
+    "mode_residual_THz2": 1.7082605950479472e-13,
+    "relabelled_blocks_eV_A2": 5.240252676230739e-14,
+    "position_gauge_eV_A2": 5.3290894777939526e-14
+  },
+  "candidates": 132,
+  "slots": 144,
+  "missing_nonzero": 0,
+  "outside_support": 0,
+  "waves": [
+    {
+      "q": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "error_eV_A2": 7.105427357601002e-14
+    },
+    {
+      "q": [
+        1e-09,
+        -3e-10,
+        7e-10
+      ],
+      "error_eV_A2": 7.105427357601002e-14
+    },
+    {
+      "q": [
+        0.20203050891044216,
+        -0.241660973353061,
+        0.31687
+      ],
+      "error_eV_A2": 6.750178732810891e-14
+    },
+    {
+      "q": [
+        -0.09,
+        0.17,
+        0.51
+      ],
+      "error_eV_A2": 6.927870253164914e-14
+    },
+    {
+      "q": [
+        0.0,
+        0.375,
+        0.3125
+      ],
+      "error_eV_A2": 6.927878927777502e-14
+    }
+  ],
+  "gamma_only_error_eV_A2": 17.206198897580936,
+  "reversed_phase_error_eV_A2": 12.777424356156288,
+  "case": "la",
+  "metadata": {
+    "backend": "mosaic.nequip",
+    "model": "NequIP-OAM-M",
+    "package_version": "0.1",
+    "sha256": "3b528d235a98d6daa582ab17d4bac44aa108659b8a69046ba8f4f51c257fb328",
+    "pair_repulsion": "ZBL",
+    "versions": {
+      "nequip": "0.19.2",
+      "torch": "2.10.0",
+      "e3nn": "0.6.0",
+      "ase": "3.29.0",
+      "matscipy": "1.3.0"
+    },
+    "device": "cpu",
+    "tile": 8,
+    "cutoff_A": 6.0,
+    "cutoff_gap_A_capped": 0.12245487409485367,
+    "energy_eV": -21.977580178510728,
+    "layers": 4,
+    "dtype": "float64",
+    "plan": {
+      "n": 4,
+      "edges": 16,
+      "degree": 4,
+      "reached": [
+        4,
+        20,
+        36,
+        52,
+        68
+      ],
+      "per_site_max": [
+        1,
+        5,
+        9,
+        13,
+        17
+      ],
+      "slab_count": 243,
+      "output_bytes": 279936,
+      "all_pairs": 2256,
+      "coord_pairs": 20304
+    },
+    "derivative": "image-projected local second variations"
+  },
+  "diagnostics": {
+    "atoms": 4,
+    "translations": 59,
+    "asr_eV_A2": 3.9968028886505635e-15,
+    "reciprocity_eV_A2": 2.6645352591003757e-15,
+    "fmax_eV_A": 0.2119105223456164
+  },
+  "python": "3.12.16",
+  "numpy": "2.2.6",
+  "tolerance": 1e-08
+}

@@ -1,0 +1,81 @@
+{
+  "reference_atoms": 12,
+  "repeats": [
+    3,
+    2,
+    1
+  ],
+  "central_rows": 6,
+  "commensurate_waves": 6,
+  "blocks": 3930,
+  "translations": 1139,
+  "resolved": false,
+  "max_abs": {
+    "energy_eV": 3.552713678800501e-15,
+    "force_eV_A": 5.717648576819556e-15,
+    "asr_eV_A2": 2.6645352591003757e-14,
+    "reciprocity_eV_A2": 2.2870594307278225e-14,
+    "folded_rows_eV_A2": 2.6614127568436174e-14,
+    "commensurate_eV_A2": 5.329678323059544e-14,
+    "reciprocal_shift_eV_A2": 5.329678323059544e-14,
+    "hermiticity_eV_A2": 3.885780586188048e-14,
+    "mode_residual_THz2": 4.2632678484325877e-13
+  },
+  "reversed_phase_error_eV_A2": 5.468289745319733,
+  "case": "dense",
+  "metadata": {
+    "backend": "mosaic.mace",
+    "model": "MACE-OMAT-0-medium",
+    "sha256": "d4b14be9afa294eebdbe31a0280b26a0fa29715771e978cbfd3ca24e0d90307a",
+    "head": "default",
+    "interactions": [
+      "RealAgnosticDensityInteractionBlock",
+      "RealAgnosticDensityResidualInteractionBlock"
+    ],
+    "pair_repulsion": true,
+    "versions": {
+      "mace-torch": "0.3.17",
+      "torch": "2.10.0",
+      "e3nn": "0.4.4",
+      "ase": "3.29.0",
+      "matscipy": "1.1.1"
+    },
+    "device": "cpu",
+    "tile": 8,
+    "cutoff_A": 6.0,
+    "cutoff_gap_A_capped": 0.05064551820955998,
+    "energy_eV": -10.846109093000106,
+    "layers": 2,
+    "dtype": "float64",
+    "plan": {
+      "n": 2,
+      "edges": 92,
+      "degree": 46,
+      "reached": [
+        2,
+        94,
+        562
+      ],
+      "per_site_max": [
+        1,
+        47,
+        281
+      ],
+      "slab_count": 2197,
+      "output_bytes": 632736,
+      "all_pairs": 162340,
+      "coord_pairs": 1461060
+    },
+    "derivative": "image-projected local second variations"
+  },
+  "diagnostics": {
+    "atoms": 2,
+    "translations": 1139,
+    "asr_eV_A2": 2.6645352591003757e-14,
+    "reciprocity_eV_A2": 2.2870594307278225e-14,
+    "fmax_eV_A": 0.5045433409915426
+  },
+  "python": "3.12.16",
+  "numpy": "1.26.4",
+  "tolerance": 1e-08
+}

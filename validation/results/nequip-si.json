@@ -1,0 +1,87 @@
+{
+  "reference_atoms": 12,
+  "repeats": [
+    3,
+    2,
+    1
+  ],
+  "central_rows": 6,
+  "commensurate_waves": 6,
+  "blocks": 3294,
+  "translations": 923,
+  "resolved": false,
+  "max_abs": {
+    "energy_eV": 3.552713678800501e-15,
+    "force_eV_A": 2.1371793224034263e-15,
+    "asr_eV_A2": 1.4432899320127035e-15,
+    "reciprocity_eV_A2": 8.951173136040325e-16,
+    "folded_rows_eV_A2": 2.007075061705166e-15,
+    "commensurate_eV_A2": 2.9178048865929895e-15,
+    "reciprocal_shift_eV_A2": 2.9178048865929895e-15,
+    "hermiticity_eV_A2": 2.7478019859472624e-15,
+    "mode_residual_THz2": 3.6415315207705135e-14,
+    "relabelled_blocks_eV_A2": 1.5543122344752192e-15,
+    "position_gauge_eV_A2": 3.115686993254944e-15
+  },
+  "reversed_phase_error_eV_A2": 0.7588798017831,
+  "case": "si",
+  "metadata": {
+    "backend": "mosaic.nequip",
+    "model": "NequIP-OAM-L",
+    "package_version": "0.1",
+    "sha256": "5d01a4fab228abb3cdb6ace0033f93993729956bca6a42234a2a8816825b9a0f",
+    "pair_repulsion": "ZBL",
+    "versions": {
+      "nequip": "0.19.2",
+      "torch": "2.10.0",
+      "e3nn": "0.6.0",
+      "ase": "3.29.0",
+      "matscipy": "1.3.0"
+    },
+    "device": "cpu",
+    "tile": 8,
+    "cutoff_A": 6.0,
+    "cutoff_gap_A_capped": 0.22253967444161837,
+    "energy_eV": -3.9879775781446267,
+    "layers": 6,
+    "dtype": "float64",
+    "plan": {
+      "n": 2,
+      "edges": 8,
+      "degree": 4,
+      "reached": [
+        2,
+        10,
+        34,
+        82,
+        166,
+        294,
+        478
+      ],
+      "per_site_max": [
+        1,
+        5,
+        17,
+        41,
+        83,
+        147,
+        239
+      ],
+      "slab_count": 2197,
+      "output_bytes": 632736,
+      "all_pairs": 175228,
+      "coord_pairs": 1577052
+    },
+    "derivative": "image-projected local second variations"
+  },
+  "diagnostics": {
+    "atoms": 2,
+    "translations": 923,
+    "asr_eV_A2": 1.4432899320127035e-15,
+    "reciprocity_eV_A2": 8.951173136040325e-16,
+    "fmax_eV_A": 0.02417345219320176
+  },
+  "python": "3.12.16",
+  "numpy": "2.2.6",
+  "tolerance": 1e-08
+}

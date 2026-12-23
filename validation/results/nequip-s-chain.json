@@ -1,0 +1,127 @@
+{
+  "reference_atoms": 17,
+  "repeats": [
+    17,
+    1,
+    1
+  ],
+  "central_rows": 3,
+  "commensurate_waves": 17,
+  "blocks": 9,
+  "translations": 9,
+  "resolved": true,
+  "max_abs": {
+    "energy_eV": 4.440892098500626e-15,
+    "force_eV_A": 2.220446049250313e-16,
+    "asr_eV_A2": 1.342919915894858e-16,
+    "reciprocity_eV_A2": 1.7763568394002505e-15,
+    "folded_rows_eV_A2": 6.084022174945858e-14,
+    "commensurate_eV_A2": 1.104151723573983e-13,
+    "unused_slots_eV_A2": 0.0,
+    "image_blocks_eV_A2": 6.084022174945858e-14,
+    "arbitrary_q_eV_A2": 6.373395099689485e-14,
+    "reciprocal_shift_eV_A2": 6.373395099689485e-14,
+    "hermiticity_eV_A2": 8.704148513061227e-14,
+    "mode_residual_THz2": 2.4731456444232685e-13
+  },
+  "candidates": 9,
+  "slots": 17,
+  "missing_nonzero": 0,
+  "outside_support": 0,
+  "waves": [
+    {
+      "q": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "error_eV_A2": 1.0653641597385688e-16
+    },
+    {
+      "q": [
+        1e-09,
+        -3e-10,
+        7e-10
+      ],
+      "error_eV_A2": 3.79904441239054e-16
+    },
+    {
+      "q": [
+        0.20203050891044216,
+        -0.241660973353061,
+        0.31687
+      ],
+      "error_eV_A2": 6.373395099689485e-14
+    },
+    {
+      "q": [
+        -0.09,
+        0.17,
+        0.51
+      ],
+      "error_eV_A2": 2.808728621977654e-14
+    },
+    {
+      "q": [
+        0.0,
+        0.375,
+        0.3125
+      ],
+      "error_eV_A2": 1.0653641597385688e-16
+    }
+  ],
+  "gamma_only_error_eV_A2": 2.903878215797846,
+  "reversed_phase_error_eV_A2": 6.383337617513545e-14,
+  "case": "chain",
+  "metadata": {
+    "backend": "mosaic.nequip",
+    "model": "NequIP-OAM-S",
+    "package_version": "0.1",
+    "sha256": "63d4bafd872850a014fd21dedeea416b61173a17750dee0b2b8dd2b126f407aa",
+    "pair_repulsion": "ZBL",
+    "versions": {
+      "nequip": "0.19.2",
+      "torch": "2.10.0",
+      "e3nn": "0.6.0",
+      "ase": "3.29.0",
+      "matscipy": "1.3.0"
+    },
+    "device": "cpu",
+    "tile": 8,
+    "cutoff_A": 4.5,
+    "cutoff_gap_A_capped": 0.4663668813328723,
+    "energy_eV": -2.1079477014230674,
+    "layers": 2,
+    "dtype": "float64",
+    "plan": {
+      "n": 1,
+      "edges": 2,
+      "degree": 2,
+      "reached": [
+        1,
+        3,
+        5
+      ],
+      "per_site_max": [
+        1,
+        3,
+        5
+      ],
+      "slab_count": 9,
+      "output_bytes": 648,
+      "all_pairs": 34,
+      "coord_pairs": 306
+    },
+    "derivative": "image-projected local second variations"
+  },
+  "diagnostics": {
+    "atoms": 1,
+    "translations": 9,
+    "asr_eV_A2": 1.342919915894858e-16,
+    "reciprocity_eV_A2": 1.7763568394002505e-15,
+    "fmax_eV_A": 0.0
+  },
+  "python": "3.12.16",
+  "numpy": "2.2.6",
+  "tolerance": 1e-08
+}

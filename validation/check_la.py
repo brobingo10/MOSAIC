@@ -70,7 +70,11 @@ def check(fc, checkpoint):
     ):
         np.testing.assert_array_equal(x, y)
     labels = candidates(atoms)
-    rows, forces = direct(TACE(checkpoint), atoms)
+    from tace.utils.utils import torch_default_dtype
+
+    convention = fc.metadata.get("convention", "legacy")
+    with torch_default_dtype(torch.float64 if convention == "native" else torch.float32):
+        rows, forces = direct(TACE(checkpoint, convention=convention), atoms)
     n = len(atoms)
     zero = np.zeros((3, 3))
     ref = {}

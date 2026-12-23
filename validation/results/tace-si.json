@@ -1,0 +1,92 @@
+{
+  "reference_atoms": 12,
+  "repeats": [
+    3,
+    2,
+    1
+  ],
+  "central_rows": 6,
+  "commensurate_waves": 6,
+  "blocks": 1962,
+  "translations": 561,
+  "resolved": false,
+  "max_abs": {
+    "energy_eV": 8.881784197001252e-16,
+    "force_eV_A": 5.273559366969494e-16,
+    "asr_eV_A2": 2.220446049250313e-15,
+    "reciprocity_eV_A2": 0.0,
+    "folded_rows_eV_A2": 1.6653345369377348e-15,
+    "commensurate_eV_A2": 3.553147333202946e-15,
+    "reciprocal_shift_eV_A2": 3.554447978966673e-15,
+    "hermiticity_eV_A2": 1.3732700395566711e-15,
+    "mode_residual_THz2": 2.8526467140921075e-14,
+    "relabelled_blocks_eV_A2": 1.1102230246251565e-15,
+    "position_gauge_eV_A2": 1.7075883390917952e-15
+  },
+  "reversed_phase_error_eV_A2": 0.7588864925495123,
+  "case": "si",
+  "metadata": {
+    "backend": "mosaic.tace",
+    "model": "TACE-OAM-L",
+    "sha256": "448ff14c92d0fe29b8f038e98ffad02bccfc77012d85cc29cc2e7a7a8b1e4a5a",
+    "versions": {
+      "tace": "0.2.0",
+      "torch": "2.10.0",
+      "e3nn": "0.6.0",
+      "ase": "3.29.0",
+      "matscipy": "1.1.1"
+    },
+    "dtype": "float64",
+    "device": "cpu",
+    "tile": 8,
+    "convention": "native",
+    "torch_default_dtype": "torch.float64",
+    "angular": "native checkpoint buffers promoted to FP64",
+    "layers": 5,
+    "derivative": "factorized local second variations",
+    "updated_buffers": 0,
+    "max_buffer_delta": 0.0,
+    "cutoff_A": 6.0,
+    "cutoff_gap_A_capped": 0.22253967444161837,
+    "energy_eV": -4.046428533114858,
+    "plan": {
+      "n": 2,
+      "edges": 8,
+      "degree": 4,
+      "reached": [
+        2,
+        10,
+        34,
+        82,
+        166,
+        294
+      ],
+      "per_site_max": [
+        1,
+        5,
+        17,
+        41,
+        83,
+        147
+      ],
+      "slab_count": 1331,
+      "output_bytes": 383328,
+      "all_pairs": 60986,
+      "coord_pairs": 548874,
+      "layer_gather": 2304,
+      "host_slots": 9216,
+      "prev_bytes": 9179136,
+      "fp64_hidden_peak": 13713408
+    }
+  },
+  "diagnostics": {
+    "atoms": 2,
+    "translations": 561,
+    "asr_eV_A2": 2.220446049250313e-15,
+    "reciprocity_eV_A2": 0.0,
+    "fmax_eV_A": 0.03464230653224755
+  },
+  "python": "3.12.16",
+  "numpy": "1.26.4",
+  "tolerance": 1e-08
+}

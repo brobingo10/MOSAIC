@@ -1,0 +1,4 @@
+include .gitignore FORMAT.md REPORT.md SHA256SUMS
+recursive-include examples *.extxyz *.npz *.png *.csv *.py
+recursive-include tests *.py
+recursive-include validation *.json *.md *.npz *.png *.py

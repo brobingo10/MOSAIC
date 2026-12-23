@@ -1,0 +1,140 @@
+{
+  "reference_atoms": 41,
+  "repeats": [
+    41,
+    1,
+    1
+  ],
+  "central_rows": 3,
+  "commensurate_waves": 41,
+  "blocks": 41,
+  "translations": 41,
+  "resolved": true,
+  "max_abs": {
+    "energy_eV": 1.3322676295501878e-15,
+    "force_eV_A": 7.303185833862358e-16,
+    "asr_eV_A2": 2.1991302039513146e-15,
+    "reciprocity_eV_A2": 0.0,
+    "folded_rows_eV_A2": 1.2434497875801753e-14,
+    "commensurate_eV_A2": 4.7114713278609577e-14,
+    "unused_slots_eV_A2": 0.0,
+    "image_blocks_eV_A2": 1.2434497875801753e-14,
+    "arbitrary_q_eV_A2": 1.4790808277890367e-14,
+    "reciprocal_shift_eV_A2": 1.4790808277890367e-14,
+    "hermiticity_eV_A2": 2.5757174171303632e-14,
+    "mode_residual_THz2": 5.712125351770955e-14
+  },
+  "candidates": 41,
+  "slots": 41,
+  "missing_nonzero": 0,
+  "outside_support": 0,
+  "waves": [
+    {
+      "q": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "error_eV_A2": 2.1991302039513146e-15
+    },
+    {
+      "q": [
+        1e-09,
+        -3e-10,
+        7e-10
+      ],
+      "error_eV_A2": 2.251878784328405e-15
+    },
+    {
+      "q": [
+        0.20203050891044216,
+        -0.241660973353061,
+        0.31687
+      ],
+      "error_eV_A2": 1.4790808277890367e-14
+    },
+    {
+      "q": [
+        -0.09,
+        0.17,
+        0.51
+      ],
+      "error_eV_A2": 6.81490881114981e-15
+    },
+    {
+      "q": [
+        0.0,
+        0.375,
+        0.3125
+      ],
+      "error_eV_A2": 2.1991302039513146e-15
+    }
+  ],
+  "gamma_only_error_eV_A2": 2.6739395633755922,
+  "reversed_phase_error_eV_A2": 1.462667994439407e-14,
+  "case": "chain",
+  "metadata": {
+    "backend": "mosaic.tace",
+    "model": "TACE-OAM-L",
+    "sha256": "448ff14c92d0fe29b8f038e98ffad02bccfc77012d85cc29cc2e7a7a8b1e4a5a",
+    "versions": {
+      "tace": "0.2.0",
+      "torch": "2.10.0",
+      "e3nn": "0.6.0",
+      "ase": "3.29.0",
+      "matscipy": "1.1.1"
+    },
+    "dtype": "float64",
+    "device": "cpu",
+    "tile": 8,
+    "convention": "native",
+    "torch_default_dtype": "torch.float64",
+    "angular": "native checkpoint buffers promoted to FP64",
+    "layers": 5,
+    "derivative": "factorized local second variations",
+    "updated_buffers": 0,
+    "max_buffer_delta": 0.0,
+    "cutoff_A": 6.0,
+    "cutoff_gap_A_capped": 0.5,
+    "energy_eV": -2.0345470157690317,
+    "plan": {
+      "n": 1,
+      "edges": 4,
+      "degree": 4,
+      "reached": [
+        1,
+        5,
+        9,
+        13,
+        17,
+        21
+      ],
+      "per_site_max": [
+        1,
+        5,
+        9,
+        13,
+        17,
+        21
+      ],
+      "slab_count": 41,
+      "output_bytes": 2952,
+      "all_pairs": 1005,
+      "coord_pairs": 9045,
+      "layer_gather": 240,
+      "host_slots": 960,
+      "prev_bytes": 940032,
+      "fp64_hidden_peak": 1658880
+    }
+  },
+  "diagnostics": {
+    "atoms": 1,
+    "translations": 41,
+    "asr_eV_A2": 2.1991302039513146e-15,
+    "reciprocity_eV_A2": 0.0,
+    "fmax_eV_A": 7.007167689862071e-18
+  },
+  "python": "3.12.16",
+  "numpy": "1.26.4",
+  "tolerance": 1e-08
+}

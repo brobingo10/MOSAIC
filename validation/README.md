@@ -1,52 +1,169 @@
-# Validation of MOSAIC 0.1
+# Reproducing the energy derivative tests
 
-**Scope.** These are CPU correctness checks of the implementation in this directory. They use the same frozen MLIP parameters on each side of a derivative comparison. They do not establish predictive accuracy for real materials, speed relative to other methods or all-zone stability.
+The [report](../REPORT.md) explains the image chain rule and the numerical controls. All commands here run from the calculator root. The experiments use the native angular constants from each checkpoint. [Historical 0.1 results](legacy.md) use the legacy TACE convention.
 
-## What ran
+## Offline checks
 
-| Test | Independent check | Observed maximum absolute error |
-|---|---|---|
-| [La₂IrPt image blocks](la-autograd.json) | All central rows of the ordinary 44-atom energy Hessian, unfolded by an independent image map | 1.95 × 10⁻¹³ eV/Å² |
-| La₂IrPt complex Hessians | Direct sums of the independent rows at Γ, near Γ and three other q | 1.97 × 10⁻¹³ eV/Å² or less |
-| [Distorted Si](si-3d.json) | 12-atom energy Hessian at six commensurate waves | 2.78 × 10⁻¹⁵ eV/Å² |
-| Distorted Si basis change | Repeat build after moving one site by a lattice translation, compare position-gauge matrices | 1.12 × 10⁻¹⁵ eV/Å² or less |
-| [Six archived direct responses](replay.json) | Full complex matrix at the saved q and a separate generic complex action | 1.14 × 10⁻¹³ eV/Å² for the matrices |
-| La₂IrPt 32³ mesh | Plane FFT versus direct sums, all 393,216 eigenvalues including Γ | 1.07 × 10⁻¹³ THz² |
-| La₂IrPt Phonopy bridge | All eight commensurate q of a 2 × 1 × 4 export, same conversion factor | 1.07 × 10⁻¹⁴ THz² |
-
-**La₂IrPt.** The supplied four-site structure is small enough to resolve every ten-hop candidate with a 1 × 1 × 11 repeat. [check_la.py](check_la.py) enumerates ASE neighbor images with literal tuples and verifies uniqueness modulo that repeat **per ordered atom pair**. It differentiates the sum of all ordinary TACE site energies in the 44-atom cell using PyTorch and reads 12 central rows against 132 inputs. It compares every Cartesian component before mass weighting, projection or sum-rule repair, including missing keys in either direction. All 164 candidate blocks were covered. The other 12 of the 176 possible slots were zero. The tolerance was 10⁻⁸ eV/Å². The example uses tiles of eight images to exercise the triangular contraction. The default tile size is also tested.
-
-**Si.** [check_3d.py](check_3d.py) uses an intentionally expanded and distorted two-site diamond lattice. Four periodic copies of one sender enter each neighborhood. The forces are nonzero, so this is a derivative test only. The 3 × 2 × 1 repeat checks finite-cell sums at its commensurate q. It does not resolve all 561 translations. Reversing the phase on one side gave a 0.759 eV/Å² error, confirming sensitivity to the Fourier sign.
-
-**Archived cases.** [replay.py](replay.py) compares with saved Bloch calculations for Ta₂O₅ 002 and 003, Rb₃Mo, CdSb, WNO and La₂IrPt. Only the La₂IrPt IFCs in this comparison are a fresh TACE build. The two Ta inputs are Worker 19 stencils. The remaining three are Worker 20 full FP64 runs. The same script checks the signed mesh minimum of −0.1043795642 THz and demonstrates the loss from folding at an off-grid q. At (0.11, 0.13, 0.37) the folded Phonopy matrix differed by 0.02038 THz².
-
-**Second adapter.** [The local reference](../mosaic/local.py) ran with fixed illustrative nonlinear functions on a two-site periodic chain. [The test](../tests/test_backends.py) differentiates a seven-cell ring directly and compares forces, energies and all central blocks. This demonstrates an independent implementation of the image chain rule. Transfer to another trained MLIP remains open.
-
-## Reproduce
-
-From the repository root, run the test suite with the dependencies you have installed. Tests that require unavailable optional dependencies are skipped.
+With NumPy and this source tree, run
 
 ```bash
+python -m validation.replay_models --summary
+python -m validation.replay_models
 python -m unittest discover -s tests -v
 ```
 
-The full run passed 15 tests, including the TACE build. To reproduce that run, install the TACE and Phonopy extras and set `TACE_CHECKPOINT` to the local checkpoint path. Run the independent derivative checks separately.
+The replay reads the saved **native total-energy derivatives** and newly built IFCs. It checks forces, energy, all Cartesian rows after folding, individual image blocks where uniquely resolvable, complex Fourier matrices and mass-weighted eigenpairs. The repeated-basis calculation is part of the live study. Unit tests requiring unavailable extras or explicit checkpoint opt-in are skipped. The saved arrays are pickle-free.
+
+Each structure in [results](results/) has a JSON summary and a `.native.npz` file. The latter contains `rows[i, α, t, j, β]` for atom i in the origin cell and j in cell t of the repeat. Cell enumeration uses C order with z fastest. Each row of `labels` gives `i, j, t, Rx, Ry, Rz`. An empty map identifies a folded-only check. The archive also contains the primitive energy, central forces, repeat counts, unwrapped structure and model digest. The corresponding `.ifc.npz` is in the same directory, except for [La₂IrPt with MACE](../examples/la.mace.ifc.npz), [TACE](../examples/la.tace.ifc.npz), [NequIP-OAM-L](../examples/la.nequip.ifc.npz) or [SevenNet-0](../examples/la.sevennet.ifc.npz). The prefix `nequip-` alone denotes OAM-L. The smaller models use `nequip-s-` and `nequip-m-`.
+
+The five additional `.projections.npz` files hold independent skew-cell derivatives for dense Si with MACE and expanded Si with NequIP or SevenNet. They store normalized directions and a leading direction axis on the native energy, forces and rows. The residue index t is the dot product of the direction and R modulo the prime period. The labels refer to the reconstructed cubic repeat. The replay compares **each raw skew-cell sum** and the individual reconstructed blocks. It also compares the full OAM-S reconstruction to a separate direct 250-atom calculation.
+
+## Fresh calculations
+
+Use separate Python environments and the checkpoints from the [installation guide](../README.md). We used Python 3.12.16, PyTorch 2.10.0 and ASE 3.29.0. MACE, SevenNet and TACE used NumPy 1.26.4 and matscipy 1.1.1. NequIP used NumPy 2.2.6 and matscipy 1.3.0. The per-case summaries list backend versions. The following commands use one CPU thread and a fresh process per case.
+
+### Fits made from scratch
+
+In each of the three corresponding environments, run the matching line below from the source tree. Each destination must be new.
 
 ```bash
-python -m pip install '.[tace,phonopy]'
-MOSAIC_TEST_TACE=1 python -m unittest discover -s tests -v
-python validation/check_la.py examples/la.ifc.npz
-python validation/check_3d.py
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python -m validation.fit_custom mace trial-mace
+python -m validation.fit_custom nequip trial-nequip
+python -m validation.fit_custom sevennet trial-sevennet
 ```
 
-The optional [archive replay](replay.py) also needs the original research dataset in `../research/`. That dataset is external to this repository. The [recorded comparisons](replay.json) are included.
+[fit_custom.py](fit_custom.py) initializes a small energy model, runs ten full-batch Adam steps and requires a decrease in mean squared error. The three synthetic energy targets are given in eV. The fourth geometry is held out. The program differentiates the complete in-memory upstream model **before** any export. It then reloads the new checkpoint through MOSAIC and compares every ordered image against those original derivatives. The NequIP test also runs the upstream package builder and checks the resulting `.nequip.zip` against the same pre-export reference. The network is illustrative and has no materials-science calibration.
 
-The wheel was built locally and installed into a temporary directory. Its command line reproduced the saved spectrum with only NumPy visible as an external dependency. With the existing TACE environment visible, the installed wheel rebuilt the included IFCs with zero measured component difference. Dependency resolution in a new environment, CUDA execution and large-model throughput remain untested.
+Each directory contains the fitted file, `training.extxyz`, `heldout.extxyz`, a JSON summary, raw native rows and a solver archive. Checkpoints are executable and stay local to the run. Binary checkpoint hashes can differ between runs, for example because Lightning embeds data paths. Compare predictions and derivatives. The supplied `custom-*` records replay without a model or training environment. A fresh `python -m unittest discover -s tests -p test_custom.py -v` runs the available fits, compares direct and skew references, checks sites with no incoming edges, tests digest and model selection errors and reverses all translations as a negative control.
 
-## Numerical target and provenance
+### A personal checkpoint
 
-The model is TACE-OAM-L, SHA-256 `448ff14c92d0fe29b8f038e98ffad02bccfc77012d85cc29cc2e7a7a8b1e4a5a`. The checkpoint's stored weights are promoted from FP32. Worker 20's convention regenerates 124 interaction Wigner-3j buffers in FP64 on the in-memory model, changing constants by at most 7.44 × 10⁻⁹. Both direct controls use this same model and graph preparation. Their differentiation bypasses the new derivative kernels. The checkpoint stays unchanged.
+Use `mosaic describe` to identify the parsed architecture. Start with `mosaic validate --plan-only` for a small cell. With `--method auto`, the validator tries a direct repeat using the coordinate ranges of each ordered pair. It tests which axes can be omitted without collisions. If that repeat exceeds 256 atoms and a shorter prime-period skew repeat exists, it chooses skew cells. The plan reports how many native calls will be made and how many atoms there are per call. This is a size estimate. The derivative memory also depends on layer widths and edge counts.
 
-Tests used Python 3.12.16, NumPy 1.26.4, PyTorch 2.10.0, ASE 3.29.0, e3nn 0.6.0, matscipy 1.1.1, torch-geometric 2.8.1, TACE 0.2.0 and Phonopy 4.11.0. One logical CPU was available to each supervised job. GPU visibility was disabled. Peak service memory for the 44-atom control was about 2.3 GiB.
+```bash
+export SEVENNET_CHECKPOINT=trial-sevennet/fit.pth
+mosaic describe --backend sevennet --trust-checkpoint
+mosaic validate trial-sevennet/heldout.extxyz --backend sevennet --trust-checkpoint --plan-only
+mosaic validate trial-sevennet/heldout.extxyz --backend sevennet --trust-checkpoint \
+  --repeats 5 5 5 --save checked.npz
+mosaic validate checked.npz --backend sevennet --trust-checkpoint --method skew
+```
 
-The [specialized kernels](../mosaic/_tace/) adapt the Worker 20 prototype and the periodic adjoints in TaceLayers. The [example structure](../examples/la.extxyz) retains the original Cartesian coordinates. Changes include a checkpoint loader, full graph comparison, per-layer angular tables, nonfinite checks before zero filtering and an FP64-only tiled contraction. The package has no runtime dependency on Pusher.
+The public `validate` path uses the selected loaded model and the complete upstream energy forward. It accepts structures or IFCs that include the model identity, energy and forces. It rejects collisions, mismatched provenance, nonfinite errors and threshold violations, and never writes an unsuccessful result. Phase reversal and Γ-only differences are reported for personal fits. Some valid systems have an even or identically zero response, so the negative controls are enforced only for the recorded benchmark cases known to be sensitive.
+
+### SevenNet
+
+The July and May SevenNet-0 files, SevenNet-MF-0 and SevenNet-l3i5 come with [sevenn 0.13.0](https://pypi.org/project/sevenn/0.13.0/). The following commands use their local paths from the package.
+
+```bash
+set -eu
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python -m pip install '.[sevennet]'
+seven_path() {
+  python -c 'from sevenn.util import pretrained_name_to_path; import sys; print(pretrained_name_to_path(sys.argv[1]))' "$1"
+}
+export SEVENNET_CHECKPOINT="$(seven_path 7net-0)"
+MOSAIC_TEST_SEVENNET=1 python -m unittest discover -s tests -v
+for case in la chain si; do
+  python -m validation.check_models sevennet "$case" \
+    --save "sevennet-$case.ifc.npz" --save-reference "sevennet-$case.native.npz" > "sevennet-$case.json"
+done
+python -m validation.check_projections sevennet-si.ifc.npz sevennet-si.projections.npz \
+  --backend sevennet > sevennet-si.projections.json
+for model in 7net-0_22may2024 7net-l3i5; do
+  python -m validation.check_models sevennet la --checkpoint "$(seven_path "$model")" \
+    --save "$model-la.ifc.npz" --save-reference "$model-la.native.npz" > "$model-la.json"
+done
+for modal in PBE R2SCAN; do
+  python -m validation.check_models sevennet la --checkpoint "$(seven_path 7net-mf-0)" --modal "$modal" \
+    --save "mf-$modal.ifc.npz" --save-reference "mf-$modal.native.npz" > "mf-$modal.json"
+done
+```
+
+For the longer models, download [SevenNet-Omni](https://github.com/MDIL-SNU/SevenNet/releases/download/v0.12.0.cp/checkpoint_sevennet_omni.pth) and [SevenNet-Omni-i12](https://github.com/MDIL-SNU/SevenNet/releases/download/v0.12.1.cp/checkpoint_sevennet_omni_i12.pth) into the working directory. The independent study checks their release digests explicitly. MOSAIC uses the same custom-checkpoint loader for these files.
+
+```bash
+python -m validation.check_models sevennet la --checkpoint checkpoint_sevennet_omni.pth \
+  --modal omat24 --save omni.ifc.npz --save-reference omni.native.npz > omni.json
+python -m validation.check_models sevennet la --checkpoint checkpoint_sevennet_omni_i12.pth \
+  --modal mpa --save i12.ifc.npz --save-reference i12.native.npz > i12.json
+```
+
+### NequIP
+
+Run with the three original eager packages in the same directory. To test one model, select just its size in the loop. The opt-in tests verify CLI builds and independently differentiate the Cu chain. The final command for each size obtains the 3D reference from repeated native energy evaluations.
+
+```bash
+set -eu
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python -m pip install '.[nequip]'
+packages=/path/to/packages
+for size in S M L; do
+  export NEQUIP_CHECKPOINT="$packages/NequIP-OAM-$size-0.1.nequip.zip"
+  MOSAIC_TEST_NEQUIP=1 python -m unittest discover -s tests -v
+  case "$size" in
+    S) key=nequip-s ;;
+    M) key=nequip-m ;;
+    L) key=nequip ;;
+  esac
+  for case in la si chain; do
+    python -m validation.check_models nequip "$case" \
+      --save "$key-$case.ifc.npz" --save-reference "$key-$case.native.npz" > "$key-$case.json"
+  done
+  set --
+  if [ "$size" = S ]; then set -- --direct "$key-si.native.npz"; fi
+  python -m validation.check_projections "$key-si.ifc.npz" "$key-si.projections.npz" "$@" \
+    > "$key-si.projections.json"
+done
+```
+
+### MACE and TACE
+
+In the MACE environment run
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export MACE_CHECKPOINT=/path/to/mace-omat-0-medium.model
+python -m pip install 'numpy==1.26.4' '.[mace]'
+MOSAIC_TEST_MACE=1 python -m unittest discover -s tests -v
+for case in la si chain dense; do
+  python -m validation.check_models mace "$case" \
+    --save "mace-$case.ifc.npz" --save-reference "mace-$case.native.npz" > "mace-$case.json"
+done
+python -m validation.check_projections mace-dense.ifc.npz mace-dense.projections.npz \
+  --backend mace > mace-dense.projections.json
+```
+
+The additional MACE benchmarks use [MACE-MP-0 small](https://github.com/ACEsuit/mace-foundations/releases/download/mace_mp_0/2023-12-10-mace-128-L0_energy_epoch-249.model) and the [MACE-MH releases](https://github.com/ACEsuit/mace-foundations/releases/tag/mace_mh_1). With the downloaded files in the current directory run
+
+```bash
+python -m validation.check_models mace la --checkpoint 2023-12-10-mace-128-L0_energy_epoch-249.model \
+  --save mp0.ifc.npz --save-reference mp0.native.npz > mp0.json
+for selection in "0 omat_pbe" "1 omat_pbe" "1 matpes_r2scan"; do
+  set -- $selection
+  python -m validation.check_models mace la --checkpoint "mace-mh-$1.model" --head "$2" \
+    --save "mh-$1-$2.ifc.npz" --save-reference "mh-$1-$2.native.npz" > "mh-$1-$2.json"
+done
+```
+
+In the TACE environment run
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export TACE_CHECKPOINT=/path/to/TACE-OAM-L.pt
+python -m pip install 'numpy==1.26.4' '.[tace]'
+MOSAIC_TEST_TACE=1 python -m unittest discover -s tests -v
+for case in la si chain; do
+  python -m validation.check_models tace "$case" \
+    --save "tace-$case.ifc.npz" --save-reference "tace-$case.native.npz" > "tace-$case.json"
+done
+```
+
+Install the optional Phonopy extra to exercise interoperability. With Matplotlib installed, `python -m validation.plot_response` regenerates the chain figure from the saved arrays.
+
+## Independence and acceptance
+
+For published models [reference.py](reference.py) reads the checkpoint a second time with a separate loader. The [native controls](../mosaic/_native.py) construct the upstream graph, evaluate the complete scalar energy and use PyTorch twice to obtain central Hessian rows. They have no imports from the graph planner, image derivative code, accumulator or phonon solver. ASE edge tuples supply independent labels. For directed cutoffs the first walk finds every possible energy center in reverse and the second follows its incoming neighbors. A mapping collision raises an exception before any claim of image resolution. The dimensions, repeats, basis shifts and negative controls are specified in [check_models.py](check_models.py).
+
+The target for maximum absolute Cartesian block and complex-matrix errors is strictly below 10⁻⁸ eV/Å². All cases also require the same numerical bound in the corresponding units for energy, force, raw sum-rule residuals, reciprocal symmetry and mode residuals. The test compares every candidate and every output key, counts missing nonzero blocks, checks unused supercell slots and rejects nonfinite errors. Phase reversal must change the matrix for the multisite structures. The one-site chain has a real, even response, so its negative control is replacement by the Γ result.

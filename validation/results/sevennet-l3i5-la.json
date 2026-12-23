@@ -1,0 +1,247 @@
+{
+  "reference_atoms": 44,
+  "repeats": [
+    1,
+    1,
+    11
+  ],
+  "central_rows": 12,
+  "commensurate_waves": 11,
+  "blocks": 164,
+  "translations": 73,
+  "resolved": true,
+  "max_abs": {
+    "energy_eV": 0.0,
+    "force_eV_A": 7.205347429817266e-14,
+    "asr_eV_A2": 7.494005416219807e-15,
+    "reciprocity_eV_A2": 3.9968028886505635e-15,
+    "folded_rows_eV_A2": 1.7053025658242404e-13,
+    "commensurate_eV_A2": 1.7389084096999736e-13,
+    "unused_slots_eV_A2": 0.0,
+    "image_blocks_eV_A2": 1.7053025658242404e-13,
+    "arbitrary_q_eV_A2": 1.723066134218243e-13,
+    "reciprocal_shift_eV_A2": 1.7230821073439975e-13,
+    "hermiticity_eV_A2": 1.962678376048239e-13,
+    "mode_residual_THz2": 3.4638958368304884e-13,
+    "relabelled_blocks_eV_A2": 8.171241461241152e-14,
+    "position_gauge_eV_A2": 8.43769498715119e-14
+  },
+  "candidates": 164,
+  "slots": 176,
+  "missing_nonzero": 0,
+  "outside_support": 0,
+  "waves": [
+    {
+      "q": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "error_eV_A2": 1.723066134218243e-13
+    },
+    {
+      "q": [
+        1e-09,
+        -3e-10,
+        7e-10
+      ],
+      "error_eV_A2": 1.723066134218243e-13
+    },
+    {
+      "q": [
+        0.20203050891044216,
+        -0.241660973353061,
+        0.31687
+      ],
+      "error_eV_A2": 1.7220414484962132e-13
+    },
+    {
+      "q": [
+        -0.09,
+        0.17,
+        0.51
+      ],
+      "error_eV_A2": 1.7053027691121357e-13
+    },
+    {
+      "q": [
+        0.0,
+        0.375,
+        0.3125
+      ],
+      "error_eV_A2": 1.7129888614732016e-13
+    }
+  ],
+  "gamma_only_error_eV_A2": 15.121225267241938,
+  "reversed_phase_error_eV_A2": 12.241543860853934,
+  "case": "la",
+  "metadata": {
+    "model": "SevenNet-l3i5",
+    "modal": null,
+    "modalities": [],
+    "interactions": [
+      "IrrepsConvolution",
+      "IrrepsConvolution",
+      "IrrepsConvolution",
+      "IrrepsConvolution",
+      "IrrepsConvolution"
+    ],
+    "self_connections": [
+      "SelfConnectionLinearIntro",
+      "SelfConnectionLinearIntro",
+      "SelfConnectionLinearIntro",
+      "SelfConnectionLinearIntro",
+      "SelfConnectionLinearIntro"
+    ],
+    "readouts": [
+      "IrrepsLinear",
+      "IrrepsLinear"
+    ],
+    "rescale": "SpeciesWiseRescale",
+    "backend": "mosaic.sevennet",
+    "sha256": "a7ff190d41efe5b8317a03d20a468e4036a1a3e64e0b14fdbab64ac3f4bfc09d",
+    "cutoff_A": 5.0,
+    "layers": 5,
+    "atomic_numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63,
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      89,
+      90,
+      91,
+      92,
+      93,
+      94
+    ],
+    "parameters": 1171327,
+    "versions": {
+      "sevenn": "0.13.0",
+      "torch-geometric": "2.8.1",
+      "torch": "2.10.0",
+      "e3nn": "0.6.0",
+      "ase": "3.29.0",
+      "matscipy": "1.1.1"
+    },
+    "device": "cpu",
+    "tile": 8,
+    "cutoff_gap_A_capped": 0.5,
+    "energy_eV": -22.37322844825028,
+    "dtype": "float64",
+    "plan": {
+      "n": 4,
+      "edges": 16,
+      "degree": 4,
+      "reached": [
+        4,
+        20,
+        36,
+        52,
+        68,
+        84
+      ],
+      "per_site_max": [
+        1,
+        5,
+        9,
+        13,
+        17,
+        21
+      ],
+      "slab_count": 363,
+      "output_bytes": 418176,
+      "all_pairs": 4020,
+      "coord_pairs": 36180
+    },
+    "derivative": "image-projected local second variations"
+  },
+  "diagnostics": {
+    "atoms": 4,
+    "translations": 73,
+    "asr_eV_A2": 7.494005416219807e-15,
+    "reciprocity_eV_A2": 3.9968028886505635e-15,
+    "fmax_eV_A": 1.9451639067116937
+  },
+  "python": "3.12.16",
+  "numpy": "1.26.4",
+  "tolerance": 1e-08
+}

@@ -2,14 +2,31 @@
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from time import perf_counter
 
 import numpy as np
 
-from . import Crystal, IFCs, __version__, calculate, mesh, path
+from . import (
+    BACKENDS,
+    Crystal,
+    IFCs,
+    __version__,
+    calculate,
+    load_backend,
+    mesh,
+    path,
+    plan,
+    validate,
+)
+
+
+def _species_map(text):
+    data = json.loads(text)
+    if not isinstance(data, dict) or not data or not all(isinstance(t, str) for t in data.values()):
+        raise argparse.ArgumentTypeError("expected a JSON map from chemical symbols to model types")
+    return data
 
 
 def _parser():
@@ -17,18 +34,61 @@ def _parser():
     parser.add_argument("--version", action="version", version=__version__)
     cmds = parser.add_subparsers(dest="cmd", required=True)
     for name, msg in (
-        ("plan", "estimate TACE graph work without loading weights"),
-        ("build", "compute FP64 TACE-OAM-L IFCs from a periodic structure"),
+        ("plan", "estimate image support for a trained model"),
+        ("build", "compute FP64 image-resolved IFCs from a periodic structure"),
+        ("describe", "inspect a trusted trained model without a structure"),
+        ("validate", "check each image against derivatives of the original total energy"),
     ):
         sub = cmds.add_parser(name, help=msg)
-        sub.add_argument("structure", type=Path, help="one ASE-readable periodic frame")
+        if name in ("describe", "validate"):
+            sub.add_argument(
+                "--backend", choices=[b for b in BACKENDS if b != "tace"], required=True
+            )
+        if name == "validate":
+            sub.add_argument("structure", type=Path, help="one ASE frame or a MOSAIC IFC .npz")
+            sub.add_argument("--method", choices=("auto", "direct", "skew"), default="auto")
+            sub.add_argument(
+                "--repeats",
+                type=int,
+                nargs=3,
+                metavar=("NX", "NY", "NZ"),
+                help="direct supercell, must resolve every image",
+            )
+            sub.add_argument("--plan-only", action="store_true", help="estimate the reference size")
+            sub.add_argument(
+                "--save", type=Path, help="save IFCs only after a successful comparison"
+            )
+        elif name != "describe":
+            sub.add_argument("structure", type=Path, help="one ASE-readable periodic frame")
+            sub.add_argument("--backend", choices=BACKENDS, default="tace", help="default: tace")
+        sub.add_argument(
+            "--checkpoint",
+            type=Path,
+            help="model file (default MACE_CHECKPOINT, NEQUIP_CHECKPOINT, SEVENNET_CHECKPOINT or TACE_CHECKPOINT)",
+        )
+        sub.add_argument("--head", help="MACE energy head for multi-head models")
+        sub.add_argument("--modal", help="SevenNet modality for multi-fidelity models")
+        sub.add_argument("--model-key", help="NequIP model key in a multi-model file")
+        sub.add_argument(
+            "--species-map",
+            type=_species_map,
+            help='NequIP JSON map, e.g. {"Si":"type0","C":"type1"}',
+        )
+        sub.add_argument("--sha256", help="authorize loading this exact trusted model file")
+        sub.add_argument(
+            "--trust-checkpoint",
+            action="store_true",
+            default=None,
+            help="allow loading a private checkpoint without a pin (can execute code)",
+        )
         if name == "build":
             sub.add_argument("output", type=Path, help="new IFC .npz")
             sub.add_argument(
-                "--checkpoint",
-                default=os.environ.get("TACE_CHECKPOINT"),
-                help="local TACE-OAM-L.pt, defaults to TACE_CHECKPOINT",
+                "--convention",
+                choices=("native", "legacy"),
+                help="TACE precision, native (default) or legacy (MOSAIC 0.1)",
             )
+        if name in ("build", "validate"):
             sub.add_argument("--device", default="cpu")
             sub.add_argument("--tile", type=int, default=256)
     sub = cmds.add_parser("convert", help="import archived Worker 20 runs or Worker 19 stencils")
@@ -76,34 +136,74 @@ def _phonons(a):
             stream.close()
 
 
+def _model_options(a):
+    options = {}
+    for key, name in (
+        ("head", "mace"),
+        ("modal", "sevennet"),
+        ("convention", "tace"),
+        ("model_key", "nequip"),
+        ("species_map", "nequip"),
+    ):
+        if getattr(a, key, None) is not None:
+            if name != a.backend:
+                raise ValueError(f"--{key.replace('_', '-')} requires --backend {name}")
+            options[key] = getattr(a, key)
+    for key in ("sha256", "trust_checkpoint"):
+        if getattr(a, key) is not None:
+            if a.backend == "tace":
+                raise ValueError("TACE requires the pinned checkpoint")
+            options[key] = getattr(a, key)
+    for key in ("checkpoint", "device", "tile"):
+        if getattr(a, key, None) is not None:
+            options[key] = getattr(a, key)
+    return options
+
+
 def _run(a):
     if a.cmd == "phonons":
         return _phonons(a)
     if a.cmd == "inspect":
         fc = IFCs.load(a.ifc)
     else:
-        if a.cmd != "plan" and a.output.exists():
+        if a.cmd in ("build", "convert") and a.output.exists():
             raise FileExistsError(f"refusing to overwrite {a.output}")
         if a.cmd == "convert":
             from .archive import from_stencil, from_worker20
 
             fc = from_worker20(a.source) if a.source.is_dir() else from_stencil(a.source)
         else:
-            from ase.io import read
-
-            from .tace import TACE, plan
-
-            frames = read(a.structure, index=":")
-            if len(frames) != 1:
-                raise ValueError("expected one structure")
-            c = Crystal.from_ase(frames[0])
-            if a.cmd == "plan":
-                print(json.dumps(plan(c), indent=2))
+            options = _model_options(a)
+            if a.cmd == "describe":
+                model = load_backend(a.backend, **options)
+                print(json.dumps(model.describe(), indent=2, allow_nan=False))
                 return
-            if not a.checkpoint:
-                raise ValueError("provide --checkpoint or set TACE_CHECKPOINT")
+            if a.cmd == "validate" and a.structure.suffix == ".npz":
+                c = IFCs.load(a.structure)
+            else:
+                from ase.io import read
+
+                frames = read(a.structure, index=":")
+                if len(frames) != 1:
+                    raise ValueError("expected one structure")
+                c = Crystal.from_ase(frames[0])
+            if a.cmd == "plan":
+                print(json.dumps(plan(c, a.backend, **options), indent=2, allow_nan=False))
+                return
+            if a.cmd == "validate":
+                report = validate(
+                    c,
+                    a.backend,
+                    method=a.method,
+                    repeats=a.repeats,
+                    plan_only=a.plan_only,
+                    save=a.save,
+                    **options,
+                )
+                print(json.dumps(report, indent=2, allow_nan=False))
+                return
             start = perf_counter()
-            model = TACE(a.checkpoint, device=a.device, tile=a.tile)
+            model = load_backend(a.backend, **options)
             model_ready = perf_counter()
             fc = calculate(c, model)
             print(

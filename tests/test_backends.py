@@ -105,13 +105,13 @@ class PinnedModel(unittest.TestCase):
     def test_plan_and_nan_guard(self):
         import torch
 
+        from mosaic._support import Support
         from mosaic._tace.lifted import Accumulator
-        from mosaic._tace.support import Support
         from mosaic.tace import plan
 
         props = plan(IFCs.load(EXAMPLE).crystal)
         self.assertEqual(props["coord_pairs"], 36180)
-        support = Support(1, np.array([0]), np.array([0]), np.array([[1, 0, 0]]))
+        support = Support(1, np.array([0]), np.array([0]), np.array([[1, 0, 0]]), depth=5)
         a = Accumulator(support, "cpu")
         a.grid[0, 0] = torch.nan
         with self.assertRaisesRegex(ValueError, "nonfinite"):
@@ -122,7 +122,7 @@ class PinnedModel(unittest.TestCase):
         from mosaic.tace import TACE
 
         fc = IFCs.load(EXAMPLE)
-        actual = calculate(fc.crystal, TACE(os.environ["TACE_CHECKPOINT"]))
+        actual = calculate(fc.crystal, TACE(os.environ["TACE_CHECKPOINT"], convention="legacy"))
         np.testing.assert_array_equal(fc.R, actual.R)
         np.testing.assert_allclose(fc.B, actual.B, rtol=0, atol=1e-10)
         np.testing.assert_allclose(fc.forces, actual.forces, rtol=0, atol=1e-10)

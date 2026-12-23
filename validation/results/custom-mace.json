@@ -1,0 +1,188 @@
+{
+  "reference_atoms": 250,
+  "repeats": [
+    5,
+    5,
+    5
+  ],
+  "central_rows": 6,
+  "commensurate_waves": 125,
+  "blocks": 166,
+  "translations": 55,
+  "resolved": true,
+  "max_abs": {
+    "energy_eV": 2.3180242447740085e-16,
+    "force_eV_A": 1.5959455978986625e-16,
+    "asr_eV_A2": 6.938893903907228e-17,
+    "reciprocity_eV_A2": 5.2735593669694936e-15,
+    "folded_rows_eV_A2": 4.579669976578771e-16,
+    "commensurate_eV_A2": 7.276994402027686e-16,
+    "unused_slots_eV_A2": 0.0,
+    "image_blocks_eV_A2": 4.579669976578771e-16,
+    "arbitrary_q_eV_A2": 6.747895941456792e-16,
+    "reciprocal_shift_eV_A2": 6.747895941456792e-16,
+    "hermiticity_eV_A2": 5.877245252691351e-15,
+    "mode_residual_THz2": 5.854952987797933e-14,
+    "relabelled_blocks_eV_A2": 2.4771851236948805e-15,
+    "position_gauge_eV_A2": 2.484158087964142e-15
+  },
+  "candidates": 166,
+  "slots": 500,
+  "missing_nonzero": 0,
+  "outside_support": 0,
+  "waves": [
+    {
+      "q": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "error_eV_A2": 4.996003610813204e-16
+    },
+    {
+      "q": [
+        1e-09,
+        -3e-10,
+        7e-10
+      ],
+      "error_eV_A2": 4.996003610813204e-16
+    },
+    {
+      "q": [
+        0.20203050891044216,
+        -0.241660973353061,
+        0.31687
+      ],
+      "error_eV_A2": 5.532109048322206e-16
+    },
+    {
+      "q": [
+        -0.09,
+        0.17,
+        0.51
+      ],
+      "error_eV_A2": 4.441760354742367e-16
+    },
+    {
+      "q": [
+        0.0,
+        0.375,
+        0.3125
+      ],
+      "error_eV_A2": 6.747895941456792e-16
+    }
+  ],
+  "gamma_only_error_eV_A2": 0.05018742543934698,
+  "reversed_phase_error_eV_A2": 0.08414893281976593,
+  "case": "custom-mace",
+  "training_mse_eV2": [
+    0.08006070176879565,
+    0.23127810051672107,
+    0.07852110991928053,
+    0.004134497456582384,
+    0.05768915990475898,
+    0.08068356181438847,
+    0.04395077498102368,
+    0.009589821237219846,
+    0.005249079734982079,
+    0.019433510936263776,
+    0.03180732699349625
+  ],
+  "seed": 314159,
+  "steps": 10,
+  "source": "native model before serialization",
+  "metadata": {
+    "model": "ScaleShiftMACE",
+    "head": "Default",
+    "heads": [
+      "Default"
+    ],
+    "interactions": [
+      "RealAgnosticAttResidualInteractionBlock",
+      "RealAgnosticResidualNonLinearInteractionBlock"
+    ],
+    "readouts": [
+      "LinearReadoutBlock",
+      "NonLinearBiasReadoutBlock"
+    ],
+    "pair_repulsion": true,
+    "backend": "mosaic.mace",
+    "sha256": "dd84e3426b20743daa4ad7dec4b8efaf7e995191d92db6167af464668022cdb3",
+    "sha256_kind": "file",
+    "cutoff_A": 2.65,
+    "layers": 2,
+    "atomic_numbers": [
+      6,
+      14
+    ],
+    "type_indices": {
+      "6": 0,
+      "14": 1
+    },
+    "parameters": 169039,
+    "versions": {
+      "mace-torch": "0.3.17",
+      "torch": "2.10.0",
+      "e3nn": "0.4.4",
+      "ase": "3.29.0",
+      "matscipy": "1.1.1"
+    },
+    "device": "cpu",
+    "tile": 4,
+    "cutoff_gap_A_capped": 0.5,
+    "energy_eV": -0.0008749862169928901,
+    "dtype": "float64",
+    "plan": {
+      "n": 2,
+      "edges": 8,
+      "degree": 4,
+      "reached": [
+        2,
+        10,
+        34
+      ],
+      "per_site_max": [
+        1,
+        5,
+        17
+      ],
+      "slab_count": 125,
+      "output_bytes": 36000,
+      "all_pairs": 628,
+      "coord_pairs": 5652
+    },
+    "derivative": "image-projected local second variations"
+  },
+  "tolerance": 1e-08,
+  "reloaded_native_max_abs": {
+    "energy_eV": 2.3180242447740085e-16,
+    "force_eV_A": 1.5959455978986625e-16,
+    "asr_eV_A2": 6.938893903907228e-17,
+    "reciprocity_eV_A2": 5.2735593669694936e-15,
+    "folded_rows_eV_A2": 4.579669976578771e-16,
+    "commensurate_eV_A2": 7.276994402027686e-16,
+    "unused_slots_eV_A2": 0.0,
+    "image_blocks_eV_A2": 4.579669976578771e-16,
+    "arbitrary_q_eV_A2": 6.747895941456792e-16,
+    "reciprocal_shift_eV_A2": 6.747895941456792e-16,
+    "hermiticity_eV_A2": 5.877245252691351e-15,
+    "mode_residual_THz2": 5.854952987797933e-14
+  },
+  "live_model": {
+    "state_sha256": "ea17d08dd26e693324584132a8679b735a4e4a8b170b04351f77604fc117997d",
+    "max_abs": {
+      "energy_eV": 2.3180242447740085e-16,
+      "force_eV_A": 1.5959455978986625e-16,
+      "asr_eV_A2": 6.938893903907228e-17,
+      "reciprocity_eV_A2": 5.2735593669694936e-15,
+      "folded_rows_eV_A2": 4.579669976578771e-16,
+      "commensurate_eV_A2": 7.276994402027686e-16,
+      "unused_slots_eV_A2": 0.0,
+      "image_blocks_eV_A2": 4.579669976578771e-16,
+      "arbitrary_q_eV_A2": 6.747895941456792e-16,
+      "reciprocal_shift_eV_A2": 6.747895941456792e-16,
+      "hermiticity_eV_A2": 5.877245252691351e-15,
+      "mode_residual_THz2": 5.854952987797933e-14
+    }
+  }
+}

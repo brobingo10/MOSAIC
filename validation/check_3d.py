@@ -21,7 +21,7 @@ def check(checkpoint):
         cell=[[0, a, a], [a, 0, a], [a, a, 0]],
         pbc=True,
     )
-    model = TACE(checkpoint, tile=16)
+    model = TACE(checkpoint, tile=16, convention="legacy")
     fc = calculate(atoms, model)
     repeats = (3, 2, 1)
     sc = atoms.repeat(repeats)

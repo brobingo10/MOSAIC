@@ -1,0 +1,191 @@
+{
+  "reference_atoms": 250,
+  "repeats": [
+    5,
+    5,
+    5
+  ],
+  "central_rows": 6,
+  "commensurate_waves": 125,
+  "blocks": 166,
+  "translations": 55,
+  "resolved": true,
+  "max_abs": {
+    "energy_eV": 1.942890293094024e-16,
+    "force_eV_A": 2.1371793224034263e-15,
+    "asr_eV_A2": 1.1102230246251565e-15,
+    "reciprocity_eV_A2": 8.604228440844963e-16,
+    "folded_rows_eV_A2": 8.548717289613705e-15,
+    "commensurate_eV_A2": 1.2005528131909131e-14,
+    "unused_slots_eV_A2": 0.0,
+    "image_blocks_eV_A2": 8.548717289613705e-15,
+    "arbitrary_q_eV_A2": 1.157167601084976e-14,
+    "reciprocal_shift_eV_A2": 1.157167601084976e-14,
+    "hermiticity_eV_A2": 9.912743641726658e-15,
+    "mode_residual_THz2": 1.7797150616130983e-13,
+    "relabelled_blocks_eV_A2": 4.218847493575595e-15,
+    "position_gauge_eV_A2": 4.329967908717525e-15
+  },
+  "candidates": 166,
+  "slots": 500,
+  "missing_nonzero": 0,
+  "outside_support": 0,
+  "waves": [
+    {
+      "q": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "error_eV_A2": 7.66053886991358e-15
+    },
+    {
+      "q": [
+        1e-09,
+        -3e-10,
+        7e-10
+      ],
+      "error_eV_A2": 7.66053886991358e-15
+    },
+    {
+      "q": [
+        0.20203050891044216,
+        -0.241660973353061,
+        0.31687
+      ],
+      "error_eV_A2": 9.809445601637593e-15
+    },
+    {
+      "q": [
+        -0.09,
+        0.17,
+        0.51
+      ],
+      "error_eV_A2": 9.370760258811904e-15
+    },
+    {
+      "q": [
+        0.0,
+        0.375,
+        0.3125
+      ],
+      "error_eV_A2": 1.157167601084976e-14
+    }
+  ],
+  "gamma_only_error_eV_A2": 1.3426292094669587,
+  "reversed_phase_error_eV_A2": 2.6090490135388906,
+  "case": "custom-sevennet",
+  "training_mse_eV2": [
+    0.07829281890188051,
+    0.05998948709653468,
+    0.044151732627038975,
+    0.030755439605347153,
+    0.019802262646933216,
+    0.011376497486299422,
+    0.005615457941473518,
+    0.002607169788370949,
+    0.002240310877017464,
+    0.003988436294434717,
+    0.0067623255478363314
+  ],
+  "seed": 314159,
+  "steps": 10,
+  "source": "native model before serialization",
+  "metadata": {
+    "model": "SevenNet",
+    "modal": null,
+    "converted_from": [],
+    "modalities": [],
+    "interactions": [
+      "IrrepsConvolution",
+      "IrrepsConvolution"
+    ],
+    "self_connections": [
+      "SelfConnectionIntro",
+      "SelfConnectionIntro"
+    ],
+    "readouts": [
+      "FCN_e3nn"
+    ],
+    "rescale": "SpeciesWiseRescale",
+    "backend": "mosaic.sevennet",
+    "sha256": "8c4ca4c49d8d8bd7a51a7d132c14d95dedf16856cf4af7856dd704a39fa47c04",
+    "sha256_kind": "file",
+    "cutoff_A": 2.65,
+    "layers": 2,
+    "atomic_numbers": [
+      6,
+      14
+    ],
+    "type_indices": {
+      "6": 1,
+      "14": 0
+    },
+    "parameters": 556,
+    "versions": {
+      "sevenn": "0.13.0",
+      "torch-geometric": "2.8.1",
+      "torch": "2.10.0",
+      "e3nn": "0.6.0",
+      "ase": "3.29.0",
+      "matscipy": "1.1.1"
+    },
+    "device": "cpu",
+    "tile": 4,
+    "cutoff_gap_A_capped": 0.5,
+    "energy_eV": 0.23831254356528503,
+    "dtype": "float64",
+    "plan": {
+      "n": 2,
+      "edges": 8,
+      "degree": 4,
+      "reached": [
+        2,
+        10,
+        34
+      ],
+      "per_site_max": [
+        1,
+        5,
+        17
+      ],
+      "slab_count": 125,
+      "output_bytes": 36000,
+      "all_pairs": 628,
+      "coord_pairs": 5652
+    },
+    "derivative": "image-projected local second variations"
+  },
+  "tolerance": 1e-08,
+  "reloaded_native_max_abs": {
+    "energy_eV": 1.942890293094024e-16,
+    "force_eV_A": 2.1371793224034263e-15,
+    "asr_eV_A2": 1.1102230246251565e-15,
+    "reciprocity_eV_A2": 8.604228440844963e-16,
+    "folded_rows_eV_A2": 8.548717289613705e-15,
+    "commensurate_eV_A2": 1.2005528131909131e-14,
+    "unused_slots_eV_A2": 0.0,
+    "image_blocks_eV_A2": 8.548717289613705e-15,
+    "arbitrary_q_eV_A2": 1.157167601084976e-14,
+    "reciprocal_shift_eV_A2": 1.157167601084976e-14,
+    "hermiticity_eV_A2": 9.912743641726658e-15,
+    "mode_residual_THz2": 1.7797150616130983e-13
+  },
+  "live_model": {
+    "state_sha256": "f84e618e31d1087d01251a05b7daa2f92f87527abe5a20b7b7126f272220334c",
+    "max_abs": {
+      "energy_eV": 1.942890293094024e-16,
+      "force_eV_A": 2.1371793224034263e-15,
+      "asr_eV_A2": 1.1102230246251565e-15,
+      "reciprocity_eV_A2": 8.604228440844963e-16,
+      "folded_rows_eV_A2": 8.548717289613705e-15,
+      "commensurate_eV_A2": 1.2005528131909131e-14,
+      "unused_slots_eV_A2": 0.0,
+      "image_blocks_eV_A2": 8.548717289613705e-15,
+      "arbitrary_q_eV_A2": 1.157167601084976e-14,
+      "reciprocal_shift_eV_A2": 1.157167601084976e-14,
+      "hermiticity_eV_A2": 9.912743641726658e-15,
+      "mode_residual_THz2": 1.7797150616130983e-13
+    }
+  }
+}

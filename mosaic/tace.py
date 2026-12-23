@@ -7,32 +7,17 @@ from pathlib import Path
 
 import numpy as np
 
-from ._tace.support import Support
+from ._support import Support, periodic_graph
 from .ifc import Crystal, IFCs
 
 CHECKPOINT = "448ff14c92d0fe29b8f038e98ffad02bccfc77012d85cc29cc2e7a7a8b1e4a5a"
 CUTOFF = 6.0
 
 
-def _graph(atoms):
-    from matscipy.neighbours import neighbour_list
-
-    if np.linalg.svd(atoms.cell.array, compute_uv=False).min() < 0.5:
-        raise ValueError("reduce ill-conditioned cell before constructing the TACE graph")
-    i, j, s, d = neighbour_list("ijSd", atoms, CUTOFF + 0.5)
-    if np.any(d < 1e-8):
-        raise ValueError("coincident atoms or periodic images")
-    gap = float(np.min(np.abs(d - CUTOFF), initial=0.5))
-    if gap <= 1e-8:
-        raise ValueError("neighbor at the TACE cutoff, fixed-graph Hessian is ambiguous")
-    inside = d < CUTOFF
-    return i[inside], j[inside], s[inside], gap
-
-
 def plan(crystal: Crystal):
     """Structural cost indicators only. Need ASE and matscipy, no weights or torch."""
-    i, j, s, gap = _graph(crystal.to_ase())
-    return dict(Support(len(crystal), i, j, s).cost(), cutoff_gap_A_capped=gap)
+    i, j, s, gap = periodic_graph(crystal.to_ase(), CUTOFF)
+    return dict(Support(len(crystal), i, j, s, depth=5).cost(2304), cutoff_gap_A_capped=gap)
 
 
 def _load(checkpoint, device):
@@ -68,9 +53,9 @@ def _load(checkpoint, device):
 
 
 class TACE:
-    """A reusable, frozen OAM-L model with the Worker 20 FP64 angular convention."""
+    """Frozen OAM-L. Use convention="legacy" to reproduce MOSAIC 0.1."""
 
-    def __init__(self, checkpoint, *, device="cpu", tile=256):
+    def __init__(self, checkpoint, *, device="cpu", tile=256, convention="native"):
         import torch
 
         from ._tace.linearize import match_oeq
@@ -80,9 +65,16 @@ class TACE:
         self.device = torch.device(device)
         if self.device.type not in ("cpu", "cuda"):
             raise ValueError("expected a CPU or CUDA device")
+        if convention not in ("native", "legacy"):
+            raise ValueError("convention must be native or legacy")
+        self.convention = convention
         self.tile = tile
         self.model = _load(checkpoint, self.device)
-        self.constants = match_oeq(self)
+        self.constants = match_oeq(self) if convention == "legacy" else (0, 0.0)
+
+    @staticmethod
+    def plan(crystal: Crystal):
+        return plan(crystal)
 
     def _batch(self, atoms):
         import torch
@@ -112,12 +104,13 @@ class TACE:
 
     def build(self, crystal: Crystal) -> IFCs:
         import torch
+        from tace.utils.utils import torch_default_dtype
 
         from ._tace.lifted import lift
         from ._tace.linearize import Jet
 
         atoms = crystal.to_ase()
-        i, j, s, gap = _graph(atoms)
+        i, j, s, gap = periodic_graph(atoms, CUTOFF)
         batch = self._batch(atoms)
         src, dst = batch.edge_index.cpu().numpy()
         shifts = batch.edge_shifts.cpu().numpy()
@@ -126,10 +119,13 @@ class TACE:
             map(tuple, np.column_stack((src, dst, shifts)))
         ):
             raise ValueError("TACE used a different periodic graph")
-        support = Support(len(atoms), src, dst, shifts)
-        with torch.enable_grad():
+        support = Support(len(atoms), src, dst, shifts, depth=5)
+        # Legacy results used PyTorch's FP32 default for implicit scalar
+        # promotions, even though all weights and tangent buffers were double.
+        default = torch.float64 if self.convention == "native" else torch.float32
+        with torch_default_dtype(default), torch.enable_grad():
             jet = Jet(self, atoms, batch)
-        r, b = lift(jet, support, self.tile)
+            r, b = lift(jet, support, self.tile)
         meta = {
             "backend": "mosaic.tace",
             "model": "TACE-OAM-L",
@@ -138,12 +134,20 @@ class TACE:
             "dtype": "float64",
             "device": str(self.device),
             "tile": self.tile,
-            "angular": "FP64 interaction Wigner-3j",
+            "convention": self.convention,
+            "torch_default_dtype": str(default),
+            "angular": (
+                "FP64 interaction Wigner-3j"
+                if self.convention == "legacy"
+                else "native checkpoint buffers promoted to FP64"
+            ),
+            "layers": 5,
+            "derivative": "factorized local second variations",
             "updated_buffers": self.constants[0],
             "max_buffer_delta": self.constants[1],
             "cutoff_A": CUTOFF,
             "cutoff_gap_A_capped": gap,
             "energy_eV": jet.energy,
-            "plan": support.cost(),
+            "plan": support.cost(2304),
         }
         return IFCs(crystal, r, b, meta, jet.forces.cpu().numpy())
