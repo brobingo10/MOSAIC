@@ -33,6 +33,39 @@ def _project(plan, k, i, features, vectors, previous):
     return u, features, bonds
 
 
+def _batched_contract(y, u, adjoint, pair, acc, tile, *, propagate, row_batch):
+    """Stream at most 3*row_batch Cartesian rows of the projected receiver."""
+    a = adjoint.detach().requires_grad_(propagate)
+    # Retain a differentiable zero for constant and affine updates, including
+    # terminal layers where the feature Jacobian is unnecessary.
+    anchor = u.sum() * (a.sum() if propagate else u.sum())
+    (g,) = torch.autograd.grad(y @ a + 0 * anchor, u, create_graph=True)
+    left, right = (torch.as_tensor(x, device=u.device) for x in pair)
+    tangent = u.new_empty((u.numel(), y.numel())) if propagate else None
+    inputs = (u, a) if propagate else (u,)
+    step = min(tile, row_batch)
+    count = len(u)
+    for lo in range(0, count, step):
+        hi = min(count, lo + step)
+        seeds = u.new_zeros(3 * (hi - lo), u.numel())
+        seeds.diagonal(offset=3 * lo).fill_(1)
+
+        def vjp(seed, retain=hi < count):
+            values = torch.autograd.grad(
+                g, inputs, grad_outputs=seed, retain_graph=retain, allow_unused=True
+            )
+            return tuple(
+                torch.zeros_like(x) if v is None else v for x, v in zip(inputs, values, strict=True)
+            )
+
+        values = torch.vmap(vjp)(seeds.view(-1, *u.shape))
+        if propagate:
+            tangent[3 * lo : 3 * hi] = values[1]
+        acc.add(left[lo:hi], right, values[0])
+        del values, seeds
+    return tangent
+
+
 def _contract(y, u, adjoint, pair, acc, tile, *, propagate):
     """Differentiate f(z + U u) at u=0 with a detached, independent adjoint a.
 
@@ -61,13 +94,19 @@ def _contract(y, u, adjoint, pair, acc, tile, *, propagate):
 
 
 @torch.enable_grad()
-def image_response(crystal: Crystal, plan: Support, embedding, step, metadata, *, tile=256) -> IFCs:
+def image_response(
+    crystal: Crystal, plan: Support, embedding, step, metadata, *, tile=256, row_batch=None
+) -> IFCs:
     """Differentiate a sum of scalar site energies at fixed graph and cell.
 
     step(k, sites, features, vectors) returns one receiver's state at
     1-based layer k. The first site is the receiver, followed by its
     incoming senders. Bond vectors are sender image minus receiver.
     """
+    if row_batch is not None and (type(row_batch) is not int or row_batch <= 0):
+        raise ValueError("row_batch must be a positive image count or None")
+    if row_batch is not None and embedding.device.type != "cpu":
+        raise ValueError("row_batch is supported on CPU only")
     h = embedding.detach()
     if (
         h.ndim != 2
@@ -119,7 +158,11 @@ def image_response(crystal: Crystal, plan: Support, embedding, step, metadata, *
                 plan, k, i, states[k - 1].detach()[ids], vectors[i].detach(), previous
             )
             y = _evaluate(step, k, ids, features, bonds)
-            tangent = _contract(y, u, adj[i], plan.pairs(k, i), acc, tile, propagate=k < plan.depth)
+            args = y, u, adj[i], plan.pairs(k, i), acc, tile
+            if row_batch is None:
+                tangent = _contract(*args, propagate=k < plan.depth)
+            else:
+                tangent = _batched_contract(*args, propagate=k < plan.depth, row_batch=row_batch)
             current.append(tangent)
         previous = current
     r, b = acc.finish()
@@ -131,4 +174,6 @@ def image_response(crystal: Crystal, plan: Support, embedding, step, metadata, *
         plan=plan.cost(),
         derivative="image-projected local second variations",
     )
+    if row_batch is not None:
+        meta.update(row_batch=row_batch, row_engine="vmap")
     return IFCs(crystal, r, b, meta, -gradients[0].cpu().numpy())

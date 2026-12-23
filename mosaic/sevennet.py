@@ -138,9 +138,17 @@ class SevenNet(TrainedBackend):
     packages = ("sevenn", "torch-geometric")
 
     def __init__(
-        self, checkpoint, *, device="cpu", tile=256, modal=None, sha256=None, trust_checkpoint=False
+        self,
+        checkpoint,
+        *,
+        device="cpu",
+        tile=256,
+        modal=None,
+        sha256=None,
+        trust_checkpoint=False,
+        row_batch=None,
     ):
-        super().__init__(checkpoint, device=device, tile=tile)
+        super().__init__(checkpoint, device=device, tile=tile, row_batch=row_batch)
         model, self.depth, self.sha256, self.converted = _load(checkpoint, sha256, trust_checkpoint)
         model.set_is_batch_data(False)
         model.eval_type_map = True

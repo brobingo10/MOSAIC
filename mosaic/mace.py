@@ -88,9 +88,17 @@ class MACE(TrainedBackend):
     center_first = False
 
     def __init__(
-        self, checkpoint, *, device="cpu", tile=256, head=None, sha256=None, trust_checkpoint=False
+        self,
+        checkpoint,
+        *,
+        device="cpu",
+        tile=256,
+        head=None,
+        sha256=None,
+        trust_checkpoint=False,
+        row_batch=None,
     ):
-        super().__init__(checkpoint, device=device, tile=tile)
+        super().__init__(checkpoint, device=device, tile=tile, row_batch=row_batch)
         model, self.sha256 = _load(checkpoint, sha256, trust_checkpoint)
         # Single-head exports from before the introduction of named heads
         # omit this attribute. Validate the actual number of reference rows.

@@ -91,6 +91,11 @@ def _parser():
         if name in ("build", "validate"):
             sub.add_argument("--device", default="cpu")
             sub.add_argument("--tile", type=int, default=256)
+            sub.add_argument(
+                "--row-batch",
+                type=int,
+                help="CPU images per derivative batch for MACE, NequIP or SevenNet (default scalar)",
+            )
     sub = cmds.add_parser("convert", help="import a legacy run directory or a compact IFC stencil")
     sub.add_argument("source", type=Path, help="full run directory or stencil.npz")
     sub.add_argument("output", type=Path)
@@ -154,7 +159,7 @@ def _model_options(a):
             if a.backend == "tace":
                 raise ValueError("TACE requires the pinned checkpoint")
             options[key] = getattr(a, key)
-    for key in ("checkpoint", "device", "tile"):
+    for key in ("checkpoint", "device", "tile", "row_batch"):
         if getattr(a, key, None) is not None:
             options[key] = getattr(a, key)
     return options

@@ -1,10 +1,10 @@
-# MOSAIC v0.4.0
+# MOSAIC v0.5.0
 
 **Image-resolved harmonic force constants and phonons for periodic crystals**
 
 MOSAIC differentiates a compatible trained energy model and retains the integer lattice translation of each ordered pair of atoms. One calculation produces a reusable table of Cartesian force constants (IFCs). You can then compute phonon frequencies, eigenvectors and meshes at arbitrary wave vectors with NumPy alone.
 
-[Release notes](CHANGELOG.md) · [Research report](REPORT.md) · [Validation](validation/README.md) · [File format and mathematics](FORMAT.md)
+[Release notes](RELEASE.md) · [Changelog](CHANGELOG.md) · [Research report](REPORT.md) · [Validation](validation/README.md) · [File format and mathematics](FORMAT.md)
 
 The image labels matter even for a primitive cell with one atom. Moving that atom periodically translates the entire crystal and gives a zero Γ Hessian. Moving its different images independently reveals couplings that determine the dispersion away from Γ. MOSAIC tracks these images through the local energy updates. Only the independent validation uses repeated cells.
 
@@ -35,8 +35,8 @@ from mosaic import IFCs, path
 fc = IFCs.load("examples/la.mace.ifc.npz")
 q = [0.0, 0.375, 0.3125]
 print(fc.diagnostics())
-H = fc.hessian(q)                          # eV/Å²
-D = fc.dynamical_matrix(q)                 # THz²
+H = fc.hessian(q)  # eV/Å²
+D = fc.dynamical_matrix(q)  # THz²
 nu, modes = fc.modes(q, gauge="position")  # THz, eigenvectors in columns
 bands = fc.frequencies(path([[0, 0, 0], q], 40))
 grid = fc.mesh_frequencies((8, 8, 8))
@@ -138,9 +138,30 @@ Provide a smooth, deterministic, finite-range sum of site energies in **eV and �
 - **MACE** uses native e3nn real agnostic interactions, including residual, density, attention-residual and nonlinear-residual variants. It supports radial transforms, equivariant products, linear and nonlinear energy readouts, optional pair repulsion and scale/shift. Fused operators and extra input embeddings are outside this implementation.
 - **NequIP** uses local NequIP GNN layers with fixed type embeddings, spherical harmonics, Bessel encoding, equivariant convolutions, scalar readout, optional type scaling and optional ZBL. Ordered per-type cutoffs are supported. Allegro and extra graph conditioning are outside this implementation.
 - **SevenNet** uses native E(3) gated interactions, linear or fully connected readouts, global, species or modality rescaling and a fixed modality throughout the network. For compatible accelerated checkpoints, the loader uses SevenNet's e3nn conversion and checks each fitted parameter. The derivative path uses native e3nn operations.
-- **TACE** remains restricted to OAM-L. The v0.4.0 default `native` promotes the stored angular buffers to FP64. The `legacy` option regenerates 124 interaction Wigner-3j buffers and preserves the earlier scalar-promotion convention. The two results differ by up to 2.12 × 10⁻⁸ eV/Å² on La₂IrPt. Use `--convention legacy` to reproduce the [0.1 archive](examples/la.ifc.npz), [CSV](examples/la-path.csv) and [plot](examples/la-path.png). See [precision conventions](REPORT.md#precision-conventions).
+- **TACE** remains restricted to OAM-L. The default `native` promotes the stored angular buffers to FP64. The `legacy` option regenerates 124 interaction Wigner-3j buffers and preserves the earlier scalar-promotion convention. The two results differ by up to 2.12 × 10⁻⁸ eV/Å² on La₂IrPt. Use `--convention legacy` to reproduce the [0.1 archive](examples/la.ifc.npz), [CSV](examples/la-path.csv) and [plot](examples/la-path.png). See [precision conventions](REPORT.md#precision-conventions).
 
 FP64 promotion preserves the rounding of stored parameters and buffers. It cannot recover precision lost during training. Run backend operations serially within a Python process because they temporarily change the PyTorch default dtype. Lightning checkpoint loading may initialize NequIP's process-wide settings.
+
+## CPU acceleration in v0.5.0
+
+Loading an existing IFC table automatically uses packed real matrix products for arbitrary-wave queries. All four backends share this evaluator. The mesh FFT path is unchanged. See the [paired measurements and limitations](PERFORMANCE.md).
+
+For MACE, NequIP and SevenNet you can batch local derivative rows on CPU. With the corresponding environment and a supported checkpoint, try
+
+```bash
+mosaic build examples/la.extxyz batched.npz --backend mace --tile 64 --row-batch 16
+mosaic inspect batched.npz
+```
+
+```python
+from mosaic import calculate, load_backend
+from ase.io import read
+
+backend = load_backend("mace", device="cpu", tile=64, row_batch=16)
+fc = calculate(read("examples/la.extxyz"), backend)
+```
+
+`--row-batch` is also available on `validate`. It counts image sites. Each site has three Cartesian components. The implementation uses at most the smaller of this value and `tile`. Increase it only with enough memory. Omit the option to use the original scalar loop. A batch of one still evaluates three rows together. Some third-party operations lack a batched second derivative and can raise a PyTorch error. Disable batching in that case. TACE keeps its own construction kernel. CPU batching is unavailable on CUDA.
 
 ## Computational limits
 

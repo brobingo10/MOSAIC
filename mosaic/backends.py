@@ -16,7 +16,14 @@ def load_backend(
 
     For MACE, NequIP and SevenNet, model= accepts the upstream PyTorch energy
     module. A file path or module takes precedence over NAME_CHECKPOINT.
+    On CPU, row_batch is a positive number of images for batched
+    Cartesian derivatives in those three backends. It never exceeds tile in
+    use. The default None keeps scalar differentiation. Larger batches can
+    use more memory. Set only on a model and device supporting torch.vmap
+    through the second backward, as some scripted kernels do not support it.
     """
+    if name == "tace" and "row_batch" in options:
+        raise ValueError("row_batch is unavailable for TACE")
     if name not in BACKENDS:
         raise ValueError(f"unknown backend {name!r}, choose from {BACKENDS}")
     if model is not None:

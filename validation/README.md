@@ -188,3 +188,27 @@ The [legacy checks](legacy.md) include the optional Phonopy bridge, the mesh and
 For published models [reference.py](reference.py) reads the checkpoint a second time with a separate loader. The [native controls](../mosaic/_native.py) construct the upstream graph, evaluate the complete scalar energy and use PyTorch twice to obtain central Hessian rows. They have no imports from the graph planner, image derivative code, accumulator or phonon solver. ASE edge tuples supply independent labels. For directed cutoffs the first walk finds every possible energy center in reverse and the second follows its incoming neighbors. A mapping collision raises an exception before any claim of image resolution. The dimensions, repeats, basis shifts and negative controls are specified in [check_models.py](check_models.py).
 
 The target for maximum absolute Cartesian block and complex-matrix errors is strictly below 10⁻⁸ eV/Å². All cases also require the same numerical bound in the corresponding units for energy, force, raw sum-rule residuals, reciprocal symmetry and mode residuals. The test compares every candidate and every output key, counts missing nonzero blocks, checks unused supercell slots and rejects nonfinite errors. Phase reversal must change the matrix for the multisite structures. The one-site chain has a real, even response, so its negative control is replacement by the Γ result.
+
+## v0.5.0 acceleration checks
+
+Use a separate, unmodified v0.4.0 source distribution or checkout at commit `4a3b935f9734d17338f9928169dab5b5a2ce276f`. The [benchmark](benchmark_release.py) checks its source manifest against the pinned digest before importing the tag in its own package namespace. As with any Python import, only run these commands on a trusted, clean source tree. From the v0.5.0 checkout, with a single CPU and fixed thread counts, run
+
+```bash
+export REF=/path/to/mosaic_ifc-0.4.0
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+export CUDA_VISIBLE_DEVICES=''
+python -m validation.benchmark_release "$REF" --ifc validation/results/mace-dense.ifc.npz
+```
+
+The stored IFC benchmark needs only NumPy. Run the build checks separately in the matching backend environments with the checkpoint variables set as above. The three fixtures used with batching are MACE-OMAT-0-medium, NequIP-OAM-**S**-0.1 and the July SevenNet-0 checkpoint. For example, in the MACE environment run
+
+```bash
+python -m validation.fast_check mace
+python -m validation.benchmark_release "$REF" --backend mace
+python -m validation.benchmark_memory "$REF" mace reference
+python -m validation.benchmark_memory "$REF" mace batch
+```
+
+Repeat using `nequip` and `sevennet` in their environments. The memory command uses Linux process accounting. For TACE run `python -m validation.fast_check tace`. Its Si case checks the folded rows plus the saved v0.4.0 IFCs. It reports incomplete independent image resolution unless a separate matching native projection archive is passed with `--tace-planes`. The independent projection archive used locally is outside this package. The public replay coverage is unchanged.
+
+Each fresh fixture checks available native total-energy derivatives, the complete nonzero block set against the original IFC archive, signed shifts and, for multisite fixtures, wrapping. These commands use local checkpoints and do not retrain the models. To regenerate independent rows use the `validation.check_models` commands above. See [performance](../PERFORMANCE.md) for the exact quantities timed, working memory and limitations.

@@ -233,10 +233,18 @@ class IFCs:
         q = _points(q)
         points = q.reshape(-1, 3)
         # Preserve very small nonzero q. Only the cell phase is periodic in q.
-        phase = np.exp(2j * np.pi * ((points - np.rint(points)) @ self.R.T))
+        phase = 2j * np.pi * ((points - np.rint(points)) @ self.R.T)
+        # The exponent is private and dead after exp. Reuse its full complex buffer.
+        np.exp(phase, out=phase)
         b = self.B.reshape(len(self.R), -1)
         d = self.B.shape[1]
-        h = (phase.real @ b + 1j * (phase.imag @ b)).reshape(-1, d, d)
+        # The component views of a complex array have a two-double stride.
+        # Pack each real operand once so both products can use dense BLAS.
+        # Fill one component at a time to avoid two full complex temporaries.
+        h = np.empty((len(points), d * d), dtype=np.complex128)
+        h.real = np.ascontiguousarray(phase.real) @ b
+        h.imag = np.ascontiguousarray(phase.imag) @ b
+        h = h.reshape(-1, d, d)
         if gauge == "position":
             frac = self.crystal.positions @ np.linalg.inv(self.crystal.cell)
             u = np.repeat(np.exp(2j * np.pi * (points @ frac.T)), 3, axis=1)
@@ -249,7 +257,10 @@ class IFCs:
         """Mass-weighted matrix in THz². No nonanalytic correction."""
         h = self.hessian(q, gauge=gauge)
         u = THZ / np.repeat(np.sqrt(self.crystal.masses), 3)
-        return h * u[:, None] * u[None, :]
+        # hessian() returns a new array, independent of the stored coefficients.
+        h *= u[:, None]
+        h *= u[None, :]
+        return h
 
     def frequencies(self, q, *, batch=64):
         """All 3n signed frequencies in THz, including the acoustic modes at Gamma."""

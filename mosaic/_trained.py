@@ -109,7 +109,7 @@ class TrainedBackend:
     pair_cutoffs = None  # optional table indexed by atomic numbers (center, neighbor)
     center_first = True
 
-    def __init__(self, checkpoint, *, device, tile):
+    def __init__(self, checkpoint, *, device, tile, row_batch=None):
         self.digest_kind = "state_dict" if isinstance(checkpoint, torch.nn.Module) else "file"
         if type(tile) is not int or tile <= 0:
             raise ValueError("tile must be a positive integer")
@@ -117,6 +117,11 @@ class TrainedBackend:
         if self.device.type not in ("cpu", "cuda"):
             raise ValueError("expected a CPU or CUDA device")
         self.tile = tile
+        if row_batch is not None and (type(row_batch) is not int or row_batch <= 0):
+            raise ValueError("row_batch must be a positive image count or None")
+        if row_batch is not None and self.device.type != "cpu":
+            raise ValueError("row_batch is supported on CPU only")
+        self.row_batch = row_batch
 
     def _prepare(self, model):
         """Finish architecture inspection and freeze the energy network."""
@@ -186,4 +191,6 @@ class TrainedBackend:
         )
         with default_dtype(torch.float64):
             embedding, step = self._inputs(types)
-            return image_response(crystal, support, embedding, step, meta, tile=self.tile)
+            return image_response(
+                crystal, support, embedding, step, meta, tile=self.tile, row_batch=self.row_batch
+            )

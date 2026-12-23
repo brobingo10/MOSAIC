@@ -1,3 +1,10 @@
+# MOSAIC v0.5.0 · Local release candidate
+
+- `IFCs.hessian` packs phase components for dense matrix multiplication, reuses its private exponential buffer and fills one complex output. Mass weighting scales that fresh result in place. This applies to all backends.
+- Added CPU-only `row_batch` and `--row-batch` for MACE, NequIP and SevenNet. Scalar construction stays the default. The TACE kernel is unchanged.
+- Added numerical regression tests and reproducible paired benchmarks. See [results](PERFORMANCE.md) and [migration guidance](RELEASE.md).
+- Retained the archive format, signed frequencies, positive phase, mass conversion, checkpoint identities, default heads and native versus legacy conventions.
+
 # MOSAIC v0.4.0 — Multi-MLIP support and independently validated image-resolved force constants
 
 This release adds MACE, NequIP and SevenNet to the existing TACE-OAM-L calculator. The [Python and command-line guide](README.md) covers personal checkpoints, native model snapshots and examples using the included data.

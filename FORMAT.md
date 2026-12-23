@@ -22,8 +22,9 @@ Every adapter implements `build(crystal: mosaic.Crystal) -> mosaic.IFCs`. Use `m
 from mosaic import IFCs
 
 original = IFCs.load("examples/la.mace.ifc.npz")
-fc = IFCs.from_blocks(original.crystal, original.iter_blocks(),
-                      metadata=original.metadata, forces=original.forces)
+fc = IFCs.from_blocks(
+    original.crystal, original.iter_blocks(), metadata=original.metadata, forces=original.forces
+)
 ```
 
 Each record is `(i, j, (Rx, Ry, Rz), block)` with zero-based atom indices and a 3 × 3 real matrix. Supply each accumulated block once, including reciprocal partners. Absent entries mean zero. `fc.iter_blocks()` skips literal zeros without a magnitude cutoff. Internally version 1 materializes a dense array per translation. This limits the size of sparse systems it can serve.
@@ -89,3 +90,31 @@ The solver and version 1 file layout remain unchanged. To select a trained adapt
 `describe()` records the selected architecture, SHA-256 and its kind, number of interactions, supported elements, model type indices, cutoff in Å and model-specific selections. Builds also record package versions, precision, device, support counts, primitive energy and forces. The solver never imports a trained model. [Validation](mosaic/validation.py) builds the native reference with a separate neighbor enumeration and requires unique residues for all possible image labels.
 
 For a model file, the digest is the SHA-256 of the original bytes (`sha256_kind="file"`, also the interpretation of older archives without this field). For `model=` the digest identifies the unpromoted named tensor state (`sha256_kind="state_dict"`). In sorted key order, each entry contributes compact JSON `[key, torch_dtype_string, dimensions]`, a zero byte and the contiguous tensor bytes in machine order. This identifies the weights and buffers. Keep non-tensor model configuration separately. The independent comparison also checks the original energy and image labels.
+
+## Exact operations in v0.5.0
+
+### Batched Cartesian rows
+
+Let a receiver have s reachable images and projected output y(u), where the 3s entries of u are independent image coordinates. For the fixed downstream adjoint a, define g = ∂(aᵀy)/∂u. Hold the numerical value of a fixed while differentiating in u. For a nonterminal step give a a separate gradient input so the same backward operation also returns the propagated first derivative.
+
+For each Cartesian unit vector eᵢ, a vector-Jacobian product gives
+
+```text
+eᵢᵀ ∂g/∂u = row i of the contracted second variation
+eᵢᵀ ∂g/∂a = (∂y/∂uᵢ)ᵀ
+```
+
+[`_batched_contract`](mosaic/_response.py) applies the same calculation to a slab of unit vectors using PyTorch vmap. The final step omits the unused derivative in a. A zero-valued differentiable term handles constant and affine maps. The row offsets span every left coordinate once. Every slab retains all right coordinates. The original ordered scatter still uses the column translation minus the row translation. No pair or mixed term is pruned.
+
+For b image sites in one slab the FP64 seeds alone occupy 72bs bytes. The returned curvature rows have the same logical size. Memory also includes propagated tangents, saved backward state and accumulator storage. The `row_batch` metadata records the requested count. `row_engine` is `vmap` only on the opt-in path. Both fields are optional under `mosaic.ifc/1`.
+
+### Fourier storage and mass weighting
+
+For Q wave vectors, T lattice translations and d = 3n, let P be the Q by T complex positive-phase matrix and B the real T by d² table. The implementation evaluates
+
+```text
+H.real = contiguous(P.real) @ B
+H.imag = contiguous(P.imag) @ B
+```
+
+The real products use all columns of B, including unequal reciprocal partners. No Hermitian replacement is made. The complex argument buffer can hold its own elementwise exponential because every output uses just that element. One packed operand at a time needs 8QT bytes, plus temporary results and any BLAS workspace. The output remains complex128. The position gauge still uses the original unreduced wave vector. Row and column mass factors scale a fresh Hessian in the same order as before. The stored IFC arrays remain read-only. Summation order can change floating-point rounding.

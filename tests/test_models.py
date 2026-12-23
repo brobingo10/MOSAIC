@@ -121,6 +121,29 @@ class Published(unittest.TestCase):
             actual = IFCs.load(out)
             np.testing.assert_array_equal(actual.R, expected.R)
             np.testing.assert_allclose(actual.B, expected.B, rtol=0, atol=1e-10)
+            self.assertNotIn("row_batch", actual.metadata)
+            if name != "tace":
+                fast = Path(directory) / "batched.npz"
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main(
+                        [
+                            "build",
+                            str(source),
+                            str(fast),
+                            "--backend",
+                            name,
+                            "--tile",
+                            "5",
+                            "--row-batch",
+                            "3",
+                        ]
+                    )
+                batched = IFCs.load(fast)
+                self.assertEqual(batched.metadata["row_batch"], 3)
+                self.assertEqual(batched.metadata["row_engine"], "vmap")
+                np.testing.assert_array_equal(batched.R, actual.R)
+                np.testing.assert_allclose(batched.B, actual.B, rtol=0, atol=1e-10)
+                np.testing.assert_allclose(batched.forces, actual.forces, rtol=0, atol=1e-10)
             with contextlib.redirect_stdout(io.StringIO()) as stream:
                 main(["plan", str(source), "--backend", name])
             self.assertEqual(

@@ -2,6 +2,8 @@
 
 **MOSAIC v0.4.0 · Numerical study · 23 December 2026**
 
+This report records the original v0.4.0 study. See the [v0.5.0 comparison](PERFORMANCE.md) and [release notes](RELEASE.md) for subsequent implementation and timing changes.
+
 ## Abstract
 
 MOSAIC builds image-resolved harmonic interatomic force constants (IFCs) for user-trained MACE, NequIP and SevenNet models. Each adapter obtains its local interaction sequence and type mapping from the model. A common second-derivative calculation preserves lattice translations through nonlinear message passing. TACE retains its specialized, pinned OAM-L path. All four produce the same phonon-solver input.

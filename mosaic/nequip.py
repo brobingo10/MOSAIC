@@ -160,12 +160,13 @@ class NequIP(TrainedBackend):
         *,
         device="cpu",
         tile=256,
+        row_batch=None,
         sha256=None,
         trust_checkpoint=False,
         model_key=None,
         species_map=None,
     ):
-        super().__init__(checkpoint, device=device, tile=tile)
+        super().__init__(checkpoint, device=device, tile=tile, row_batch=row_batch)
         net, self.model_key, self.sha256 = _load(checkpoint, sha256, trust_checkpoint, model_key)
         self.embed, self.edges, self.layers, self.readout = _split(net)
         self.depth = len(self.layers)
