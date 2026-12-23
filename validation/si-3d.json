@@ -1,0 +1,48 @@
+{
+  "case": "distorted expanded diamond Si, unrelaxed",
+  "repeats": [
+    3,
+    2,
+    1
+  ],
+  "commensurate_points": 6,
+  "direct_max_eV_A2": 2.775686245291438e-15,
+  "reversed_phase_control_eV_A2": 0.7588864943600402,
+  "position_gauge_wrap_max_eV_A2": 1.1102238852235322e-15,
+  "diagnostics": {
+    "atoms": 2,
+    "translations": 561,
+    "asr_eV_A2": 2.1094237467877974e-15,
+    "reciprocity_eV_A2": 0.0,
+    "fmax_eV_A": 0.03464230652248598
+  },
+  "plan": {
+    "n": 2,
+    "edges": 8,
+    "degree": 4,
+    "reached": [
+      2,
+      10,
+      34,
+      82,
+      166,
+      294
+    ],
+    "per_site_max": [
+      1,
+      5,
+      17,
+      41,
+      83,
+      147
+    ],
+    "slab_count": 1331,
+    "output_bytes": 383328,
+    "all_pairs": 60986,
+    "coord_pairs": 548874,
+    "layer_gather": 2304,
+    "host_slots": 9216,
+    "prev_bytes": 9179136,
+    "fp64_hidden_peak": 13713408
+  }
+}

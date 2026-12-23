@@ -1,0 +1,62 @@
+{
+  "reference": "TACE autograd on all 44 atoms, 12 central rows, ASE ten-hop image map",
+  "convention": "FP64 interaction Wigner-3j",
+  "checkpoint_sha256": "448ff14c92d0fe29b8f038e98ffad02bccfc77012d85cc29cc2e7a7a8b1e4a5a",
+  "diagnostics": {
+    "atoms": 4,
+    "translations": 73,
+    "asr_eV_A2": 1.0436096431476471e-14,
+    "reciprocity_eV_A2": 0.0,
+    "fmax_eV_A": 0.00013075451739655414
+  },
+  "candidates": 164,
+  "all_cell_slots": 176,
+  "lost_nonzero_blocks": 0,
+  "unused_slot_max_eV_A2": 0.0,
+  "block_max_eV_A2": 1.9539925233402755e-13,
+  "force_max_eV_A": 5.692495086417892e-14,
+  "waves": [
+    {
+      "q": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_abs_eV_A2": 1.9628743075372768e-13
+    },
+    {
+      "q": [
+        1e-09,
+        -3e-10,
+        7e-10
+      ],
+      "max_abs_eV_A2": 1.9628743075372768e-13
+    },
+    {
+      "q": [
+        0.20203050891044216,
+        -0.241660973353061,
+        0.31687
+      ],
+      "max_abs_eV_A2": 1.9513767018561755e-13
+    },
+    {
+      "q": [
+        -0.09,
+        0.17,
+        0.51
+      ],
+      "max_abs_eV_A2": 1.9442233722157939e-13
+    },
+    {
+      "q": [
+        0.0,
+        0.375,
+        0.3125
+      ],
+      "max_abs_eV_A2": 1.9409099147495428e-13
+    }
+  ],
+  "tolerance": 1e-08,
+  "ifc_sha256": "63d3d9d48a667583f69229715ee3469b1d2dd8ae3c3d2614ce3142777a2e10f3"
+}

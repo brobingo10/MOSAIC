@@ -1,0 +1,97 @@
+{
+  "ta2": {
+    "backend": "worker19-stencil",
+    "matrix_max_eV_A2": 1.1369268240911314e-13,
+    "generic_action_max": 1.7609638637678886e-14,
+    "reversed_phase_control": 8.16626738285862,
+    "atoms": 14,
+    "translations": 4711,
+    "asr_eV_A2": 1.3300471835009375e-13,
+    "reciprocity_eV_A2": 2.842170943040401e-14,
+    "fmax_eV_A": 8.899217053258403e-05
+  },
+  "ta3": {
+    "backend": "worker19-stencil",
+    "matrix_max_eV_A2": 5.5565275617904683e-14,
+    "generic_action_max": 1.4419228562316118e-14,
+    "reversed_phase_control": 10.07802601514307,
+    "atoms": 14,
+    "translations": 4633,
+    "asr_eV_A2": 7.027711745877241e-14,
+    "reciprocity_eV_A2": 2.6645352591003757e-14,
+    "fmax_eV_A": 0.0002350717054663429
+  },
+  "rb": {
+    "backend": "worker20",
+    "matrix_max_eV_A2": 5.662137425588298e-15,
+    "generic_action_max": 2.4476991275989015e-15,
+    "reversed_phase_control": 0.2585623930890685,
+    "atoms": 4,
+    "translations": 1523,
+    "asr_eV_A2": 2.275957200481571e-15,
+    "reciprocity_eV_A2": 0.0,
+    "fmax_eV_A": 2.7971103282356734e-11
+  },
+  "cd": {
+    "backend": "worker20",
+    "matrix_max_eV_A2": 1.7825561385603445e-14,
+    "generic_action_max": 4.975298221134113e-15,
+    "reversed_phase_control": 2.1986407920877817,
+    "atoms": 4,
+    "translations": 6457,
+    "asr_eV_A2": 2.020605904817785e-14,
+    "reciprocity_eV_A2": 0.0,
+    "fmax_eV_A": 0.0004645937247238539
+  },
+  "w": {
+    "backend": "worker20",
+    "matrix_max_eV_A2": 7.815985233665076e-14,
+    "generic_action_max": 3.0315391380987954e-14,
+    "reversed_phase_control": 3.9794968902378534,
+    "atoms": 3,
+    "translations": 2871,
+    "asr_eV_A2": 8.482103908136196e-14,
+    "reciprocity_eV_A2": 0.0,
+    "fmax_eV_A": 0.00034907123780767216
+  },
+  "la": {
+    "backend": "mosaic.tace",
+    "matrix_max_eV_A2": 1.0658141036401503e-14,
+    "generic_action_max": 7.160723346098895e-15,
+    "reversed_phase_control": 7.473855451209905,
+    "atoms": 4,
+    "translations": 73,
+    "asr_eV_A2": 1.0436096431476471e-14,
+    "reciprocity_eV_A2": 0.0,
+    "fmax_eV_A": 0.00013075451739655414
+  },
+  "quick_la": {
+    "q": [
+      0.0,
+      0.375,
+      0.3125
+    ],
+    "lowest_THz": -0.1033416362551042,
+    "max_matrix_THz2": 2.842170944534644e-14
+  },
+  "mesh_la": {
+    "points": 32768,
+    "min_THz": -0.10437956417336741,
+    "fft_vs_direct_THz2": 1.0658141036401503e-13
+  },
+  "phonopy_la": {
+    "repeats": [
+      2,
+      1,
+      4
+    ],
+    "points": 8,
+    "commensurate_max_THz2": 1.065829382619009e-14,
+    "off_grid_q": [
+      0.11,
+      0.13,
+      0.37
+    ],
+    "off_grid_max_THz2": 0.020379260745602593
+  }
+}
