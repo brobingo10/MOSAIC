@@ -1,0 +1,5174 @@
+{
+  "additional": [
+    {
+      "affinity": [
+        12
+      ],
+      "case": "nequip-l-dense",
+      "device": "cuda",
+      "edge_implementation": "generic",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "NequIP-OAM-L",
+      "plan": {
+        "all_pairs": 117968012,
+        "coord_pairs": 1061712108,
+        "degree": 46,
+        "edges": 92,
+        "n": 2,
+        "output_bytes": 14588064,
+        "per_site_max": [
+          1,
+          47,
+          281,
+          867,
+          1965,
+          3739,
+          6349
+        ],
+        "reached": [
+          2,
+          94,
+          562,
+          1734,
+          3930,
+          7478,
+          12698
+        ],
+        "slab_count": 50653
+      },
+      "python": "3.12.16",
+      "results": {
+        "auto": {
+          "batch": 32,
+          "engine": "edge",
+          "first_s": 3.8590733770106453,
+          "load_s": 1.7381813779938966,
+          "max_abs": {
+            "acoustic": 2.042810365310288e-13,
+            "blocks": 1.7763568394002505e-14,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.3322676295501878e-15,
+            "position_gauge": 2.1316331867971883e-14,
+            "reciprocity": 2.55351295663786e-15,
+            "signed_squared_THz2": 2.8421709430404007e-13,
+            "waves": 2.1316331867971883e-14
+          },
+          "median_s": 3.6058701910078526,
+          "peak_extra_cuda_bytes": 1447353856,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            3.6053031659976114,
+            3.606198135006707
+          ],
+          "samples_s": [
+            3.606198135006707,
+            3.6052521689853165,
+            3.6053031659976114,
+            3.6058701910078526,
+            3.609167000016896
+          ]
+        }
+      },
+      "rounds": 5,
+      "sha256": "5d01a4fab228abb3cdb6ace0033f93993729956bca6a42234a2a8816825b9a0f",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 2
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "case": "nequip-m-dense",
+      "device": "cuda",
+      "edge_implementation": "generic",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "NequIP-OAM-M",
+      "plan": {
+        "all_pairs": 9388168,
+        "coord_pairs": 84493512,
+        "degree": 46,
+        "edges": 92,
+        "n": 2,
+        "output_bytes": 4500000,
+        "per_site_max": [
+          1,
+          47,
+          281,
+          867,
+          1965
+        ],
+        "reached": [
+          2,
+          94,
+          562,
+          1734,
+          3930
+        ],
+        "slab_count": 15625
+      },
+      "python": "3.12.16",
+      "results": {
+        "auto": {
+          "batch": 32,
+          "engine": "edge",
+          "first_s": 0.7036774290027097,
+          "load_s": 1.6426533939957153,
+          "max_abs": {
+            "acoustic": 6.217248937900877e-14,
+            "blocks": 1.5987211554602254e-14,
+            "energy": 3.552713678800501e-15,
+            "forces": 7.077671781985373e-15,
+            "position_gauge": 1.7767131332231934e-14,
+            "reciprocity": 7.105427357601002e-15,
+            "signed_squared_THz2": 2.5579538487363607e-13,
+            "waves": 1.7767131332231934e-14
+          },
+          "median_s": 0.45655078199342825,
+          "peak_extra_cuda_bytes": 639148544,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.45639150199713185,
+            0.45688133998191915
+          ],
+          "samples_s": [
+            0.45655078199342825,
+            0.45631250299629755,
+            0.45639150199713185,
+            0.45700205297907814,
+            0.45688133998191915
+          ]
+        }
+      },
+      "rounds": 5,
+      "sha256": "3b528d235a98d6daa582ab17d4bac44aa108659b8a69046ba8f4f51c257fb328",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 2
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "case": "nequip-s-dense",
+      "device": "cuda",
+      "edge_implementation": "generic",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "NequIP-OAM-S",
+      "plan": {
+        "all_pairs": 26240,
+        "coord_pairs": 236160,
+        "degree": 23,
+        "edges": 46,
+        "n": 2,
+        "output_bytes": 209952,
+        "per_site_max": [
+          1,
+          24,
+          112
+        ],
+        "reached": [
+          2,
+          48,
+          224
+        ],
+        "slab_count": 729
+      },
+      "python": "3.12.16",
+      "results": {
+        "auto": {
+          "batch": 16,
+          "engine": "edge",
+          "first_s": 0.2689422499970533,
+          "load_s": 1.6304460630053654,
+          "max_abs": {
+            "acoustic": 1.7763568394002505e-14,
+            "blocks": 2.042810365310288e-13,
+            "energy": 0.0,
+            "forces": 7.260858581048524e-14,
+            "position_gauge": 2.2026852424024343e-13,
+            "reciprocity": 7.316369732279782e-14,
+            "signed_squared_THz2": 3.467448550509289e-12,
+            "waves": 2.2026852424024343e-13
+          },
+          "median_s": 0.03165156999602914,
+          "peak_extra_cuda_bytes": 182444032,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.0315993010008242,
+            0.03168179499334656
+          ],
+          "samples_s": [
+            0.03165156999602914,
+            0.031552761007333174,
+            0.03168179499334656,
+            0.0315993010008242,
+            0.0317730029928498
+          ]
+        }
+      },
+      "rounds": 5,
+      "sha256": "63d4bafd872850a014fd21dedeea416b61173a17750dee0b2b8dd2b126f407aa",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 2
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "case": "sevennet-dense",
+      "device": "cuda",
+      "edge_implementation": "generic",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "SevenNet-0 (11Jul2024)",
+      "plan": {
+        "all_pairs": 7346442,
+        "coord_pairs": 66117978,
+        "degree": 28,
+        "edges": 56,
+        "n": 2,
+        "output_bytes": 2667168,
+        "per_site_max": [
+          1,
+          29,
+          147,
+          413,
+          891,
+          1639
+        ],
+        "reached": [
+          2,
+          58,
+          294,
+          826,
+          1782,
+          3278
+        ],
+        "slab_count": 9261
+      },
+      "python": "3.12.16",
+      "results": {
+        "auto": {
+          "batch": 32,
+          "engine": "edge",
+          "first_s": 0.5491914239828475,
+          "load_s": 1.176359005010454,
+          "max_abs": {
+            "acoustic": 5.861977570020827e-14,
+            "blocks": 1.4210854715202004e-14,
+            "energy": 1.7763568394002505e-15,
+            "forces": 4.440892098500626e-16,
+            "position_gauge": 1.5988984396899458e-14,
+            "reciprocity": 2.220446049250313e-15,
+            "signed_squared_THz2": 1.9895196601282805e-13,
+            "waves": 1.5988984396899458e-14
+          },
+          "median_s": 0.3140240740031004,
+          "peak_extra_cuda_bytes": 537132032,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.3140206389944069,
+            0.3140519969747402
+          ],
+          "samples_s": [
+            0.3140240740031004,
+            0.3140206389944069,
+            0.3140519969747402,
+            0.3144006420043297,
+            0.3139314150030259
+          ]
+        }
+      },
+      "rounds": 5,
+      "sha256": "7052cb42b7b3be42b40b97fa0d21077a48c54b5548948fc4dcf346629f813c36",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.1.1",
+        "sevenn": "0.13.0",
+        "torch": "2.10.0",
+        "torch-geometric": "2.8.1"
+      },
+      "warmup": 2
+    }
+  ],
+  "paired": [
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "nequip",
+      "case": "la",
+      "device": "cpu",
+      "edge_implementation": "generic",
+      "fixture": "nequip-la",
+      "format": "nequip-package",
+      "gpu": null,
+      "model": "NequIP-OAM-L",
+      "plan": {
+        "all_pairs": 6520,
+        "coord_pairs": 58680,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 584064,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21,
+          25
+        ],
+        "reached": [
+          4,
+          20,
+          36,
+          52,
+          68,
+          84,
+          100
+        ],
+        "slab_count": 507
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 1.858370104979258,
+          "load_s": 0.23033274902263656,
+          "max_abs": {
+            "acoustic": 3.9968028886505635e-15,
+            "blocks": 3.552713678800501e-15,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 3.5531686682572275e-15,
+            "reciprocity": 3.552713678800501e-15,
+            "signed_squared_THz2": 4.973799150320701e-14,
+            "waves": 3.5531686682572275e-15
+          },
+          "median_s": 1.8626981370034628,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            1.8583956829970703,
+            1.8635023849928984
+          ],
+          "samples_s": [
+            1.862980242993217,
+            1.86402452699258,
+            1.8607416389859281,
+            1.8669031060126144,
+            1.8626981370034628,
+            1.8560497270082124,
+            1.8538704719976522
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 6.876633721985854,
+          "load_s": 1.6945516800042242,
+          "max_abs": {
+            "acoustic": 5.88418203051333e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 6.217248937900877e-15,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 6.5962979559844825,
+          "policy": {},
+          "quartiles_s": [
+            6.5758141209953465,
+            6.6228949795040535
+          ],
+          "samples_s": [
+            6.598889132001204,
+            6.5821269559965,
+            6.5962979559844825,
+            6.569501285994193,
+            6.674890513997525,
+            6.5013821739994455,
+            6.6469008270069025
+          ]
+        },
+        "auto": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.9644900849962141,
+          "load_s": 0.3937353270011954,
+          "max_abs": {
+            "acoustic": 6.217248937900877e-15,
+            "blocks": 8.881784197001252e-15,
+            "energy": 7.105427357601002e-15,
+            "forces": 2.4424906541753444e-15,
+            "position_gauge": 9.607118501968132e-15,
+            "reciprocity": 5.329070518200751e-15,
+            "signed_squared_THz2": 2.842170943040401e-14,
+            "waves": 9.272854936269104e-15
+          },
+          "median_s": 0.9577622050128412,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.9564899825054454,
+            0.9607813649927266
+          ],
+          "samples_s": [
+            0.9637003050011117,
+            0.9577622050128412,
+            0.9569158189988229,
+            0.9601277800102253,
+            0.9614349499752279,
+            0.9542955499782693,
+            0.9560641460120678
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "model_key": "sole_model"
+      },
+      "sha256": "5d01a4fab228abb3cdb6ace0033f93993729956bca6a42234a2a8816825b9a0f",
+      "speedup_vs_fastest_051": 1.944844061766343,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "nequip",
+      "case": "la",
+      "device": "cpu",
+      "edge_implementation": "generic",
+      "fixture": "nequip-m-la",
+      "format": "nequip-package",
+      "gpu": null,
+      "model": "NequIP-OAM-M",
+      "plan": {
+        "all_pairs": 2256,
+        "coord_pairs": 20304,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 279936,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17
+        ],
+        "reached": [
+          4,
+          20,
+          36,
+          52,
+          68
+        ],
+        "slab_count": 243
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 0.44189678799011745,
+          "load_s": 0.12661084398860112,
+          "max_abs": {
+            "acoustic": 3.9968028886505635e-15,
+            "blocks": 2.6645352591003757e-15,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 2.6645364499259752e-15,
+            "reciprocity": 2.6645352591003757e-15,
+            "signed_squared_THz2": 3.552713678800501e-14,
+            "waves": 2.6645364499259752e-15
+          },
+          "median_s": 0.4404829869745299,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.43982177050202154,
+            0.44240892500965856
+          ],
+          "samples_s": [
+            0.4404829869745299,
+            0.43781684900750406,
+            0.44164293599897064,
+            0.44382919097552076,
+            0.4431749140203465,
+            0.43930141598684713,
+            0.44034212501719594
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 1.7854122989811003,
+          "load_s": 1.5594974489940796,
+          "max_abs": {
+            "acoustic": 3.9968028886505635e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 2.6645352591003757e-15,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 1.6037326020014007,
+          "policy": {},
+          "quartiles_s": [
+            1.6010193779948168,
+            1.6046044969989453
+          ],
+          "samples_s": [
+            1.593713560985634,
+            1.6020048680074979,
+            1.6037326020014007,
+            1.6000338879821356,
+            1.6075970770034473,
+            1.6050847510050517,
+            1.6041242429928388
+          ]
+        },
+        "auto": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.22493944902089424,
+          "load_s": 0.13510476701776497,
+          "max_abs": {
+            "acoustic": 4.773959005888173e-15,
+            "blocks": 7.993605777301127e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.942890293094024e-15,
+            "position_gauge": 8.899114524108741e-15,
+            "reciprocity": 3.552713678800501e-15,
+            "signed_squared_THz2": 3.552713678800501e-14,
+            "waves": 8.358438485664404e-15
+          },
+          "median_s": 0.21927298899390735,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.21858402050565928,
+            0.22072513750754297
+          ],
+          "samples_s": [
+            0.22042112902272493,
+            0.2187121239840053,
+            0.2178657070035115,
+            0.22175922599853948,
+            0.221029145992361,
+            0.21845591702731326,
+            0.21927298899390735
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "model_key": "sole_model"
+      },
+      "sha256": "3b528d235a98d6daa582ab17d4bac44aa108659b8a69046ba8f4f51c257fb328",
+      "speedup_vs_fastest_051": 2.0088337783673347,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "nequip",
+      "case": "la",
+      "device": "cpu",
+      "edge_implementation": "generic",
+      "fixture": "nequip-s-la",
+      "format": "nequip-package",
+      "gpu": null,
+      "model": "NequIP-OAM-S",
+      "plan": {
+        "all_pairs": 424,
+        "coord_pairs": 3816,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 86400,
+        "per_site_max": [
+          1,
+          5,
+          9
+        ],
+        "reached": [
+          4,
+          20,
+          36
+        ],
+        "slab_count": 75
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 0.0688350920099765,
+          "load_s": 0.06827318400610238,
+          "max_abs": {
+            "acoustic": 2.7755575615628914e-15,
+            "blocks": 4.85722573273506e-15,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 6.183952213249464e-15,
+            "reciprocity": 4.6629367034256575e-14,
+            "signed_squared_THz2": 2.1316282072803006e-14,
+            "waves": 6.226225846578651e-15
+          },
+          "median_s": 0.06763388100080192,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.06753385499177966,
+            0.06787009150139056
+          ],
+          "samples_s": [
+            0.06763388100080192,
+            0.06628288500360213,
+            0.0675094329926651,
+            0.06804381901747547,
+            0.06755827699089423,
+            0.06769636398530565,
+            0.06808823600295
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.43680270001641475,
+          "load_s": 1.5771330400020815,
+          "max_abs": {
+            "acoustic": 2.7478019859472624e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 4.574118861455645e-14,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.2499349539866671,
+          "policy": {},
+          "quartiles_s": [
+            0.249889490485657,
+            0.25017656800628174
+          ],
+          "samples_s": [
+            0.24888206701143645,
+            0.24988861399469897,
+            0.24989036697661504,
+            0.2499349539866671,
+            0.25064924100297503,
+            0.25038042600499466,
+            0.24997271000756882
+          ]
+        },
+        "auto": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.03983336899545975,
+          "load_s": 0.07480073301121593,
+          "max_abs": {
+            "acoustic": 1.0103029524088925e-14,
+            "blocks": 2.9976021664879227e-14,
+            "energy": 0.0,
+            "forces": 1.509903313490213e-14,
+            "position_gauge": 5.0000491687404774e-14,
+            "reciprocity": 7.327471962526033e-14,
+            "signed_squared_THz2": 5.861977570020827e-14,
+            "waves": 5.002269357850455e-14
+          },
+          "median_s": 0.03417711399379186,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.03406922549766023,
+            0.03423925652168691
+          ],
+          "samples_s": [
+            0.034082671016221866,
+            0.03429805501946248,
+            0.03405577997909859,
+            0.03418045802391134,
+            0.03401682199910283,
+            0.03440455600502901,
+            0.03417711399379186
+          ]
+        },
+        "portable": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.24977874901378527,
+          "load_s": 0.18829191298573278,
+          "max_abs": {
+            "acoustic": 1.199040866595169e-14,
+            "blocks": 8.970602038971265e-14,
+            "energy": 0.0,
+            "forces": 1.509903313490213e-14,
+            "position_gauge": 9.503532419378236e-14,
+            "reciprocity": 7.37188088351104e-14,
+            "signed_squared_THz2": 1.4921397450962104e-13,
+            "waves": 9.503532419378236e-14
+          },
+          "median_s": 0.03326872401521541,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.033260847500059754,
+            0.033355845502228476
+          ],
+          "samples_s": [
+            0.03325942999799736,
+            0.03320069200708531,
+            0.03326226500212215,
+            0.03326872401521541,
+            0.03349923199857585,
+            0.03336074302205816,
+            0.03335094798239879
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "model_key": "sole_model"
+      },
+      "sha256": "63d4bafd872850a014fd21dedeea416b61173a17750dee0b2b8dd2b126f407aa",
+      "speedup_vs_fastest_051": 1.9789231183501141,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "nequip",
+      "case": "chain",
+      "device": "cpu",
+      "edge_implementation": null,
+      "fixture": "nequip-s-chain",
+      "format": "nequip-package",
+      "gpu": null,
+      "model": "NequIP-OAM-S",
+      "plan": {
+        "all_pairs": 34,
+        "coord_pairs": 306,
+        "degree": 2,
+        "edges": 2,
+        "n": 1,
+        "output_bytes": 648,
+        "per_site_max": [
+          1,
+          3,
+          5
+        ],
+        "reached": [
+          1,
+          3,
+          5
+        ],
+        "slab_count": 9
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 0.01621584198437631,
+          "load_s": 0.06827318400610238,
+          "max_abs": {
+            "acoustic": 9.246076126956382e-16,
+            "blocks": 7.105427357601002e-15,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 6.217921956046361e-15,
+            "reciprocity": 4.218847493575595e-15,
+            "signed_squared_THz2": 2.6645352591003757e-14,
+            "waves": 6.217921956046361e-15
+          },
+          "median_s": 0.013403892982751131,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.013321222984814085,
+            0.013466617514495738
+          ],
+          "samples_s": [
+            0.013403892982751131,
+            0.013469822006300092,
+            0.013123671000357717,
+            0.013550003001000732,
+            0.013250230986159295,
+            0.013392214983468875,
+            0.013463413022691384
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.039983494993066415,
+          "load_s": 1.5771330400020815,
+          "max_abs": {
+            "acoustic": 1.342919915894858e-16,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 1.7763568394002505e-15,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.03738441798486747,
+          "policy": {},
+          "quartiles_s": [
+            0.037227961991447955,
+            0.03745091299060732
+          ],
+          "samples_s": [
+            0.03684383298968896,
+            0.03751459400518797,
+            0.037133679987164214,
+            0.03738441798486747,
+            0.03749248100211844,
+            0.037322243995731696,
+            0.037409344979096204
+          ]
+        },
+        "auto": {
+          "batch": 1,
+          "engine": "graph",
+          "first_s": 0.012366709008347243,
+          "load_s": 0.07480073301121593,
+          "max_abs": {
+            "acoustic": 1.5612511283791264e-17,
+            "blocks": 6.217248937900877e-15,
+            "energy": 1.3322676295501878e-15,
+            "forces": 3.9968028886505635e-15,
+            "position_gauge": 1.1250347844324509e-14,
+            "reciprocity": 1.199040866595169e-14,
+            "signed_squared_THz2": 1.0658141036401503e-14,
+            "waves": 1.1250347844324509e-14
+          },
+          "median_s": 0.009828604001086205,
+          "policy": {
+            "energy_roots": 5,
+            "engine_reason": "small translated graph",
+            "graph_edges": 14,
+            "graph_nodes": 9,
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.009778919498785399,
+            0.009855865500867367
+          ],
+          "samples_s": [
+            0.00974932499229908,
+            0.009808514005271718,
+            0.009843337000347674,
+            0.009828604001086205,
+            0.00954058999195695,
+            0.009869275992969051,
+            0.00986839400138706
+          ]
+        },
+        "portable": {
+          "batch": 1,
+          "engine": "graph",
+          "first_s": 0.013123781012836844,
+          "load_s": 0.18829191298573278,
+          "max_abs": {
+            "acoustic": 4.85722573273506e-17,
+            "blocks": 7.993605777301127e-15,
+            "energy": 1.3322676295501878e-15,
+            "forces": 1.3322676295501878e-15,
+            "position_gauge": 1.034372941083219e-14,
+            "reciprocity": 9.103828801926284e-15,
+            "signed_squared_THz2": 3.019806626980426e-14,
+            "waves": 1.034372941083219e-14
+          },
+          "median_s": 0.009510964999208227,
+          "policy": {
+            "energy_roots": 5,
+            "engine_reason": "small translated graph",
+            "graph_edges": 14,
+            "graph_nodes": 9,
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.009399147005751729,
+            0.009687736499472521
+          ],
+          "samples_s": [
+            0.009449042001506314,
+            0.009694420994492248,
+            0.009681052004452795,
+            0.009349252009997144,
+            0.009710145997814834,
+            0.009510964999208227,
+            0.009336021990748122
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "model_key": "sole_model"
+      },
+      "sha256": "63d4bafd872850a014fd21dedeea416b61173a17750dee0b2b8dd2b126f407aa",
+      "speedup_vs_fastest_051": 1.363763661784502,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "nequip",
+      "case": "si",
+      "device": "cpu",
+      "edge_implementation": "generic",
+      "fixture": "nequip-s-si",
+      "format": "nequip-package",
+      "gpu": null,
+      "model": "NequIP-OAM-S",
+      "plan": {
+        "all_pairs": 628,
+        "coord_pairs": 5652,
+        "degree": 4,
+        "edges": 8,
+        "n": 2,
+        "output_bytes": 36000,
+        "per_site_max": [
+          1,
+          5,
+          17
+        ],
+        "reached": [
+          2,
+          10,
+          34
+        ],
+        "slab_count": 125
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 0.05459091198281385,
+          "load_s": 0.06827318400610238,
+          "max_abs": {
+            "acoustic": 1.5265566588595902e-16,
+            "blocks": 9.076073226310655e-15,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 9.51322354225681e-15,
+            "reciprocity": 1.5751289161869408e-14,
+            "signed_squared_THz2": 4.884981308350689e-14,
+            "waves": 9.51322354225681e-15
+          },
+          "median_s": 0.05123914999421686,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.05091907699534204,
+            0.0512855200067861
+          ],
+          "samples_s": [
+            0.050937003979925066,
+            0.051319029997102916,
+            0.051252010016469285,
+            0.050899447000119835,
+            0.05090115001075901,
+            0.05178115700255148,
+            0.05123914999421686
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.20404511599917896,
+          "load_s": 1.5771330400020815,
+          "max_abs": {
+            "acoustic": 1.8735013540549517e-16,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 1.5765166949677223e-14,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.2029270110069774,
+          "policy": {},
+          "quartiles_s": [
+            0.20250913151539862,
+            0.20344130649755243
+          ],
+          "samples_s": [
+            0.2029270110069774,
+            0.20173322199843824,
+            0.20427436201134697,
+            0.20209825201891363,
+            0.20371447800425813,
+            0.20316813499084674,
+            0.20292001101188362
+          ]
+        },
+        "auto": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.027369912975700572,
+          "load_s": 0.07480073301121593,
+          "max_abs": {
+            "acoustic": 3.608224830031759e-16,
+            "blocks": 2.868191795180053e-14,
+            "energy": 0.0,
+            "forces": 1.0352829704629585e-14,
+            "position_gauge": 2.909317541594728e-14,
+            "reciprocity": 2.0067281170099704e-14,
+            "signed_squared_THz2": 3.82804898890754e-13,
+            "waves": 2.909317541594728e-14
+          },
+          "median_s": 0.025253203028114513,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.025160743505693972,
+            0.025450565488426946
+          ],
+          "samples_s": [
+            0.025248435005778447,
+            0.02547845197841525,
+            0.025253203028114513,
+            0.02542267899843864,
+            0.024671757011674345,
+            0.025712075002957135,
+            0.025073052005609497
+          ]
+        },
+        "portable": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.02657231199555099,
+          "load_s": 0.18829191298573278,
+          "max_abs": {
+            "acoustic": 3.4867941867133823e-16,
+            "blocks": 2.8629876247521224e-14,
+            "energy": 0.0,
+            "forces": 4.052314039881821e-15,
+            "position_gauge": 3.125769710680312e-14,
+            "reciprocity": 1.56472057533108e-14,
+            "signed_squared_THz2": 6.412648190234904e-13,
+            "waves": 3.125769710680312e-14
+          },
+          "median_s": 0.024436421983409673,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.024384158008615486,
+            0.02451792999636382
+          ],
+          "samples_s": [
+            0.024418184999376535,
+            0.02457570200203918,
+            0.024350131017854437,
+            0.024195709003834054,
+            0.024436421983409673,
+            0.024606207996839657,
+            0.024460157990688458
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "model_key": "sole_model"
+      },
+      "sha256": "63d4bafd872850a014fd21dedeea416b61173a17750dee0b2b8dd2b126f407aa",
+      "speedup_vs_fastest_051": 2.0290158811605825,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "sevennet",
+      "case": "la",
+      "device": "cpu",
+      "edge_implementation": "generic",
+      "fixture": "sevennet-la",
+      "format": "sevennet-training",
+      "gpu": null,
+      "model": "SevenNet-0 (11Jul2024)",
+      "plan": {
+        "all_pairs": 4020,
+        "coord_pairs": 36180,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 418176,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "reached": [
+          4,
+          20,
+          36,
+          52,
+          68,
+          84
+        ],
+        "slab_count": 363
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 0.5104314659838565,
+          "load_s": 0.5051615329866763,
+          "max_abs": {
+            "acoustic": 5.773159728050814e-15,
+            "blocks": 1.7763568394002505e-15,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 2.808666774861361e-15,
+            "reciprocity": 3.552713678800501e-15,
+            "signed_squared_THz2": 2.842170943040401e-14,
+            "waves": 2.5121479338940403e-15
+          },
+          "median_s": 0.5446624909818638,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.5416119634901406,
+            0.5472531815175898
+          ],
+          "samples_s": [
+            0.5394975969975349,
+            0.5437263299827464,
+            0.5464506870193873,
+            0.5480556760157924,
+            0.5446624909818638,
+            0.5498894399788696,
+            0.5261152659950312
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 2.182181137992302,
+          "load_s": 1.3345843900169712,
+          "max_abs": {
+            "acoustic": 7.549516567451064e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 3.552713678800501e-15,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 2.2308652070059907,
+          "policy": {},
+          "quartiles_s": [
+            2.226759914512513,
+            2.233388599997852
+          ],
+          "samples_s": [
+            2.233457925001858,
+            2.226232164015528,
+            2.2308652070059907,
+            2.2272876650094986,
+            2.233319274993846,
+            2.223999637993984,
+            2.239031334989704
+          ]
+        },
+        "auto": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.22722723800688982,
+          "load_s": 0.5159950119850691,
+          "max_abs": {
+            "acoustic": 9.325873406851315e-15,
+            "blocks": 5.329070518200751e-15,
+            "energy": 0.0,
+            "forces": 7.355227538141662e-16,
+            "position_gauge": 6.764165321960921e-15,
+            "reciprocity": 2.220446049250313e-15,
+            "signed_squared_THz2": 4.973799150320701e-14,
+            "waves": 6.2803698347351005e-15
+          },
+          "median_s": 0.25952457799576223,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.2555799020046834,
+            0.26414435100741684
+          ],
+          "samples_s": [
+            0.25952457799576223,
+            0.2646452560147736,
+            0.25582595300511457,
+            0.26364344600006007,
+            0.2550313560059294,
+            0.26629992001107894,
+            0.2553338510042522
+          ]
+        },
+        "portable": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.8476740139885806,
+          "load_s": 0.254963833023794,
+          "max_abs": {
+            "acoustic": 1.2878587085651816e-14,
+            "blocks": 7.105427357601002e-15,
+            "energy": 0.0,
+            "forces": 8.465450562766819e-16,
+            "position_gauge": 7.549516567451064e-15,
+            "reciprocity": 2.7200464103316335e-15,
+            "signed_squared_THz2": 7.105427357601002e-14,
+            "waves": 7.549516567451064e-15
+          },
+          "median_s": 0.2593873410078231,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.2559757290146081,
+            0.2618185704923235
+          ],
+          "samples_s": [
+            0.2613006249885075,
+            0.2623365159961395,
+            0.2593873410078231,
+            0.25514278301852755,
+            0.2630891610169783,
+            0.2568086750106886,
+            0.25472132800496183
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {},
+      "sha256": "7052cb42b7b3be42b40b97fa0d21077a48c54b5548948fc4dcf346629f813c36",
+      "speedup_vs_fastest_051": 2.0986932921272587,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.1.1",
+        "sevenn": "0.13.0",
+        "torch": "2.10.0",
+        "torch-geometric": "2.8.1"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "sevennet",
+      "case": "chain",
+      "device": "cpu",
+      "edge_implementation": "generic",
+      "fixture": "sevennet-chain",
+      "format": "sevennet-training",
+      "gpu": null,
+      "model": "SevenNet-0 (11Jul2024)",
+      "plan": {
+        "all_pairs": 1005,
+        "coord_pairs": 9045,
+        "degree": 4,
+        "edges": 4,
+        "n": 1,
+        "output_bytes": 2952,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "reached": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "slab_count": 41
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 0.1374148479953874,
+          "load_s": 0.5051615329866763,
+          "max_abs": {
+            "acoustic": 2.477027885691648e-15,
+            "blocks": 2.220446049250313e-16,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 3.920837816131005e-16,
+            "reciprocity": 1.6653345369377348e-16,
+            "signed_squared_THz2": 1.2721825463490638e-15,
+            "waves": 3.920837816131005e-16
+          },
+          "median_s": 0.1370558470080141,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.13603519849129952,
+            0.1376599769864697
+          ],
+          "samples_s": [
+            0.1353609020006843,
+            0.1370558470080141,
+            0.13720416999422014,
+            0.13670949498191476,
+            0.13521937900804915,
+            0.13811578397871926,
+            0.14046944299479946
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.5627384770195931,
+          "load_s": 1.3345843900169712,
+          "max_abs": {
+            "acoustic": 2.8083501167823117e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 2.220446049250313e-16,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.5585709250008222,
+          "policy": {},
+          "quartiles_s": [
+            0.5575109775090823,
+            0.5600284819956869
+          ],
+          "samples_s": [
+            0.557378879020689,
+            0.5576430759974755,
+            0.5585709250008222,
+            0.5599673399992753,
+            0.5561284640280064,
+            0.561028238007566,
+            0.5600896239920985
+          ]
+        },
+        "auto": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.10879837602260523,
+          "load_s": 0.5159950119850691,
+          "max_abs": {
+            "acoustic": 3.2516156776326073e-15,
+            "blocks": 4.440892098500626e-15,
+            "energy": 4.440892098500626e-16,
+            "forces": 0.0,
+            "position_gauge": 2.6863705264313023e-15,
+            "reciprocity": 6.661338147750939e-16,
+            "signed_squared_THz2": 1.0658141036401503e-14,
+            "waves": 2.6863705264313023e-15
+          },
+          "median_s": 0.10630203399341553,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.10607013849948999,
+            0.10682096550590359
+          ],
+          "samples_s": [
+            0.10604198099463247,
+            0.10710373200709,
+            0.1060982960043475,
+            0.10653819900471717,
+            0.1055534349870868,
+            0.10710873900097795,
+            0.10630203399341553
+          ]
+        },
+        "portable": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.10808054398512468,
+          "load_s": 0.254963833023794,
+          "max_abs": {
+            "acoustic": 2.7898488914633918e-15,
+            "blocks": 8.881784197001252e-16,
+            "energy": 4.440892098500626e-16,
+            "forces": 0.0,
+            "position_gauge": 1.338510546808435e-15,
+            "reciprocity": 1.1102230246251565e-16,
+            "signed_squared_THz2": 1.7763568394002505e-15,
+            "waves": 1.338510546808435e-15
+          },
+          "median_s": 0.10614966400316916,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.10603418499522377,
+            0.10623313450196292
+          ],
+          "samples_s": [
+            0.10568951000459492,
+            0.10620624900911935,
+            0.1062600199948065,
+            0.10592065899982117,
+            0.10662004200275987,
+            0.10614771099062636,
+            0.10614966400316916
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {},
+      "sha256": "7052cb42b7b3be42b40b97fa0d21077a48c54b5548948fc4dcf346629f813c36",
+      "speedup_vs_fastest_051": 1.2893059695970022,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.1.1",
+        "sevenn": "0.13.0",
+        "torch": "2.10.0",
+        "torch-geometric": "2.8.1"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "sevennet",
+      "case": "si",
+      "device": "cpu",
+      "edge_implementation": "generic",
+      "fixture": "sevennet-si",
+      "format": "sevennet-training",
+      "gpu": null,
+      "model": "SevenNet-0 (11Jul2024)",
+      "plan": {
+        "all_pairs": 60986,
+        "coord_pairs": 548874,
+        "degree": 4,
+        "edges": 8,
+        "n": 2,
+        "output_bytes": 383328,
+        "per_site_max": [
+          1,
+          5,
+          17,
+          41,
+          83,
+          147
+        ],
+        "reached": [
+          2,
+          10,
+          34,
+          82,
+          166,
+          294
+        ],
+        "slab_count": 1331
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 0.9240315450006165,
+          "load_s": 1.3173768029955681,
+          "max_abs": {
+            "acoustic": 3.9968028886505635e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 3.608224830031759e-16,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.8313943169778213,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.8271782825031551,
+            0.832725804502843
+          ],
+          "samples_s": [
+            0.8313943169778213,
+            0.8328829609963577,
+            0.8204548079811502,
+            0.8325686480093282,
+            0.8258269960060716,
+            0.837513679987751,
+            0.8285295690002386
+          ]
+        },
+        "auto": {
+          "batch": 4,
+          "engine": "edge",
+          "first_s": 0.4366987230023369,
+          "load_s": 0.5149662820040248,
+          "max_abs": {
+            "acoustic": 3.3306690738754696e-15,
+            "blocks": 2.6645352591003757e-15,
+            "energy": 2.6645352591003757e-15,
+            "forces": 2.7755575615628914e-16,
+            "position_gauge": 2.665541037230139e-15,
+            "reciprocity": 3.191891195797325e-16,
+            "signed_squared_THz2": 5.3290705182007514e-14,
+            "waves": 2.665541037230139e-15
+          },
+          "median_s": 0.4198316099937074,
+          "policy": {
+            "engine_reason": "affine sender and local nonlinearity"
+          },
+          "quartiles_s": [
+            0.4191799084946979,
+            0.42041124901152216
+          ],
+          "samples_s": [
+            0.4194592800049577,
+            0.4198316099937074,
+            0.4189005369844381,
+            0.4203086089983117,
+            0.4229449619888328,
+            0.42051388902473263,
+            0.41771207499550655
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {},
+      "sha256": "7052cb42b7b3be42b40b97fa0d21077a48c54b5548948fc4dcf346629f813c36",
+      "speedup_vs_fastest_051": 1.9803042390978673,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.1.1",
+        "sevenn": "0.13.0",
+        "torch": "2.10.0",
+        "torch-geometric": "2.8.1"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "nequip",
+      "case": "la",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "nequip-la",
+      "format": "nequip-package",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "NequIP-OAM-L",
+      "plan": {
+        "all_pairs": 6520,
+        "coord_pairs": 58680,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 584064,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21,
+          25
+        ],
+        "reached": [
+          4,
+          20,
+          36,
+          52,
+          68,
+          84,
+          100
+        ],
+        "slab_count": 507
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 8.347083422995638,
+          "load_s": 1.7028275830089115,
+          "max_abs": {
+            "acoustic": 4.440892098500626e-15,
+            "blocks": 5.329070518200751e-15,
+            "energy": 7.105427357601002e-15,
+            "forces": 5.1486592766991635e-15,
+            "position_gauge": 6.169484474161016e-15,
+            "reciprocity": 7.549516567451064e-15,
+            "signed_squared_THz2": 7.815970093361102e-14,
+            "waves": 5.687116766346677e-15
+          },
+          "median_s": 8.197125550010242,
+          "peak_extra_cuda_bytes": 261467648,
+          "policy": {},
+          "quartiles_s": [
+            8.196519927019835,
+            8.205216990507324
+          ],
+          "samples_s": [
+            8.204302847996587,
+            8.197125550010242,
+            8.206131133018062,
+            8.196326165023493,
+            8.193244891008362,
+            8.208229206007672,
+            8.196713689016178
+          ]
+        },
+        "auto": {
+          "batch": 9,
+          "engine": "grouped",
+          "first_s": 0.200714225997217,
+          "load_s": 0.2381574820028618,
+          "max_abs": {
+            "acoustic": 4.440892098500626e-15,
+            "blocks": 7.105427357601002e-15,
+            "energy": 1.4210854715202004e-14,
+            "forces": 3.497202527569243e-15,
+            "position_gauge": 7.66938336801217e-15,
+            "reciprocity": 7.216449660063518e-15,
+            "signed_squared_THz2": 5.684341886080802e-14,
+            "waves": 7.444291678311382e-15
+          },
+          "median_s": 0.18545538798207417,
+          "peak_extra_cuda_bytes": 211821568,
+          "policy": {
+            "engine_reason": "independent receiver groups",
+            "receiver_group": 4,
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.18489605949434917,
+            0.18582986200635787
+          ],
+          "samples_s": [
+            0.18593433900969103,
+            0.18545538798207417,
+            0.18446591598330997,
+            0.18574884999543428,
+            0.18532620300538838,
+            0.18591087401728146,
+            0.18420537299243733
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "model_key": "sole_model"
+      },
+      "sha256": "5d01a4fab228abb3cdb6ace0033f93993729956bca6a42234a2a8816825b9a0f",
+      "speedup_vs_fastest_051": 44.19998598694023,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "nequip",
+      "case": "la",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "nequip-m-la",
+      "format": "nequip-package",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "NequIP-OAM-M",
+      "plan": {
+        "all_pairs": 2256,
+        "coord_pairs": 20304,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 279936,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17
+        ],
+        "reached": [
+          4,
+          20,
+          36,
+          52,
+          68
+        ],
+        "slab_count": 243
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 2.69455866800854,
+          "load_s": 1.6009859619953204,
+          "max_abs": {
+            "acoustic": 3.552713678800501e-15,
+            "blocks": 5.329070518200751e-15,
+            "energy": 0.0,
+            "forces": 2.7755575615628914e-15,
+            "position_gauge": 5.329142199800482e-15,
+            "reciprocity": 5.329070518200751e-15,
+            "signed_squared_THz2": 3.552713678800501e-14,
+            "waves": 5.329142199800482e-15
+          },
+          "median_s": 2.477904136001598,
+          "peak_extra_cuda_bytes": 87330304,
+          "policy": {},
+          "quartiles_s": [
+            2.477748976511066,
+            2.4786541315115755
+          ],
+          "samples_s": [
+            2.478697512007784,
+            2.476786331011681,
+            2.477904136001598,
+            2.478610751015367,
+            2.4827820770151448,
+            2.4776174830039963,
+            2.4778804700181354
+          ]
+        },
+        "auto": {
+          "batch": 4,
+          "engine": "graph",
+          "first_s": 0.06363758799852803,
+          "load_s": 0.13553781900554895,
+          "max_abs": {
+            "acoustic": 3.1086244689504383e-15,
+            "blocks": 1.2434497875801753e-14,
+            "energy": 1.0658141036401503e-14,
+            "forces": 4.690692279041286e-15,
+            "position_gauge": 1.3322676295501878e-14,
+            "reciprocity": 1.4210854715202004e-14,
+            "signed_squared_THz2": 8.526512829121202e-14,
+            "waves": 1.2716779685529957e-14
+          },
+          "median_s": 0.05988029501168057,
+          "peak_extra_cuda_bytes": 868283904,
+          "policy": {
+            "energy_roots": 53,
+            "engine_reason": "small translated graph",
+            "graph_edges": 356,
+            "graph_nodes": 101,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.05977905698819086,
+            0.06000204749580007
+          ],
+          "samples_s": [
+            0.06021567000425421,
+            0.060026924998965114,
+            0.05974361900007352,
+            0.0598144949763082,
+            0.05988029501168057,
+            0.05997716999263503,
+            0.05962524999631569
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "model_key": "sole_model"
+      },
+      "sha256": "3b528d235a98d6daa582ab17d4bac44aa108659b8a69046ba8f4f51c257fb328",
+      "speedup_vs_fastest_051": 41.38096072369458,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "nequip",
+      "case": "la",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "nequip-s-la",
+      "format": "nequip-package",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "NequIP-OAM-S",
+      "plan": {
+        "all_pairs": 424,
+        "coord_pairs": 3816,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 86400,
+        "per_site_max": [
+          1,
+          5,
+          9
+        ],
+        "reached": [
+          4,
+          20,
+          36
+        ],
+        "slab_count": 75
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.6200275550072547,
+          "load_s": 1.5948957730142865,
+          "max_abs": {
+            "acoustic": 2.275957200481571e-15,
+            "blocks": 8.881784197001252e-16,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 8.881784197001252e-16,
+            "reciprocity": 6.306066779870889e-14,
+            "signed_squared_THz2": 4.263256414560601e-14,
+            "waves": 8.881784197001252e-16
+          },
+          "median_s": 0.4297772510035429,
+          "peak_extra_cuda_bytes": 18260480,
+          "policy": {},
+          "quartiles_s": [
+            0.4295229725103127,
+            0.4299768470082199
+          ],
+          "samples_s": [
+            0.4294132520153653,
+            0.430417255993234,
+            0.42914074199507013,
+            0.4296326930052601,
+            0.42978654502076097,
+            0.43016714899567887,
+            0.4297772510035429
+          ]
+        },
+        "auto": {
+          "batch": 4,
+          "engine": "graph",
+          "first_s": 0.01504241200746037,
+          "load_s": 0.07632187599665485,
+          "max_abs": {
+            "acoustic": 1.7763568394002505e-15,
+            "blocks": 9.325873406851315e-14,
+            "energy": 1.0658141036401503e-14,
+            "forces": 3.8746783559417963e-14,
+            "position_gauge": 9.434465967311018e-14,
+            "reciprocity": 8.570921750106208e-14,
+            "signed_squared_THz2": 1.0835776720341528e-13,
+            "waves": 9.435197568370847e-14
+          },
+          "median_s": 0.011408916005166247,
+          "peak_extra_cuda_bytes": 72477696,
+          "policy": {
+            "energy_roots": 29,
+            "engine_reason": "small translated graph",
+            "graph_edges": 164,
+            "graph_nodes": 53,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.011373843502951786,
+            0.011443198003689758
+          ],
+          "samples_s": [
+            0.01147467500413768,
+            0.011435807013185695,
+            0.011384890007320791,
+            0.011408916005166247,
+            0.01136279699858278,
+            0.011358679999830201,
+            0.011450588994193822
+          ]
+        },
+        "portable": {
+          "batch": 4,
+          "engine": "graph",
+          "first_s": 0.025437991978833452,
+          "load_s": 0.1909657630021684,
+          "max_abs": {
+            "acoustic": 1.2490009027033011e-15,
+            "blocks": 9.237055564881302e-14,
+            "energy": 1.0658141036401503e-14,
+            "forces": 3.8746783559417963e-14,
+            "position_gauge": 9.368072144568357e-14,
+            "reciprocity": 8.615330671091215e-14,
+            "signed_squared_THz2": 1.0658141036401503e-13,
+            "waves": 9.325873406851315e-14
+          },
+          "median_s": 0.011446943011833355,
+          "peak_extra_cuda_bytes": 71786496,
+          "policy": {
+            "energy_roots": 29,
+            "engine_reason": "small translated graph",
+            "graph_edges": 164,
+            "graph_nodes": 53,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.011434410000219941,
+            0.0114896224840777
+          ],
+          "samples_s": [
+            0.011527143971761689,
+            0.011446943011833355,
+            0.01145210099639371,
+            0.01144681399455294,
+            0.011381474992958829,
+            0.011422006005886942,
+            0.011542827996890992
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "model_key": "sole_model"
+      },
+      "sha256": "63d4bafd872850a014fd21dedeea416b61173a17750dee0b2b8dd2b126f407aa",
+      "speedup_vs_fastest_051": 37.67029670557035,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "nequip",
+      "case": "chain",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "nequip-s-chain",
+      "format": "nequip-package",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "NequIP-OAM-S",
+      "plan": {
+        "all_pairs": 34,
+        "coord_pairs": 306,
+        "degree": 2,
+        "edges": 2,
+        "n": 1,
+        "output_bytes": 648,
+        "per_site_max": [
+          1,
+          3,
+          5
+        ],
+        "reached": [
+          1,
+          3,
+          5
+        ],
+        "slab_count": 9
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.0673268890241161,
+          "load_s": 1.5948957730142865,
+          "max_abs": {
+            "acoustic": 1.3114509478384662e-15,
+            "blocks": 4.440892098500626e-16,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 9.930136612989092e-16,
+            "reciprocity": 2.886579864025407e-15,
+            "signed_squared_THz2": 3.552713678800501e-15,
+            "waves": 9.930136612989092e-16
+          },
+          "median_s": 0.06463868700666353,
+          "peak_extra_cuda_bytes": 4755968,
+          "policy": {},
+          "quartiles_s": [
+            0.06457996749668382,
+            0.0646773350017611
+          ],
+          "samples_s": [
+            0.06463868700666353,
+            0.06465380900772288,
+            0.06454543600557372,
+            0.06482334501924925,
+            0.06454922098782845,
+            0.0647008609957993,
+            0.0646107140055392
+          ]
+        },
+        "auto": {
+          "batch": 1,
+          "engine": "graph",
+          "first_s": 0.014273302978836,
+          "load_s": 0.07632187599665485,
+          "max_abs": {
+            "acoustic": 4.85722573273506e-17,
+            "blocks": 3.9968028886505635e-15,
+            "energy": 8.881784197001252e-16,
+            "forces": 0.0,
+            "position_gauge": 6.237775250501432e-15,
+            "reciprocity": 6.661338147750939e-16,
+            "signed_squared_THz2": 2.4868995751603507e-14,
+            "waves": 6.237775250501432e-15
+          },
+          "median_s": 0.010809091996634379,
+          "peak_extra_cuda_bytes": 6751232,
+          "policy": {
+            "energy_roots": 5,
+            "engine_reason": "small translated graph",
+            "graph_edges": 14,
+            "graph_nodes": 9,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.010804570512846112,
+            0.010852377003175206
+          ],
+          "samples_s": [
+            0.010801380005432293,
+            0.010864775016671047,
+            0.010807761020259932,
+            0.010904354974627495,
+            0.010839978989679366,
+            0.010794670000905171,
+            0.010809091996634379
+          ]
+        },
+        "portable": {
+          "batch": 1,
+          "engine": "graph",
+          "first_s": 0.01356099999975413,
+          "load_s": 0.1909657630021684,
+          "max_abs": {
+            "acoustic": 4.85722573273506e-17,
+            "blocks": 5.329070518200751e-15,
+            "energy": 8.881784197001252e-16,
+            "forces": 0.0,
+            "position_gauge": 2.9433446495916664e-15,
+            "reciprocity": 1.1102230246251565e-15,
+            "signed_squared_THz2": 1.2434497875801753e-14,
+            "waves": 2.9433446495916664e-15
+          },
+          "median_s": 0.010911966994171962,
+          "peak_extra_cuda_bytes": 6692864,
+          "policy": {
+            "energy_roots": 5,
+            "engine_reason": "small translated graph",
+            "graph_edges": 14,
+            "graph_nodes": 9,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.010907034506089985,
+            0.011027581989765167
+          ],
+          "samples_s": [
+            0.011073390021920204,
+            0.011017015989637002,
+            0.010899968998273835,
+            0.010911966994171962,
+            0.010905567003646865,
+            0.010908502008533105,
+            0.011038147989893332
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "model_key": "sole_model"
+      },
+      "sha256": "63d4bafd872850a014fd21dedeea416b61173a17750dee0b2b8dd2b126f407aa",
+      "speedup_vs_fastest_051": 5.980029314838845,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "nequip",
+      "case": "si",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "nequip-s-si",
+      "format": "nequip-package",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "NequIP-OAM-S",
+      "plan": {
+        "all_pairs": 628,
+        "coord_pairs": 5652,
+        "degree": 4,
+        "edges": 8,
+        "n": 2,
+        "output_bytes": 36000,
+        "per_site_max": [
+          1,
+          5,
+          17
+        ],
+        "reached": [
+          2,
+          10,
+          34
+        ],
+        "slab_count": 125
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.3442556080117356,
+          "load_s": 1.5948957730142865,
+          "max_abs": {
+            "acoustic": 2.42861286636753e-16,
+            "blocks": 2.220446049250313e-16,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 2.2898349882893854e-16,
+            "reciprocity": 1.867950238931826e-14,
+            "signed_squared_THz2": 4.440892098500626e-15,
+            "waves": 2.2898349882893854e-16
+          },
+          "median_s": 0.3410627970006317,
+          "peak_extra_cuda_bytes": 9151488,
+          "policy": {},
+          "quartiles_s": [
+            0.3409409525047522,
+            0.3413613064913079
+          ],
+          "samples_s": [
+            0.34086719100014307,
+            0.34101471400936134,
+            0.34151941500022076,
+            0.3410627970006317,
+            0.34157753200270236,
+            0.34057458001188934,
+            0.34120319798239507
+          ]
+        },
+        "auto": {
+          "batch": 2,
+          "engine": "graph",
+          "first_s": 0.013792658981401473,
+          "load_s": 0.07632187599665485,
+          "max_abs": {
+            "acoustic": 6.938893903907228e-17,
+            "blocks": 1.849909114781667e-14,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.049160758270773e-14,
+            "position_gauge": 2.0624831792414647e-14,
+            "reciprocity": 1.965094753586527e-14,
+            "signed_squared_THz2": 3.623767952376511e-13,
+            "waves": 2.0624831792414647e-14
+          },
+          "median_s": 0.01109473200631328,
+          "peak_extra_cuda_bytes": 45516800,
+          "policy": {
+            "energy_roots": 26,
+            "engine_reason": "small translated graph",
+            "graph_edges": 224,
+            "graph_nodes": 110,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.011062153003877029,
+            0.011095088499132544
+          ],
+          "samples_s": [
+            0.01109473200631328,
+            0.01109519400051795,
+            0.011094982997747138,
+            0.01114728199900128,
+            0.011076174007030204,
+            0.01104267401387915,
+            0.011048132000723854
+          ]
+        },
+        "portable": {
+          "batch": 2,
+          "engine": "graph",
+          "first_s": 0.01366491598309949,
+          "load_s": 0.1909657630021684,
+          "max_abs": {
+            "acoustic": 5.551115123125783e-17,
+            "blocks": 1.8388068845354155e-14,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.049160758270773e-14,
+            "position_gauge": 2.03978686440906e-14,
+            "reciprocity": 1.5085155347094314e-14,
+            "signed_squared_THz2": 3.7969627442180354e-13,
+            "waves": 2.03978686440906e-14
+          },
+          "median_s": 0.011217127001145855,
+          "peak_extra_cuda_bytes": 42817536,
+          "policy": {
+            "energy_roots": 26,
+            "engine_reason": "small translated graph",
+            "graph_edges": 224,
+            "graph_nodes": 110,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.011181102498085238,
+            0.011222926012123935
+          ],
+          "samples_s": [
+            0.011223125999094918,
+            0.011217127001145855,
+            0.011164848023327067,
+            0.011227662995224819,
+            0.011222726025152951,
+            0.011179789988091215,
+            0.01118241500807926
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "model_key": "sole_model"
+      },
+      "sha256": "63d4bafd872850a014fd21dedeea416b61173a17750dee0b2b8dd2b126f407aa",
+      "speedup_vs_fastest_051": 30.74096758773041,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.3.0",
+        "nequip": "0.19.2",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "sevennet",
+      "case": "la",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "sevennet-la",
+      "format": "sevennet-training",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "SevenNet-0 (11Jul2024)",
+      "plan": {
+        "all_pairs": 4020,
+        "coord_pairs": 36180,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 418176,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "reached": [
+          4,
+          20,
+          36,
+          52,
+          68,
+          84
+        ],
+        "slab_count": 363
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 4.124480325001059,
+          "load_s": 1.1595237889850978,
+          "max_abs": {
+            "acoustic": 5.10702591327572e-15,
+            "blocks": 5.329070518200751e-15,
+            "energy": 7.105427357601002e-15,
+            "forces": 1.8596235662471372e-15,
+            "position_gauge": 6.169484474161016e-15,
+            "reciprocity": 3.552713678800501e-15,
+            "signed_squared_THz2": 6.394884621840902e-14,
+            "waves": 5.9580819677934555e-15
+          },
+          "median_s": 3.9395192519878037,
+          "peak_extra_cuda_bytes": 15250944,
+          "policy": {},
+          "quartiles_s": [
+            3.9372527259984054,
+            3.940889101504581
+          ],
+          "samples_s": [
+            3.9461229349835776,
+            3.9419416330056265,
+            3.9339011539996136,
+            3.9373433729924727,
+            3.9395192519878037,
+            3.937162079004338,
+            3.9398365700035356
+          ]
+        },
+        "auto": {
+          "batch": 4,
+          "engine": "graph",
+          "first_s": 0.08039527598884888,
+          "load_s": 0.5227151619910728,
+          "max_abs": {
+            "acoustic": 3.1086244689504383e-15,
+            "blocks": 1.2434497875801753e-14,
+            "energy": 7.105427357601002e-15,
+            "forces": 3.469446951953614e-15,
+            "position_gauge": 1.2458760333752238e-14,
+            "reciprocity": 1.509903313490213e-14,
+            "signed_squared_THz2": 4.263256414560601e-14,
+            "waves": 1.2434497875801753e-14
+          },
+          "median_s": 0.07661450700834394,
+          "peak_extra_cuda_bytes": 2335169024,
+          "policy": {
+            "energy_roots": 65,
+            "engine_reason": "small translated graph",
+            "graph_edges": 452,
+            "graph_nodes": 125,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.07635222650424112,
+            0.07682928600115702
+          ],
+          "samples_s": [
+            0.07661450700834394,
+            0.076983734004898,
+            0.07614766398910433,
+            0.07695521099958569,
+            0.07621772901620716,
+            0.07670336100272834,
+            0.07648672399227507
+          ]
+        },
+        "portable": {
+          "batch": 4,
+          "engine": "graph",
+          "first_s": 0.09921978900092654,
+          "load_s": 0.2579509259958286,
+          "max_abs": {
+            "acoustic": 2.886579864025407e-15,
+            "blocks": 1.1546319456101628e-14,
+            "energy": 7.105427357601002e-15,
+            "forces": 3.4139358007223564e-15,
+            "position_gauge": 1.2458760333752238e-14,
+            "reciprocity": 1.7763568394002505e-14,
+            "signed_squared_THz2": 5.3290705182007514e-14,
+            "waves": 1.2080532582046505e-14
+          },
+          "median_s": 0.0789023750112392,
+          "peak_extra_cuda_bytes": 2321943040,
+          "policy": {
+            "energy_roots": 65,
+            "engine_reason": "small translated graph",
+            "graph_edges": 452,
+            "graph_nodes": 125,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.07857011900341604,
+            0.07920109549013432
+          ],
+          "samples_s": [
+            0.07949633098905906,
+            0.078394929994829,
+            0.07916009399923496,
+            0.0789023750112392,
+            0.07829254600801505,
+            0.07874530801200308,
+            0.07924209698103368
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {},
+      "sha256": "7052cb42b7b3be42b40b97fa0d21077a48c54b5548948fc4dcf346629f813c36",
+      "speedup_vs_fastest_051": 51.420016989194465,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.1.1",
+        "sevenn": "0.13.0",
+        "torch": "2.10.0",
+        "torch-geometric": "2.8.1"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "sevennet",
+      "case": "chain",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "sevennet-chain",
+      "format": "sevennet-training",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "SevenNet-0 (11Jul2024)",
+      "plan": {
+        "all_pairs": 1005,
+        "coord_pairs": 9045,
+        "degree": 4,
+        "edges": 4,
+        "n": 1,
+        "output_bytes": 2952,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "reached": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "slab_count": 41
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.9882758460007608,
+          "load_s": 1.1595237889850978,
+          "max_abs": {
+            "acoustic": 2.657715476388416e-15,
+            "blocks": 3.9968028886505635e-15,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 4.898575418995341e-15,
+            "reciprocity": 8.881784197001252e-16,
+            "signed_squared_THz2": 1.5987211554602254e-14,
+            "waves": 4.898575418995341e-15
+          },
+          "median_s": 0.9858447230071761,
+          "peak_extra_cuda_bytes": 3883520,
+          "policy": {},
+          "quartiles_s": [
+            0.9849991125083761,
+            0.9885353429999668
+          ],
+          "samples_s": [
+            0.9844879270240199,
+            0.9843694090086501,
+            0.9879923090047669,
+            0.992472562007606,
+            0.9890783769951668,
+            0.9858447230071761,
+            0.9855102979927324
+          ]
+        },
+        "auto": {
+          "batch": 1,
+          "engine": "graph",
+          "first_s": 0.050244509999174625,
+          "load_s": 0.5227151619910728,
+          "max_abs": {
+            "acoustic": 5.583992871144385e-16,
+            "blocks": 7.993605777301127e-15,
+            "energy": 0.0,
+            "forces": 2.8449465006019636e-16,
+            "position_gauge": 6.342694607460657e-15,
+            "reciprocity": 1.3322676295501878e-15,
+            "signed_squared_THz2": 3.019806626980426e-14,
+            "waves": 6.3426946074606564e-15
+          },
+          "median_s": 0.04278836300363764,
+          "peak_extra_cuda_bytes": 197633024,
+          "policy": {
+            "energy_roots": 21,
+            "engine_reason": "small translated graph",
+            "graph_edges": 148,
+            "graph_nodes": 41,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.04273118150013033,
+            0.043025655002566054
+          ],
+          "samples_s": [
+            0.042760670999996364,
+            0.04318002299987711,
+            0.04234911099774763,
+            0.044060340005671605,
+            0.0427016920002643,
+            0.042871287005255,
+            0.04278836300363764
+          ]
+        },
+        "portable": {
+          "batch": 1,
+          "engine": "graph",
+          "first_s": 0.04770297001232393,
+          "load_s": 0.2579509259958286,
+          "max_abs": {
+            "acoustic": 6.305864737625783e-16,
+            "blocks": 7.549516567451064e-15,
+            "energy": 0.0,
+            "forces": 3.3480163086352377e-16,
+            "position_gauge": 4.961890000386371e-15,
+            "reciprocity": 2.220446049250313e-15,
+            "signed_squared_THz2": 1.9539925233402755e-14,
+            "waves": 4.961890000386371e-15
+          },
+          "median_s": 0.04410684999311343,
+          "peak_extra_cuda_bytes": 195097600,
+          "policy": {
+            "energy_roots": 21,
+            "engine_reason": "small translated graph",
+            "graph_edges": 148,
+            "graph_nodes": 41,
+            "row_engine": "copies"
+          },
+          "quartiles_s": [
+            0.04370366748480592,
+            0.04439039700082503
+          ],
+          "samples_s": [
+            0.04435463299159892,
+            0.04355561998090707,
+            0.044921277003595605,
+            0.044426161010051146,
+            0.04354282998247072,
+            0.04385171498870477,
+            0.04410684999311343
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {},
+      "sha256": "7052cb42b7b3be42b40b97fa0d21077a48c54b5548948fc4dcf346629f813c36",
+      "speedup_vs_fastest_051": 23.040019617562017,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.1.1",
+        "sevenn": "0.13.0",
+        "torch": "2.10.0",
+        "torch-geometric": "2.8.1"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "la",
+      "device": "cpu",
+      "edge_implementation": null,
+      "fixture": "mace-mh-0-omat-pbe-la",
+      "format": "torch-module",
+      "gpu": null,
+      "model": "ScaleShiftMACE",
+      "plan": {
+        "all_pairs": 424,
+        "coord_pairs": 3816,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 86400,
+        "per_site_max": [
+          1,
+          5,
+          9
+        ],
+        "reached": [
+          4,
+          20,
+          36
+        ],
+        "slab_count": 75
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 1.084671154996613,
+          "load_s": 0.10883955800090916,
+          "max_abs": {
+            "acoustic": 3.524958103184872e-15,
+            "blocks": 1.7763568394002505e-15,
+            "energy": 0.0,
+            "forces": 2.7755575615628914e-17,
+            "position_gauge": 2.5121479338940403e-15,
+            "reciprocity": 3.552713678800501e-15,
+            "signed_squared_THz2": 3.552713678800501e-14,
+            "waves": 2.220446049250313e-15
+          },
+          "median_s": 1.0505836269876454,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            1.0454131929873256,
+            1.0529418624937534
+          ],
+          "samples_s": [
+            1.0393593769986182,
+            1.0413533129903954,
+            1.053935409989208,
+            1.0593982659920584,
+            1.0505836269876454,
+            1.0494730729842559,
+            1.0519483149982989
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 2.0384174580103718,
+          "load_s": 1.376418580999598,
+          "max_abs": {
+            "acoustic": 3.3306690738754696e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 2.7755575615628914e-17,
+            "position_gauge": 0.0,
+            "reciprocity": 2.6645352591003757e-15,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 1.636248330003582,
+          "policy": {},
+          "quartiles_s": [
+            1.6314395355148008,
+            1.6501504574989667
+          ],
+          "samples_s": [
+            1.6235980700002983,
+            1.628832370013697,
+            1.654392883006949,
+            1.6475042279926129,
+            1.6340467010159045,
+            1.636248330003582,
+            1.6527966870053206
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.09984543899190612,
+          "load_s": 0.1184752440021839,
+          "max_abs": {
+            "acoustic": 2.4702462297909733e-15,
+            "blocks": 8.881784197001252e-15,
+            "energy": 0.0,
+            "forces": 2.1094237467877974e-15,
+            "position_gauge": 8.881946770065545e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 2.842170943040401e-14,
+            "waves": 8.881946770065545e-15
+          },
+          "median_s": 0.05916992999846116,
+          "policy": {
+            "engine_reason": "local polynomial products"
+          },
+          "quartiles_s": [
+            0.058799631500733085,
+            0.05921034600760322
+          ],
+          "samples_s": [
+            0.05888652300927788,
+            0.05919504800112918,
+            0.05922564401407726,
+            0.05916992999846116,
+            0.058647813013521954,
+            0.05934226998942904,
+            0.05871273999218829
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.29028206699877046,
+          "load_s": 0.23907918701297604,
+          "max_abs": {
+            "acoustic": 3.885780586188048e-15,
+            "blocks": 8.881784197001252e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 3.941291737419306e-15,
+            "position_gauge": 8.881949631583048e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 3.552713678800501e-14,
+            "waves": 8.881949631583048e-15
+          },
+          "median_s": 0.058320559008279815,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.058193728007609025,
+            0.05848609948589001
+          ],
+          "samples_s": [
+            0.05852509799296968,
+            0.05804776801960543,
+            0.05828937201295048,
+            0.05844710097881034,
+            0.059066925023216754,
+            0.058320559008279815,
+            0.05809808400226757
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "omat_pbe"
+      },
+      "sha256": "d62ff8f293664e6556cfa49364b28ee72a70cf1e6150f3c111a578397fed609d",
+      "speedup_vs_fastest_051": 17.755363695968004,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "la",
+      "device": "cpu",
+      "edge_implementation": null,
+      "fixture": "mace-mh-1-omat-pbe-la",
+      "format": "torch-module",
+      "gpu": null,
+      "model": "ScaleShiftMACE",
+      "plan": {
+        "all_pairs": 424,
+        "coord_pairs": 3816,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 86400,
+        "per_site_max": [
+          1,
+          5,
+          9
+        ],
+        "reached": [
+          4,
+          20,
+          36
+        ],
+        "slab_count": 75
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 5.223907103005331,
+          "load_s": 0.11308937400463037,
+          "max_abs": {
+            "acoustic": 2.831068712794149e-15,
+            "blocks": 1.7763568394002505e-15,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 2.6672698241823813e-15,
+            "reciprocity": 6.217248937900877e-15,
+            "signed_squared_THz2": 4.973799150320701e-14,
+            "waves": 2.6672698241823813e-15
+          },
+          "median_s": 5.143317182024475,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            5.128110387508059,
+            5.146841330002644
+          ],
+          "samples_s": [
+            5.180595969985006,
+            5.147376612003427,
+            5.146306048001861,
+            5.143317182024475,
+            5.106162800977472,
+            5.116467526007909,
+            5.1397532490082085
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 3.6252146599872503,
+          "load_s": 1.3611740400083363,
+          "max_abs": {
+            "acoustic": 2.4424906541753444e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 5.329070518200751e-15,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 3.243761560996063,
+          "policy": {},
+          "quartiles_s": [
+            3.226482281999779,
+            3.2711269545106916
+          ],
+          "samples_s": [
+            3.2736059210146777,
+            3.242155800020555,
+            3.2705256180197466,
+            3.2717282910016365,
+            3.243761560996063,
+            3.210808763979003,
+            3.2015370769950096
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.31890147100784816,
+          "load_s": 0.12583535898011178,
+          "max_abs": {
+            "acoustic": 1.8207657603852567e-14,
+            "blocks": 1.5987211554602254e-14,
+            "energy": 7.105427357601002e-15,
+            "forces": 1.0269562977782698e-15,
+            "position_gauge": 1.6304788408914756e-14,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 7.105427357601002e-14,
+            "waves": 1.652704112758165e-14
+          },
+          "median_s": 0.251751461008098,
+          "policy": {
+            "engine_reason": "local polynomial products"
+          },
+          "quartiles_s": [
+            0.25137700101186056,
+            0.25237568201555405
+          ],
+          "samples_s": [
+            0.25082447301247157,
+            0.2516966980183497,
+            0.25273219001246616,
+            0.25201917401864193,
+            0.2510573040053714,
+            0.25274651098879986,
+            0.251751461008098
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.585094663023483,
+          "load_s": 0.22899885999504477,
+          "max_abs": {
+            "acoustic": 1.5792922525292852e-14,
+            "blocks": 1.7763568394002505e-14,
+            "energy": 7.105427357601002e-15,
+            "forces": 2.095545958979983e-15,
+            "position_gauge": 1.9585290785784033e-14,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 7.815970093361102e-14,
+            "waves": 1.8423012904281977e-14
+          },
+          "median_s": 0.2536264280206524,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.2532650875073159,
+            0.2548206725041382
+          ],
+          "samples_s": [
+            0.25359063400537707,
+            0.25293954100925475,
+            0.25535285999649204,
+            0.2547563400003128,
+            0.2548850050079636,
+            0.2536264280206524,
+            0.2516166470013559
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "omat_pbe"
+      },
+      "sha256": "a522eb7f59c7879963d41586528f4980baf33e086c94aa92e3eafdeccad3be47",
+      "speedup_vs_fastest_051": 12.884777502410294,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "la",
+      "device": "cpu",
+      "edge_implementation": null,
+      "fixture": "mace-mp-0-small-la",
+      "format": "torch-module",
+      "gpu": null,
+      "model": "ScaleShiftMACE",
+      "plan": {
+        "all_pairs": 424,
+        "coord_pairs": 3816,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 86400,
+        "per_site_max": [
+          1,
+          5,
+          9
+        ],
+        "reached": [
+          4,
+          20,
+          36
+        ],
+        "slab_count": 75
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 0.515802393987542,
+          "load_s": 0.06444354000268504,
+          "max_abs": {
+            "acoustic": 2.914335439641036e-15,
+            "blocks": 1.7763568394002505e-15,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 2.5121479338940403e-15,
+            "reciprocity": 3.552713678800501e-15,
+            "signed_squared_THz2": 3.552713678800501e-14,
+            "waves": 1.9860273225978185e-15
+          },
+          "median_s": 0.47163772402564064,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.47063221350254025,
+            0.472572107493761
+          ],
+          "samples_s": [
+            0.4741351090196986,
+            0.473212988988962,
+            0.4651734279759694,
+            0.46979434599052183,
+            0.4714700810145587,
+            0.47163772402564064,
+            0.47193122599855997
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 1.1690140739956405,
+          "load_s": 1.3121330389985815,
+          "max_abs": {
+            "acoustic": 2.220446049250313e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 3.552713678800501e-15,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.7837156589957885,
+          "policy": {},
+          "quartiles_s": [
+            0.7805745184887201,
+            0.7843483919859864
+          ],
+          "samples_s": [
+            0.7923828350030817,
+            0.7845681429898832,
+            0.7775312059966382,
+            0.783617830980802,
+            0.7841286409820896,
+            0.7725341920158826,
+            0.7837156589957885
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.06277096798294224,
+          "load_s": 0.07504890800919384,
+          "max_abs": {
+            "acoustic": 7.105427357601002e-15,
+            "blocks": 5.495603971894525e-15,
+            "energy": 7.105427357601002e-15,
+            "forces": 1.124100812432971e-15,
+            "position_gauge": 5.9580819677934555e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 4.263256414560601e-14,
+            "waves": 5.9580819677934555e-15
+          },
+          "median_s": 0.030233617988415062,
+          "policy": {
+            "engine_reason": "local polynomial products"
+          },
+          "quartiles_s": [
+            0.02985903799708467,
+            0.03071323048789054
+          ],
+          "samples_s": [
+            0.029739894001977518,
+            0.030869405978592113,
+            0.02997818199219182,
+            0.03055705499718897,
+            0.029436726996209472,
+            0.03095170998130925,
+            0.030233617988415062
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.23478612501639873,
+          "load_s": 0.17372710700146854,
+          "max_abs": {
+            "acoustic": 6.661338147750939e-15,
+            "blocks": 6.217248937900877e-15,
+            "energy": 0.0,
+            "forces": 6.661338147750939e-16,
+            "position_gauge": 6.764165321960921e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 2.842170943040401e-14,
+            "waves": 6.408593517931132e-15
+          },
+          "median_s": 0.030106976977549493,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.029876674510887824,
+            0.03019290648808237
+          ],
+          "samples_s": [
+            0.03189608399407007,
+            0.02997955502360128,
+            0.03012489399407059,
+            0.02977379399817437,
+            0.030260918982094154,
+            0.030106976977549493,
+            0.029490177024854347
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "Default"
+      },
+      "sha256": "2ddb079cee0e131eaaf6912ba581b394551ead283e95c99cfe78c605d10b5736",
+      "speedup_vs_fastest_051": 15.599777843537055,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "la",
+      "device": "cpu",
+      "edge_implementation": null,
+      "fixture": "mace-la",
+      "format": "torch-module",
+      "gpu": null,
+      "model": "MACE-OMAT-0-medium",
+      "plan": {
+        "all_pairs": 424,
+        "coord_pairs": 3816,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 86400,
+        "per_site_max": [
+          1,
+          5,
+          9
+        ],
+        "reached": [
+          4,
+          20,
+          36
+        ],
+        "slab_count": 75
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 1.0866569879872259,
+          "load_s": 0.13776896899798885,
+          "max_abs": {
+            "acoustic": 3.656797087359109e-15,
+            "blocks": 1.7763568394002505e-15,
+            "energy": 0.0,
+            "forces": 1.3877787807814457e-17,
+            "position_gauge": 1.9860273225978185e-15,
+            "reciprocity": 2.220446049250313e-15,
+            "signed_squared_THz2": 2.1316282072803006e-14,
+            "waves": 1.9860273225978185e-15
+          },
+          "median_s": 1.0561779809941072,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            1.055740241004969,
+            1.0573279505042592
+          ],
+          "samples_s": [
+            1.0527510450046975,
+            1.0561779809941072,
+            1.0571789410023484,
+            1.0555932389979716,
+            1.0558872430119663,
+            1.0624895060027484,
+            1.05747696000617
+          ]
+        },
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 1.989168564992724,
+          "load_s": 1.4396056859986857,
+          "max_abs": {
+            "acoustic": 3.615163723935666e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 1.3877787807814457e-17,
+            "position_gauge": 0.0,
+            "reciprocity": 3.9968028886505635e-15,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 1.6293189029966015,
+          "policy": {},
+          "quartiles_s": [
+            1.6192692939948756,
+            1.6527504270052304
+          ],
+          "samples_s": [
+            1.620636684994679,
+            1.6542835680011194,
+            1.605708721006522,
+            1.6293189029966015,
+            1.6179019029950723,
+            1.6525273710140027,
+            1.6529734829964582
+          ]
+        },
+        "0.5.1-omat": {
+          "batch": null,
+          "engine": "omat",
+          "first_s": 0.08951521600829437,
+          "load_s": 0.14514014101587236,
+          "max_abs": {
+            "acoustic": 3.9968028886505635e-15,
+            "blocks": 6.217248937900877e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.4641066137244252e-15,
+            "position_gauge": 6.6018607235733855e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 4.973799150320701e-14,
+            "waves": 6.466036496704425e-15
+          },
+          "median_s": 0.05745319201378152,
+          "policy": {},
+          "quartiles_s": [
+            0.05712035499163903,
+            0.059863820497412235
+          ],
+          "samples_s": [
+            0.05685592201189138,
+            0.05988951399922371,
+            0.0571237449767068,
+            0.06015060798381455,
+            0.05745319201378152,
+            0.05983812699560076,
+            0.05711696500657126
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "omat",
+          "first_s": 0.09446881400072016,
+          "load_s": 0.1407371039967984,
+          "max_abs": {
+            "acoustic": 3.9968028886505635e-15,
+            "blocks": 6.217248937900877e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.4641066137244252e-15,
+            "position_gauge": 6.6018607235733855e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 4.973799150320701e-14,
+            "waves": 6.466036496704425e-15
+          },
+          "median_s": 0.05724821300827898,
+          "policy": {
+            "engine_reason": "pinned OMAT layout"
+          },
+          "quartiles_s": [
+            0.05702698900131509,
+            0.05742431398539338
+          ],
+          "samples_s": [
+            0.05724821300827898,
+            0.05696018799790181,
+            0.05749043801915832,
+            0.05698669800767675,
+            0.057067279994953424,
+            0.057399130979320034,
+            0.05744949699146673
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.290427105006529,
+          "load_s": 0.23694682301720604,
+          "max_abs": {
+            "acoustic": 3.6637359812630166e-15,
+            "blocks": 6.217248937900877e-15,
+            "energy": 0.0,
+            "forces": 2.1996293675385914e-15,
+            "position_gauge": 7.105427357601002e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 3.552713678800501e-14,
+            "waves": 7.105427357601002e-15
+          },
+          "median_s": 0.05699668399756774,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.05667163401085418,
+            0.05745352200756315
+          ],
+          "samples_s": [
+            0.057379861013032496,
+            0.0565495400223881,
+            0.059485014993697405,
+            0.05654210798093118,
+            0.05699668399756774,
+            0.056793727999320254,
+            0.05752718300209381
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "default"
+      },
+      "sha256": "d4b14be9afa294eebdbe31a0280b26a0fa29715771e978cbfd3ca24e0d90307a",
+      "speedup_vs_fastest_051": 1.0035805310721733,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "dense",
+      "device": "cpu",
+      "edge_implementation": null,
+      "fixture": "mace-dense",
+      "format": "torch-module",
+      "gpu": null,
+      "model": "MACE-OMAT-0-medium",
+      "plan": {
+        "all_pairs": 162340,
+        "coord_pairs": 1461060,
+        "degree": 46,
+        "edges": 92,
+        "n": 2,
+        "output_bytes": 632736,
+        "per_site_max": [
+          1,
+          47,
+          281
+        ],
+        "reached": [
+          2,
+          94,
+          562
+        ],
+        "slab_count": 2197
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 77.07155360400793,
+          "load_s": 1.3941600770049263,
+          "max_abs": {
+            "acoustic": 2.1316282072803006e-14,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 5.551115123125783e-17,
+            "position_gauge": 0.0,
+            "reciprocity": 2.398081733190338e-14,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 76.52989574300591,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            75.45797971150023,
+            76.7345884420065
+          ],
+          "samples_s": [
+            76.22932861099252,
+            76.52989574300591,
+            76.64970247499878,
+            76.81947440901422,
+            76.94110044301488,
+            74.68663081200793,
+            70.73996191300103
+          ]
+        },
+        "0.5.1-omat": {
+          "batch": null,
+          "engine": "omat",
+          "first_s": 0.5001817450101953,
+          "load_s": 0.1410397499857936,
+          "max_abs": {
+            "acoustic": 2.6645352591003757e-14,
+            "blocks": 2.1316282072803006e-14,
+            "energy": 3.552713678800501e-15,
+            "forces": 8.215650382226158e-15,
+            "position_gauge": 2.6683095529734945e-14,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 3.126388037344441e-13,
+            "waves": 2.6683095529734945e-14
+          },
+          "median_s": 0.4707673020020593,
+          "policy": {},
+          "quartiles_s": [
+            0.46372840050025843,
+            0.4792491135012824
+          ],
+          "samples_s": [
+            0.4689227509952616,
+            0.4707673020020593,
+            0.4769277390150819,
+            0.48375596199184656,
+            0.4815704879874829,
+            0.4584440739999991,
+            0.45853405000525527
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "omat",
+          "first_s": 0.5147578179894481,
+          "load_s": 0.14318349299719557,
+          "max_abs": {
+            "acoustic": 2.6645352591003757e-14,
+            "blocks": 2.1316282072803006e-14,
+            "energy": 3.552713678800501e-15,
+            "forces": 8.215650382226158e-15,
+            "position_gauge": 2.6683095529734945e-14,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 3.126388037344441e-13,
+            "waves": 2.6683095529734945e-14
+          },
+          "median_s": 0.47075149801094085,
+          "policy": {
+            "engine_reason": "pinned OMAT layout"
+          },
+          "quartiles_s": [
+            0.4634979580005165,
+            0.4836499185039429
+          ],
+          "samples_s": [
+            0.4797085520112887,
+            0.47075149801094085,
+            0.4609868169936817,
+            0.4875912849965971,
+            0.49316399500821717,
+            0.4612139500095509,
+            0.46578196599148214
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.6928157439979259,
+          "load_s": 0.23766530500142835,
+          "max_abs": {
+            "acoustic": 3.375077994860476e-14,
+            "blocks": 4.263256414560601e-14,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.3655743202889425e-14,
+            "position_gauge": 4.440892098500626e-14,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 7.105427357601002e-13,
+            "waves": 4.440892098500626e-14
+          },
+          "median_s": 0.46588769598747604,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.46247062951442786,
+            0.4829914599977201
+          ],
+          "samples_s": [
+            0.4631195930123795,
+            0.4865534600103274,
+            0.46182166601647623,
+            0.4807973029965069,
+            0.48518561699893326,
+            0.46588769598747604,
+            0.45787593800923787
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "default"
+      },
+      "sha256": "d4b14be9afa294eebdbe31a0280b26a0fa29715771e978cbfd3ca24e0d90307a",
+      "speedup_vs_fastest_051": 1.0000335718339404,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "si",
+      "device": "cpu",
+      "edge_implementation": null,
+      "fixture": "mace-si",
+      "format": "torch-module",
+      "gpu": null,
+      "model": "MACE-OMAT-0-medium",
+      "plan": {
+        "all_pairs": 628,
+        "coord_pairs": 5652,
+        "degree": 4,
+        "edges": 8,
+        "n": 2,
+        "output_bytes": 36000,
+        "per_site_max": [
+          1,
+          5,
+          17
+        ],
+        "reached": [
+          2,
+          10,
+          34
+        ],
+        "slab_count": 125
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-batch16": {
+          "batch": 16,
+          "engine": null,
+          "first_s": 1.0695375709910877,
+          "load_s": 1.3844671140250284,
+          "max_abs": {
+            "acoustic": 5.551115123125783e-16,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 6.106226635438361e-16,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.7168019950040616,
+          "policy": {
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.7156225059879944,
+            0.7274385644996073
+          ],
+          "samples_s": [
+            0.7278567400062457,
+            0.7158678959822282,
+            0.7086840859847143,
+            0.7296908939897548,
+            0.7153771159937605,
+            0.7168019950040616,
+            0.727020388992969
+          ]
+        },
+        "0.5.1-omat": {
+          "batch": null,
+          "engine": "omat",
+          "first_s": 0.070927084016148,
+          "load_s": 0.14107121800770983,
+          "max_abs": {
+            "acoustic": 3.3306690738754696e-16,
+            "blocks": 1.3322676295501878e-15,
+            "energy": 4.440892098500626e-16,
+            "forces": 6.938893903907228e-16,
+            "position_gauge": 1.332314643038217e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 4.618527782440651e-14,
+            "waves": 1.332314643038217e-15
+          },
+          "median_s": 0.03964969300432131,
+          "policy": {},
+          "quartiles_s": [
+            0.03919319450506009,
+            0.04078011149249505
+          ],
+          "samples_s": [
+            0.03915842200512998,
+            0.04087447898928076,
+            0.039227967004990205,
+            0.040685743995709345,
+            0.039125723007600754,
+            0.04108204200747423,
+            0.03964969300432131
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "omat",
+          "first_s": 0.07696370501071215,
+          "load_s": 0.1438321299792733,
+          "max_abs": {
+            "acoustic": 3.3306690738754696e-16,
+            "blocks": 1.3322676295501878e-15,
+            "energy": 4.440892098500626e-16,
+            "forces": 6.938893903907228e-16,
+            "position_gauge": 1.332314643038217e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 4.618527782440651e-14,
+            "waves": 1.332314643038217e-15
+          },
+          "median_s": 0.039277622010558844,
+          "policy": {
+            "engine_reason": "pinned OMAT layout"
+          },
+          "quartiles_s": [
+            0.03925415698904544,
+            0.03955458500422537
+          ],
+          "samples_s": [
+            0.039277622010558844,
+            0.03923978499369696,
+            0.039268528984393924,
+            0.03954724900540896,
+            0.039187226007925346,
+            0.03956192100304179,
+            0.04015340199111961
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.272230522998143,
+          "load_s": 0.23710058399592526,
+          "max_abs": {
+            "acoustic": 4.440892098500626e-16,
+            "blocks": 1.27675647831893e-15,
+            "energy": 4.440892098500626e-16,
+            "forces": 7.216449660063518e-16,
+            "position_gauge": 1.430574820280304e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 3.907985046680551e-14,
+            "waves": 1.4144454836540928e-15
+          },
+          "median_s": 0.0392268959840294,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.03900468048232142,
+            0.040498782487702556
+          ],
+          "samples_s": [
+            0.04075340699637309,
+            0.03885411299415864,
+            0.04038009399664588,
+            0.03890298798796721,
+            0.04061747097875923,
+            0.0392268959840294,
+            0.03910637297667563
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "default"
+      },
+      "sha256": "d4b14be9afa294eebdbe31a0280b26a0fa29715771e978cbfd3ca24e0d90307a",
+      "speedup_vs_fastest_051": 1.0094728492896652,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "tace",
+      "case": "la",
+      "device": "cpu",
+      "edge_implementation": null,
+      "fixture": "tace-la",
+      "format": "torch-checkpoint",
+      "gpu": null,
+      "model": "TACE-OAM-L",
+      "plan": {
+        "all_pairs": 4020,
+        "coord_pairs": 36180,
+        "degree": 4,
+        "edges": 16,
+        "fp64_hidden_peak": 6635520,
+        "host_slots": 3840,
+        "layer_gather": 960,
+        "n": 4,
+        "output_bytes": 418176,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "prev_bytes": 3760128,
+        "reached": [
+          4,
+          20,
+          36,
+          52,
+          68,
+          84
+        ],
+        "slab_count": 363
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.744180267007323,
+          "load_s": 3.403146006021416,
+          "max_abs": {
+            "acoustic": 1.5765166949677223e-14,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.7472089240036439,
+          "policy": {},
+          "quartiles_s": [
+            0.7461675735103199,
+            0.7486813584982883
+          ],
+          "samples_s": [
+            0.7452824389911257,
+            0.7456581750011537,
+            0.7493603570037521,
+            0.7480023599928245,
+            0.7498383469937835,
+            0.7466769720194861,
+            0.7472089240036439
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "tace",
+          "first_s": 0.7473896659794264,
+          "load_s": 1.9866703790030442,
+          "max_abs": {
+            "acoustic": 1.5765166949677223e-14,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.7489728220098186,
+          "policy": {},
+          "quartiles_s": [
+            0.7475546700006817,
+            0.7508114994998323
+          ],
+          "samples_s": [
+            0.7460729409940541,
+            0.7489728220098186,
+            0.7464760389993899,
+            0.7503608150000218,
+            0.7512621839996427,
+            0.7515970090171322,
+            0.7486333010019735
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {},
+      "sha256": "448ff14c92d0fe29b8f038e98ffad02bccfc77012d85cc29cc2e7a7a8b1e4a5a",
+      "speedup_vs_fastest_051": 0.9976449105303429,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.1.1",
+        "tace": "0.2.0",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "tace",
+      "case": "chain",
+      "device": "cpu",
+      "edge_implementation": null,
+      "fixture": "tace-chain",
+      "format": "torch-checkpoint",
+      "gpu": null,
+      "model": "TACE-OAM-L",
+      "plan": {
+        "all_pairs": 1005,
+        "coord_pairs": 9045,
+        "degree": 4,
+        "edges": 4,
+        "fp64_hidden_peak": 1658880,
+        "host_slots": 960,
+        "layer_gather": 240,
+        "n": 1,
+        "output_bytes": 2952,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "prev_bytes": 940032,
+        "reached": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "slab_count": 41
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.3522669599915389,
+          "load_s": 3.4151303229737096,
+          "max_abs": {
+            "acoustic": 1.736728504833086e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.36062531999778,
+          "policy": {},
+          "quartiles_s": [
+            0.35988185449969023,
+            0.3615494784899056
+          ],
+          "samples_s": [
+            0.35913838900160044,
+            0.36247363698203117,
+            0.36062531999778
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "tace",
+          "first_s": 0.3443175659922417,
+          "load_s": 1.9773963970073964,
+          "max_abs": {
+            "acoustic": 1.736728504833086e-15,
+            "blocks": 0.0,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 0.0,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 0.0,
+            "waves": 0.0
+          },
+          "median_s": 0.3625590250012465,
+          "policy": {},
+          "quartiles_s": [
+            0.3614279049943434,
+            0.3627292570017744
+          ],
+          "samples_s": [
+            0.3628994890023023,
+            0.36029678498744033,
+            0.3625590250012465
+          ]
+        },
+        "portable": {
+          "batch": 8,
+          "engine": "grouped",
+          "first_s": 6.176644735009177,
+          "load_s": 1.1090164259949233,
+          "max_abs": {
+            "acoustic": 2.982404130495271e-15,
+            "blocks": 3.552713678800501e-15,
+            "energy": 8.881784197001252e-16,
+            "forces": 6.938893903907228e-18,
+            "position_gauge": 3.567667581042372e-15,
+            "reciprocity": 4.440892098500626e-16,
+            "signed_squared_THz2": 1.0658141036401503e-14,
+            "waves": 3.567667581042372e-15
+          },
+          "median_s": 1.8226826330064796,
+          "policy": {
+            "engine_reason": "independent receiver groups",
+            "receiver_group": 1,
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            1.8198325215053046,
+            2.3227432450075867
+          ],
+          "samples_s": [
+            2.8228038570086937,
+            1.8226826330064796,
+            1.8169824100041296
+          ]
+        }
+      },
+      "rounds": 3,
+      "selection": {},
+      "sha256": "448ff14c92d0fe29b8f038e98ffad02bccfc77012d85cc29cc2e7a7a8b1e4a5a",
+      "speedup_vs_fastest_051": 0.9946665098090999,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.1.1",
+        "tace": "0.2.0",
+        "torch": "2.10.0"
+      },
+      "warmup": 1
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "la",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "mace-mh-0-omat-pbe-la",
+      "format": "torch-module",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "ScaleShiftMACE",
+      "plan": {
+        "all_pairs": 424,
+        "coord_pairs": 3816,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 86400,
+        "per_site_max": [
+          1,
+          5,
+          9
+        ],
+        "reached": [
+          4,
+          20,
+          36
+        ],
+        "slab_count": 75
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 2.559825833013747,
+          "load_s": 1.3637123859953135,
+          "max_abs": {
+            "acoustic": 4.440892098500626e-15,
+            "blocks": 5.329070518200751e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.915134717478395e-15,
+            "position_gauge": 5.687116766346677e-15,
+            "reciprocity": 4.440892098500626e-15,
+            "signed_squared_THz2": 4.263256414560601e-14,
+            "waves": 5.9580819677934555e-15
+          },
+          "median_s": 1.0422714659944177,
+          "peak_extra_cuda_bytes": 144190464,
+          "policy": {},
+          "quartiles_s": [
+            1.0415052070020465,
+            1.0425835375062888
+          ],
+          "samples_s": [
+            1.0422714659944177,
+            1.0407416310044937,
+            1.0423717380035669,
+            1.0416950380022172,
+            1.0427953370090108,
+            1.0413153760018758,
+            1.04570799699286
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 1.2576074799872003,
+          "load_s": 0.10632083099335432,
+          "max_abs": {
+            "acoustic": 4.218847493575595e-15,
+            "blocks": 8.881784197001252e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.8041124150158794e-15,
+            "position_gauge": 8.88182450164848e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 4.263256414560601e-14,
+            "waves": 9.057678187205883e-15
+          },
+          "median_s": 0.04678989600506611,
+          "peak_extra_cuda_bytes": 20438016,
+          "policy": {
+            "engine_reason": "local polynomial products"
+          },
+          "quartiles_s": [
+            0.046560451010009274,
+            0.04692974250065163
+          ],
+          "samples_s": [
+            0.04678989600506611,
+            0.04679968100390397,
+            0.04617483899346553,
+            0.04709025999181904,
+            0.046426870016148314,
+            0.047059803997399285,
+            0.046694032003870234
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.9892019730177708,
+          "load_s": 0.2262647890020162,
+          "max_abs": {
+            "acoustic": 4.218847493575595e-15,
+            "blocks": 1.5987211554602254e-14,
+            "energy": 1.0658141036401503e-14,
+            "forces": 5.88418203051333e-15,
+            "position_gauge": 1.5991933160166966e-14,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 9.237055564881302e-14,
+            "waves": 1.6377200852866893e-14
+          },
+          "median_s": 0.03943233599420637,
+          "peak_extra_cuda_bytes": 20461056,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.038998601492494345,
+            0.03969466050330084
+          ],
+          "samples_s": [
+            0.0402611949830316,
+            0.03860554899438284,
+            0.03958497499115765,
+            0.039391653990605846,
+            0.03841307800030336,
+            0.03943233599420637,
+            0.039804346015444025
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "omat_pbe"
+      },
+      "sha256": "d62ff8f293664e6556cfa49364b28ee72a70cf1e6150f3c111a578397fed609d",
+      "speedup_vs_fastest_051": 22.27556705579271,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "la",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "mace-mh-1-omat-pbe-la",
+      "format": "torch-module",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "ScaleShiftMACE",
+      "plan": {
+        "all_pairs": 424,
+        "coord_pairs": 3816,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 86400,
+        "per_site_max": [
+          1,
+          5,
+          9
+        ],
+        "reached": [
+          4,
+          20,
+          36
+        ],
+        "slab_count": 75
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 3.0532560590072535,
+          "load_s": 1.378096930013271,
+          "max_abs": {
+            "acoustic": 5.9396931817445875e-15,
+            "blocks": 6.217248937900877e-15,
+            "energy": 0.0,
+            "forces": 2.9698465908722937e-15,
+            "position_gauge": 6.663419490763065e-15,
+            "reciprocity": 6.217248937900877e-15,
+            "signed_squared_THz2": 4.973799150320701e-14,
+            "waves": 6.663419490763065e-15
+          },
+          "median_s": 1.4617724030104,
+          "peak_extra_cuda_bytes": 373786624,
+          "policy": {},
+          "quartiles_s": [
+            1.4607893120119115,
+            1.4632552140101325
+          ],
+          "samples_s": [
+            1.46663569501834,
+            1.4589695479953662,
+            1.461072589008836,
+            1.460506035014987,
+            1.4621645950246602,
+            1.4617724030104,
+            1.4643458329956047
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 1.3386928389954846,
+          "load_s": 0.1236748930241447,
+          "max_abs": {
+            "acoustic": 7.716050021144838e-15,
+            "blocks": 4.440892098500626e-15,
+            "energy": 7.105427357601002e-15,
+            "forces": 2.886579864025407e-15,
+            "position_gauge": 5.329070518200751e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 3.907985046680551e-14,
+            "waves": 5.329070518200751e-15
+          },
+          "median_s": 0.07255557901225984,
+          "peak_extra_cuda_bytes": 59347968,
+          "policy": {
+            "engine_reason": "local polynomial products"
+          },
+          "quartiles_s": [
+            0.07243076100712642,
+            0.07258861401351169
+          ],
+          "samples_s": [
+            0.07255703100236133,
+            0.07262019702466205,
+            0.07181288898573257,
+            0.07269024199922569,
+            0.07239836201188155,
+            0.0724631600023713,
+            0.07255557901225984
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 1.8440713080053683,
+          "load_s": 0.22002127699670382,
+          "max_abs": {
+            "acoustic": 8.326672684688674e-15,
+            "blocks": 8.881784197001252e-15,
+            "energy": 7.105427357601002e-15,
+            "forces": 3.3306690738754696e-15,
+            "position_gauge": 8.882140231217273e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 4.263256414560601e-14,
+            "waves": 8.882140231217273e-15
+          },
+          "median_s": 0.06675316201290116,
+          "peak_extra_cuda_bytes": 59570176,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.06635786600236315,
+            0.06748384400270879
+          ],
+          "samples_s": [
+            0.06747251699562185,
+            0.06597972600138746,
+            0.06749517100979574,
+            0.06675316201290116,
+            0.06592779798666015,
+            0.06673600600333884,
+            0.06771308899624273
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "omat_pbe"
+      },
+      "sha256": "a522eb7f59c7879963d41586528f4980baf33e086c94aa92e3eafdeccad3be47",
+      "speedup_vs_fastest_051": 20.146933191221613,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "la",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "mace-mp-0-small-la",
+      "format": "torch-module",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "ScaleShiftMACE",
+      "plan": {
+        "all_pairs": 424,
+        "coord_pairs": 3816,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 86400,
+        "per_site_max": [
+          1,
+          5,
+          9
+        ],
+        "reached": [
+          4,
+          20,
+          36
+        ],
+        "slab_count": 75
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 2.1852299709862564,
+          "load_s": 1.3381499589886516,
+          "max_abs": {
+            "acoustic": 3.552713678800501e-15,
+            "blocks": 3.552713678800501e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.5126788710517758e-15,
+            "position_gauge": 3.972054645195637e-15,
+            "reciprocity": 3.552713678800501e-15,
+            "signed_squared_THz2": 5.684341886080802e-14,
+            "waves": 3.972054645195637e-15
+          },
+          "median_s": 0.7108586840040516,
+          "peak_extra_cuda_bytes": 107554304,
+          "policy": {},
+          "quartiles_s": [
+            0.7107487140019657,
+            0.7111281259858515
+          ],
+          "samples_s": [
+            0.710969841980841,
+            0.7107300010102335,
+            0.711286409990862,
+            0.7105707199953031,
+            0.7120681990054436,
+            0.7107674269936979,
+            0.7108586840040516
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 1.2436405349872075,
+          "load_s": 0.07346657299785875,
+          "max_abs": {
+            "acoustic": 6.9111383282915995e-15,
+            "blocks": 7.105427357601002e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.5543122344752192e-15,
+            "position_gauge": 7.105427396589922e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 4.263256414560601e-14,
+            "waves": 7.105427396589922e-15
+          },
+          "median_s": 0.03389241299009882,
+          "peak_extra_cuda_bytes": 12186112,
+          "policy": {
+            "engine_reason": "local polynomial products"
+          },
+          "quartiles_s": [
+            0.03371921251527965,
+            0.03396626500762068
+          ],
+          "samples_s": [
+            0.03421093299402855,
+            0.03385678000631742,
+            0.033459019992733374,
+            0.03389241299009882,
+            0.03358164502424188,
+            0.034021227998891845,
+            0.03391130201634951
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.902352114993846,
+          "load_s": 0.17042992598726414,
+          "max_abs": {
+            "acoustic": 7.216449660063518e-15,
+            "blocks": 1.1546319456101628e-14,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.8735013540549517e-15,
+            "position_gauge": 1.1559655780924143e-14,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 7.105427357601002e-14,
+            "waves": 1.154795398368304e-14
+          },
+          "median_s": 0.02936367699294351,
+          "peak_extra_cuda_bytes": 12186624,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.029048235490336083,
+            0.029421468512737192
+          ],
+          "samples_s": [
+            0.03037615297944285,
+            0.028950382984476164,
+            0.029464639024809003,
+            0.029146087996196002,
+            0.0287492600036785,
+            0.02937829800066538,
+            0.02936367699294351
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "Default"
+      },
+      "sha256": "2ddb079cee0e131eaaf6912ba581b394551ead283e95c99cfe78c605d10b5736",
+      "speedup_vs_fastest_051": 20.97397680748546,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "la",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "mace-la",
+      "format": "torch-module",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "MACE-OMAT-0-medium",
+      "plan": {
+        "all_pairs": 424,
+        "coord_pairs": 3816,
+        "degree": 4,
+        "edges": 16,
+        "n": 4,
+        "output_bytes": 86400,
+        "per_site_max": [
+          1,
+          5,
+          9
+        ],
+        "reached": [
+          4,
+          20,
+          36
+        ],
+        "slab_count": 75
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 2.555745421006577,
+          "load_s": 1.40907115500886,
+          "max_abs": {
+            "acoustic": 3.219646771412954e-15,
+            "blocks": 5.329070518200751e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 2.525757381022231e-15,
+            "position_gauge": 5.402578411571407e-15,
+            "reciprocity": 3.552713678800501e-15,
+            "signed_squared_THz2": 7.815970093361102e-14,
+            "waves": 5.687116766346677e-15
+          },
+          "median_s": 1.0413104280014522,
+          "peak_extra_cuda_bytes": 26343936,
+          "policy": {},
+          "quartiles_s": [
+            1.0407421965064714,
+            1.0421936494822148
+          ],
+          "samples_s": [
+            1.0429184420208912,
+            1.0418544779822696,
+            1.039945490017999,
+            1.0408723680011462,
+            1.04253282098216,
+            1.0413104280014522,
+            1.0406120250117965
+          ]
+        },
+        "0.5.1-omat": {
+          "batch": null,
+          "engine": "omat",
+          "first_s": 1.2525994809984695,
+          "load_s": 0.12512588998652063,
+          "max_abs": {
+            "acoustic": 4.440892098500626e-15,
+            "blocks": 6.217248937900877e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.1171619185290638e-15,
+            "position_gauge": 6.2172493462163296e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 5.684341886080802e-14,
+            "waves": 6.2172493462163296e-15
+          },
+          "median_s": 0.046904888993594795,
+          "peak_extra_cuda_bytes": 19859456,
+          "policy": {},
+          "quartiles_s": [
+            0.04612382249615621,
+            0.04763135999382939
+          ],
+          "samples_s": [
+            0.04631553098442964,
+            0.046904888993594795,
+            0.045932114007882774,
+            0.047202429006574675,
+            0.04588432199670933,
+            0.04806029098108411,
+            0.04869256497477181
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "omat",
+          "first_s": 0.08954242698382586,
+          "load_s": 0.12006737501360476,
+          "max_abs": {
+            "acoustic": 4.440892098500626e-15,
+            "blocks": 3.1086244689504383e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 7.077671781985373e-16,
+            "position_gauge": 3.820199830714189e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 5.684341886080802e-14,
+            "waves": 3.552713678800501e-15
+          },
+          "median_s": 0.04633537199697457,
+          "peak_extra_cuda_bytes": 19863552,
+          "policy": {
+            "engine_reason": "pinned OMAT layout"
+          },
+          "quartiles_s": [
+            0.046102550491923466,
+            0.046484857506584376
+          ],
+          "samples_s": [
+            0.04680598099366762,
+            0.04596973999287002,
+            0.04650170300737955,
+            0.04633537199697457,
+            0.0459588139783591,
+            0.046468012005789205,
+            0.046235360990976915
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 0.9950496589881368,
+          "load_s": 0.22109628698672168,
+          "max_abs": {
+            "acoustic": 4.773959005888173e-15,
+            "blocks": 8.881784197001252e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.5265566588595902e-15,
+            "position_gauge": 8.881795382571314e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 4.263256414560601e-14,
+            "waves": 8.881795382571314e-15
+          },
+          "median_s": 0.03968774000531994,
+          "peak_extra_cuda_bytes": 19886592,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.03874449299473781,
+            0.03992784200818278
+          ],
+          "samples_s": [
+            0.04033983300905675,
+            0.03892771399114281,
+            0.039786890003597364,
+            0.03856127199833281,
+            0.040068794012768194,
+            0.03968774000531994,
+            0.03822389300330542
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "default"
+      },
+      "sha256": "d4b14be9afa294eebdbe31a0280b26a0fa29715771e978cbfd3ca24e0d90307a",
+      "speedup_vs_fastest_051": 1.0122911929283185,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "mace",
+      "case": "dense",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "mace-dense",
+      "format": "torch-module",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "MACE-OMAT-0-medium",
+      "plan": {
+        "all_pairs": 162340,
+        "coord_pairs": 1461060,
+        "degree": 46,
+        "edges": 92,
+        "n": 2,
+        "output_bytes": 632736,
+        "per_site_max": [
+          1,
+          47,
+          281
+        ],
+        "reached": [
+          2,
+          94,
+          562
+        ],
+        "slab_count": 2197
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-omat": {
+          "batch": null,
+          "engine": "omat",
+          "first_s": 0.8540783720090985,
+          "load_s": 1.3904556120105553,
+          "max_abs": {
+            "acoustic": 4.263256414560601e-14,
+            "blocks": 3.375077994860476e-14,
+            "energy": 0.0,
+            "forces": 1.2434497875801753e-14,
+            "position_gauge": 3.9079934392055674e-14,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 3.979039320256561e-13,
+            "waves": 3.9079934392055674e-14
+          },
+          "median_s": 0.05104758497327566,
+          "peak_extra_cuda_bytes": 266546688,
+          "policy": {},
+          "quartiles_s": [
+            0.0510194929811405,
+            0.051270231502712704
+          ],
+          "samples_s": [
+            0.05104659398784861,
+            0.050992391974432394,
+            0.05096073399181478,
+            0.05204387701814994,
+            0.051335730007849634,
+            0.051204732997575775,
+            0.05104758497327566
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "omat",
+          "first_s": 0.7785808879998513,
+          "load_s": 0.12674636198789813,
+          "max_abs": {
+            "acoustic": 4.085620730620576e-14,
+            "blocks": 2.4868995751603507e-14,
+            "energy": 1.7763568394002505e-15,
+            "forces": 8.43769498715119e-15,
+            "position_gauge": 2.84217231322355e-14,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 3.552713678800501e-13,
+            "waves": 2.84217231322355e-14
+          },
+          "median_s": 0.05124810800771229,
+          "peak_extra_cuda_bytes": 266546688,
+          "policy": {
+            "engine_reason": "pinned OMAT layout"
+          },
+          "quartiles_s": [
+            0.05120989499846473,
+            0.051416881498880684
+          ],
+          "samples_s": [
+            0.0514179729798343,
+            0.0512035500141792,
+            0.050932052021380514,
+            0.051415790017927065,
+            0.05187846798799001,
+            0.05121623998275027,
+            0.05124810800771229
+          ]
+        },
+        "portable": {
+          "batch": null,
+          "engine": "product",
+          "first_s": 1.0013859719911125,
+          "load_s": 0.22467677501845174,
+          "max_abs": {
+            "acoustic": 3.730349362740526e-14,
+            "blocks": 1.865174681370263e-13,
+            "energy": 7.105427357601002e-15,
+            "forces": 2.8199664825478976e-14,
+            "position_gauge": 2.3449652988177807e-13,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 2.7213786779611837e-12,
+            "waves": 2.337719514512319e-13
+          },
+          "median_s": 0.054212745977565646,
+          "peak_extra_cuda_bytes": 160570880,
+          "policy": {
+            "engine_reason": "portable MACE products"
+          },
+          "quartiles_s": [
+            0.05409667700587306,
+            0.05445709549530875
+          ],
+          "samples_s": [
+            0.05466004100162536,
+            0.053327803005231544,
+            0.05616049299715087,
+            0.054212745977565646,
+            0.054036521003581583,
+            0.05415683300816454,
+            0.05425414998899214
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {
+        "head": "default"
+      },
+      "sha256": "d4b14be9afa294eebdbe31a0280b26a0fa29715771e978cbfd3ca24e0d90307a",
+      "speedup_vs_fastest_051": 0.996087210977497,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.4.4",
+        "mace-torch": "0.3.17",
+        "matscipy": "1.1.1",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "tace",
+      "case": "la",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "tace-la",
+      "format": "torch-checkpoint",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "TACE-OAM-L",
+      "plan": {
+        "all_pairs": 4020,
+        "coord_pairs": 36180,
+        "degree": 4,
+        "edges": 16,
+        "fp64_hidden_peak": 6635520,
+        "host_slots": 3840,
+        "layer_gather": 960,
+        "n": 4,
+        "output_bytes": 418176,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "prev_bytes": 3760128,
+        "reached": [
+          4,
+          20,
+          36,
+          52,
+          68,
+          84
+        ],
+        "slab_count": 363
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.6808301970013417,
+          "load_s": 3.2743624620197807,
+          "max_abs": {
+            "acoustic": 9.769962616701378e-15,
+            "blocks": 7.105427357601002e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 1.582067810090848e-15,
+            "position_gauge": 7.105433501860059e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 4.973799150320701e-14,
+            "waves": 7.105433501860059e-15
+          },
+          "median_s": 0.41985083400504664,
+          "peak_extra_cuda_bytes": 172073472,
+          "policy": {},
+          "quartiles_s": [
+            0.4195672664936865,
+            0.4201834155101096
+          ],
+          "samples_s": [
+            0.41847093400429003,
+            0.41985083400504664,
+            0.42088058701483533,
+            0.4199991979985498,
+            0.4197235220053699,
+            0.42036763302166946,
+            0.41941101098200306
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "tace",
+          "first_s": 0.43044899200322106,
+          "load_s": 1.9566552700125612,
+          "max_abs": {
+            "acoustic": 1.021405182655144e-14,
+            "blocks": 8.881784197001252e-15,
+            "energy": 3.552713678800501e-15,
+            "forces": 2.525757381022231e-15,
+            "position_gauge": 8.881787650957924e-15,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 5.3290705182007514e-14,
+            "waves": 8.881787650957924e-15
+          },
+          "median_s": 0.42032014098367654,
+          "peak_extra_cuda_bytes": 172073472,
+          "policy": {},
+          "quartiles_s": [
+            0.420101527008228,
+            0.42068120099429507
+          ],
+          "samples_s": [
+            0.42030322601203807,
+            0.42103717298596166,
+            0.41989982800441794,
+            0.42032014098367654,
+            0.42141830699983984,
+            0.4203252290026285,
+            0.4187245460052509
+          ]
+        }
+      },
+      "rounds": 7,
+      "selection": {},
+      "sha256": "448ff14c92d0fe29b8f038e98ffad02bccfc77012d85cc29cc2e7a7a8b1e4a5a",
+      "speedup_vs_fastest_051": 0.9988834535087193,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.1.1",
+        "tace": "0.2.0",
+        "torch": "2.10.0"
+      },
+      "warmup": 3
+    },
+    {
+      "affinity": [
+        12
+      ],
+      "backend": "tace",
+      "case": "chain",
+      "device": "cuda",
+      "edge_implementation": null,
+      "fixture": "tace-chain",
+      "format": "torch-checkpoint",
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "model": "TACE-OAM-L",
+      "plan": {
+        "all_pairs": 1005,
+        "coord_pairs": 9045,
+        "degree": 4,
+        "edges": 4,
+        "fp64_hidden_peak": 1658880,
+        "host_slots": 960,
+        "layer_gather": 240,
+        "n": 1,
+        "output_bytes": 2952,
+        "per_site_max": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "prev_bytes": 940032,
+        "reached": [
+          1,
+          5,
+          9,
+          13,
+          17,
+          21
+        ],
+        "slab_count": 41
+      },
+      "python": "3.12.16",
+      "results": {
+        "0.5.1-default": {
+          "batch": null,
+          "engine": null,
+          "first_s": 0.6191124949837103,
+          "load_s": 3.2983132989902515,
+          "max_abs": {
+            "acoustic": 9.213634620970637e-16,
+            "blocks": 4.440892098500626e-16,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 5.640808950768657e-16,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 3.552713678800501e-15,
+            "waves": 5.640808950768657e-16
+          },
+          "median_s": 0.3810738070169464,
+          "peak_extra_cuda_bytes": 67693568,
+          "policy": {},
+          "quartiles_s": [
+            0.3806883360084612,
+            0.38141922251088545
+          ],
+          "samples_s": [
+            0.3810738070169464,
+            0.380302864999976,
+            0.3817646380048245
+          ]
+        },
+        "auto": {
+          "batch": null,
+          "engine": "tace",
+          "first_s": 0.38798680799664,
+          "load_s": 1.9517131600005087,
+          "max_abs": {
+            "acoustic": 9.49022476370195e-16,
+            "blocks": 4.440892098500626e-16,
+            "energy": 0.0,
+            "forces": 0.0,
+            "position_gauge": 5.551827000127454e-16,
+            "reciprocity": 0.0,
+            "signed_squared_THz2": 3.552713678800501e-15,
+            "waves": 5.551827000127454e-16
+          },
+          "median_s": 0.38097818300593644,
+          "peak_extra_cuda_bytes": 67693568,
+          "policy": {},
+          "quartiles_s": [
+            0.3805728314910084,
+            0.38120769400848076
+          ],
+          "samples_s": [
+            0.38097818300593644,
+            0.38016747997608036,
+            0.38143720501102507
+          ]
+        },
+        "portable": {
+          "batch": 21,
+          "engine": "grouped",
+          "first_s": 0.3297834350087214,
+          "load_s": 0.9373825940128881,
+          "max_abs": {
+            "acoustic": 3.6111922068551094e-16,
+            "blocks": 9.992007221626409e-16,
+            "energy": 0.0,
+            "forces": 3.122502256758253e-17,
+            "position_gauge": 1.903718186729045e-15,
+            "reciprocity": 4.440892098500626e-16,
+            "signed_squared_THz2": 6.217248937900877e-15,
+            "waves": 1.903718186729045e-15
+          },
+          "median_s": 0.2809319410007447,
+          "peak_extra_cuda_bytes": 316981760,
+          "policy": {
+            "engine_reason": "independent receiver groups",
+            "receiver_group": 1,
+            "row_engine": "vmap"
+          },
+          "quartiles_s": [
+            0.28080378750746604,
+            0.28155475499806926
+          ],
+          "samples_s": [
+            0.2806756340141874,
+            0.2809319410007447,
+            0.2821775689953938
+          ]
+        }
+      },
+      "rounds": 3,
+      "selection": {},
+      "sha256": "448ff14c92d0fe29b8f038e98ffad02bccfc77012d85cc29cc2e7a7a8b1e4a5a",
+      "speedup_vs_fastest_051": 1.000250996028842,
+      "torch": "2.10.0+cu128",
+      "torch_threads": 1,
+      "versions": {
+        "ase": "3.29.0",
+        "e3nn": "0.6.0",
+        "matscipy": "1.1.1",
+        "tace": "0.2.0",
+        "torch": "2.10.0"
+      },
+      "warmup": 1
+    }
+  ]
+}

@@ -1,7 +1,7 @@
-"""Exact FP64 bond response for the pinned, two-interaction OMAT default head."""
+"""Exact FP64 bond response for local polynomial MACE networks."""
 
 import math
-from itertools import chain, permutations
+from itertools import permutations
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,37 +10,9 @@ from torch.nn.functional import one_hot
 
 from ._tace.angular import channel_back
 from ._tace.lifted import Accumulator, add_triangular
+from ._trained import state_signature
 from .ifc import IFCs
 from .mace import OMAT_MEDIUM
-
-
-def state_signature(model):
-    """Track replacement, hooks and in-place edits of the frozen loaded network.
-
-    The file digest authorizes the initial model. Tensor version counters only
-    detect ordinary PyTorch mutations. Callers must keep the backend immutable.
-    """
-    modules = []
-    for module in model.modules():
-        if (
-            module.training
-            or module._forward_hooks
-            or module._forward_pre_hooks
-            or module._backward_hooks
-            or module._backward_pre_hooks
-        ):
-            return None
-        modules.append((type(module), id(module)))
-    tensors = []
-    for t in chain(model.parameters(), model.buffers()):
-        if (
-            t.requires_grad
-            or t.is_inference()
-            or (t.is_floating_point() and t.dtype != torch.float64)
-        ):
-            return None
-        tensors.append((id(t), t.data_ptr(), t._version, t.device, t.dtype, t.size()))
-    return modules, tensors
 
 
 def ineligible(net, support):
@@ -84,6 +56,108 @@ def ineligible(net, support):
     return None
 
 
+def _name(layer):
+    return (
+        layer.original_name if isinstance(layer, torch.jit.ScriptModule) else type(layer).__name__
+    )
+
+
+def _weights(op):
+    if isinstance(op, torch.jit.ScriptModule):
+        return list(op.weights.parameters())
+    return list(op.weights)
+
+
+_GATED = "RealAgnosticResidualNonLinearInteractionBlock"
+
+
+def polynomial_limit(net, support=None):
+    """Admit only the native algebra implemented here, independently of the file name."""
+    if torch.__version__.split("+")[0] != "2.10.0":
+        return "unqualified PyTorch version"
+    m = net.model
+    if support is not None:
+        if net._omat_state is None or net._omat_state != state_signature(m):
+            return "modified or instrumented model"
+        if any(len(edges) == 0 for edges in support.edges):
+            return "empty receiver neighborhood"
+    if not hasattr(m, "scale_shift") or not (
+        all(_name(a) == "LinearReadoutBlock" for a in m.readouts[:-1])
+        and _name(m.readouts[-1]) == "NonLinearReadoutBlock"
+    ):
+        return "unsupported MACE readout"
+    for layer, product in zip(m.interactions, m.products, strict=True):
+        if _name(layer) == _GATED:
+            if _name(layer.equivariant_nonlin) not in ("Gate", "GatedEquivariantBlock"):
+                return "unsupported MACE gate"
+            maps = (layer.linear_1, layer.linear_2, layer.linear_res, layer.skip_tp)
+        elif _name(layer) in (
+            "RealAgnosticInteractionBlock",
+            "RealAgnosticResidualInteractionBlock",
+            "RealAgnosticDensityInteractionBlock",
+            "RealAgnosticDensityResidualInteractionBlock",
+        ):
+            maps = (layer.linear,)
+            try:
+                ElementLinear(layer.skip_tp)
+            except ValueError as e:
+                return str(e)
+        else:
+            return "messages are not linear in sender features"
+        if any(
+            _name(a) != "Linear" or getattr(a, "bias_numel", 0)
+            for a in (layer.linear_up, product.linear, *maps)
+        ):
+            return "unsupported MACE linear map or bias"
+        product_op = product.symmetric_contractions
+        if _name(product_op) != "SymmetricContraction" or any(
+            _name(op) != "Contraction"
+            or op.correlation not in (2, 3)
+            or len(_weights(op)) != op.correlation - 1
+            for op in product_op.contractions.children()
+        ):
+            return "requires quadratic or cubic symmetric contractions"
+    return None
+
+
+def portable_view(backend):
+    """Read the original submodules from a MOSAIC receiver program, without e3nn."""
+    program = backend.model
+    steps = list(program.steps.children())
+    if _name(program) != "Program" or not all(_name(s) == "_MaceStep" for s in steps):
+        raise ValueError("expected a portable MACE receiver program")
+    first, last = steps[0], steps[-1]
+    species = {int(z): i for i, z in enumerate(first.elements.tolist())}
+    if (
+        species.keys() != backend.species.keys()
+        or program.lookup[list(species)].tolist() != list(species.values())
+        or any(s.head != first.head for s in steps)
+    ):
+        raise ValueError("inconsistent MACE receiver type lookup or head")
+    model = SimpleNamespace(
+        atomic_numbers=first.elements,
+        node_embedding=program.embedding.embed,
+        radial_embedding=first.radial,
+        spherical_harmonics=first.angular,
+        interactions=[s.interaction for s in steps],
+        products=[s.product for s in steps],
+        readouts=[s.readout for s in steps if s.readout is not None],
+        atomic_energies_fn=last.baseline,
+        scale_shift=last.scale,
+    )
+    if first.pair is not None:
+        model.pair_repulsion = True
+        model.pair_repulsion_fn = first.pair
+    return SimpleNamespace(
+        model=model,
+        head_index=first.head,
+        depth=backend.depth,
+        species=species,
+        device=backend.device,
+        tile=backend.tile,
+    )
+
+
 def symmetric(cg, degree, width):
     """Symmetrize only the slots hit by the same x. Keep every checkpoint coefficient."""
     cg = cg.reshape(-1, *([width] * degree), cg.shape[-1])
@@ -114,44 +188,53 @@ class ElementLinear:
     """
 
     def __init__(self, tp):
+        # TorchScript serializes irreps and instructions as plain tuples.
+        # Both forms use the same contiguous, instruction-major weight layout.
         self.paths = []
-        self.nout = len(tp.irreps_out)
+        self.widths = [mul * (2 * ir[0] + 1) for mul, ir in tp.irreps_out]
         if not tp.shared_weights or not tp.internal_weights or len(tp.irreps_in2) != 1:
             raise ValueError("unexpected elemental map")
-        for k, ins in enumerate(tp.instructions):
-            first = tp.irreps_in1[ins.i_in1]
-            second = tp.irreps_in2[ins.i_in2]
-            out = tp.irreps_out[ins.i_out]
+        ends = np.cumsum([0] + [mul * (2 * ir[0] + 1) for mul, ir in tp.irreps_in1])
+        pos = 0
+        for left, right, out, mode, weighted, norm, shape in tp.instructions:
+            mi, first = tp.irreps_in1[left]
+            mj, second = tp.irreps_in2[right]
+            mo, result = tp.irreps_out[out]
             if (
-                ins.connection_mode != "uvw"
-                or not ins.has_weight
-                or first.ir != out.ir
-                or second.ir.l != 0
-                or second.ir.p != 1
+                mode != "uvw"
+                or not weighted
+                or first != result
+                or second[0] != 0
+                or second[1] != 1
+                or tuple(shape) != (mi, mj, mo)
             ):
                 raise ValueError("unsupported path in elemental map")
-            weight = tp.weight_view_for_instruction(k).detach()
-            if weight.shape != (first.mul, second.mul, out.mul):
-                raise ValueError("unexpected weight order")
-            scale = ins.path_weight / math.sqrt(out.ir.dim)
-            self.paths.append(
-                (
-                    tp.irreps_in1.slices()[ins.i_in1],
-                    first.mul,
-                    ins.i_out,
-                    weight.transpose(0, 1),
-                    scale,
-                )
-            )
+            end = pos + mi * mj * mo
+            weight = tp.weight.detach().flatten()[pos:end].view(mi, mj, mo)
+            pos = end
+            scale = norm / math.sqrt(2 * result[0] + 1)
+            sl = slice(int(ends[left]), int(ends[left + 1]))
+            self.paths.append((sl, mi, out, weight.transpose(0, 1), scale))
+        if pos != tp.weight.numel():
+            raise ValueError("unexpected elemental weight order")
 
     def __call__(self, x, attrs):
         kind = species_indices(attrs)
-        out = [None] * self.nout
+        out = [None] * len(self.widths)
         for sl, width, oi, w, scale in self.paths:
             h = x[:, sl].reshape(len(x), width, -1).transpose(1, 2)
             values = torch.bmm(h, w[kind] * scale).transpose(1, 2).flatten(1)
             out[oi] = values if out[oi] is None else values + out[oi]
-        return torch.cat(out, dim=1)
+        return self._combine(x, out)
+
+    def _combine(self, x, out):
+        # A scalar first-layer input cannot reach a vector skip output.
+        # e3nn writes exact zeros for irreps without an incoming path.
+        values = [
+            t if t is not None else x.new_zeros(len(x), width)
+            for t, width in zip(out, self.widths, strict=True)
+        ]
+        return torch.cat(values, dim=1)
 
 
 class Factored:
@@ -163,17 +246,17 @@ class Factored:
     """
 
     def __init__(self, op):
-        if op.correlation != 3 or len(op.weights) != 2:
-            raise ValueError("expected exactly three polynomial degrees")
-        self.w1, self.w2 = reversed(list(op.weights))
-        self.w3 = op.weights_max
+        weights = _weights(op)
+        if op.correlation not in (2, 3) or len(weights) != op.correlation - 1:
+            raise ValueError("expected quadratic or cubic polynomial")
+        self.w1, self.w2, *self.high = [*reversed(weights), op.weights_max]
         self.out = None
         self.op = op
 
     @torch.no_grad()
     def setup(self, x):
         d = x.size(-1)
-        u, v, w = [symmetric(self.op.U_tensors(k), k, d) for k in (1, 2, 3)]
+        u, v = [symmetric(self.op.U_tensors(k), k, d) for k in (1, 2)]
         self.out = len(u)
         i, j = torch.triu_indices(d, d, device=x.device)
         tri = torch.empty(d, d, dtype=torch.long, device=x.device)
@@ -181,7 +264,9 @@ class Factored:
         self.index = tri.flatten()
         self.u = u.reshape(-1, u.size(-1)).T.contiguous()
         self.v = v[:, i, j].reshape(-1, v.size(-1)).T.contiguous()
-        self.w = w[:, i, j].reshape(-1, d * w.size(-1)).T.contiguous()
+        if self.high:
+            w = symmetric(self.op.U_tensors(3), 3, d)
+            self.w = w[:, i, j].reshape(-1, d * w.size(-1)).T.contiguous()
 
     @torch.no_grad()
     def coefficients(self, x, y):
@@ -196,7 +281,7 @@ class Factored:
         b = x.detach().reshape(n * c, d, 1)
         linear = (weights(self.w1) @ self.u).view(n * c, self.out, d)
         quad = weights(self.w2) @ self.v
-        cubic = (b * weights(self.w3)[:, None]).flatten(1) @ self.w
+        cubic = (b * weights(self.high[0])[:, None]).flatten(1) @ self.w if self.high else 0
 
         def restore(x):
             return (
@@ -232,23 +317,45 @@ def forward(obj, k, h, v):
     lengths = torch.linalg.vector_norm(r, dim=1, keepdim=True)
     radial, cutoff = model.radial_embedding(lengths, attrs, obj.edge, model.atomic_numbers)
     angular = model.spherical_harmonics(-r)
+    gated = _name(layer) == _GATED
+    if gated:
+        # Both embeddings depend on species only. At fixed species this is
+        # still a geometry-dependent linear map on the sender features.
+        source = layer.source_embedding(attrs)[obj.src]
+        target = layer.target_embedding(attrs)[obj.dst]
+        radial = torch.cat((radial, source, target), 1)
     w = layer.conv_tp_weights(radial)
-    rho = torch.tanh(layer.density_fn(radial) ** 2)
+    density = hasattr(layer, "density_fn")
+    rho = torch.tanh(layer.density_fn(radial) ** 2) if density else lengths * 0
     if cutoff is not None:
         w = w * cutoff
         rho = rho * cutoff
-    x = layer.linear_up(h)[obj.src]
+    up = layer.linear_up(h)
+    x = up[obj.src]
     m = layer.conv_tp(x, angular, w)
     total = aggregate(m, obj.dst, n)
-    d = 1 + aggregate(rho, obj.dst, n)
-    z = layer.linear(total) / d
-    skip = ElementLinear(layer.skip_tp)
-    a = z if k else skip(z, attrs)
+    residual = "Residual" in _name(layer)
+    gate_input = gate_value = None
+    if gated:
+        d = layer.alpha + layer.beta * aggregate(rho, obj.dst, n)
+        rho = rho * layer.beta
+        z = layer.linear_1(total) / d
+        gate_input = z + layer.linear_res(up)
+        gate_value = layer.equivariant_nonlin(gate_input)
+        a = layer.linear_2(gate_value)
+        gate_input = gate_input.detach()
+        skip = None
+    else:
+        d = (1 if density else layer.avg_num_neighbors) + aggregate(rho, obj.dst, n)
+        z = layer.linear(total) / d
+        skip = ElementLinear(layer.skip_tp)
+        a = z if residual else skip(z, attrs)
     features = layer.reshape(a)
     channels, width = features.shape[-2:]
     values, operators = [], []
-    for op in product.symmetric_contractions.contractions:
-        base, jac, half = Factored(op).coefficients(features, attrs)
+    species = attrs.new_ones(n, 1) if getattr(product, "use_agnostic_product", False) else attrs
+    for op in product.symmetric_contractions.contractions.children():
+        base, jac, half = Factored(op).coefficients(features, species)
         delta = (features - features.detach()).reshape(-1, width, 1)
         # First derivative graph only. The analytic second derivative is used below.
         values.append((base + torch.bmm(jac, delta)).view(n, -1))
@@ -257,14 +364,22 @@ def forward(obj, k, h, v):
         )
     core = torch.cat(values, dim=1)
     y = product.linear(core)
-    if k:
-        y = y + skip(h, attrs)
-    pair = None if k else model.pair_repulsion_fn(lengths, attrs, obj.edge, model.atomic_numbers)
-    part = model.readouts[k](y, obj.heads)[:, 0]
+    if residual and product.use_sc:
+        y = y + (layer.skip_tp(h) if gated else skip(h, attrs))
+    pair = None
+    if not k and hasattr(model, "pair_repulsion"):
+        pair = model.pair_repulsion_fn(lengths, attrs, obj.edge, model.atomic_numbers)
+    part = 0
+    if len(model.readouts) > 1 or k + 1 == len(model.interactions):
+        readout = model.readouts[k if len(model.readouts) > 1 else 0]
+        part = readout(y, obj.heads)[:, obj.head_index]
     lr = SimpleNamespace(
         layer=layer,
         product=product,
+        residual=residual,
         skip=skip,
+        gate_input=gate_input,
+        gate_value=gate_value,
         r=r,
         x=x,
         m=m,
@@ -294,13 +409,15 @@ def ordinary(g, variables):
     return [torch.stack(parts, 1) for parts in zip(*results, strict=True)]
 
 
-def diagonal_readout(model, h, heads):
+def diagonal_readout(model, h, heads, index=0):
     """Use the diagonal curvature between two fixed scalar linear maps."""
-    readout = model.readouts[1]
-    if getattr(readout, "num_heads", 1) != 1:
-        raise ValueError("single head required")
+    readout = model.readouts[-1]
     z = readout.linear_1(h)
-    output = readout.linear_2(readout.non_linearity(z))[:, 0]
+    activation = readout.non_linearity(z)
+    if getattr(readout, "num_heads", 1) > 1:
+        mask = one_hot(heads, readout.num_heads).to(activation.dtype)
+        activation = activation * mask.repeat_interleave(activation.size(1) // readout.num_heads, 1)
+    output = readout.linear_2(activation)[:, index]
     e = model.scale_shift(output, heads)
     (dz,) = torch.autograd.grad(e.sum(), z, create_graph=True)
     (curvature,) = torch.autograd.grad(dz.sum(), z)
@@ -309,7 +426,7 @@ def diagonal_readout(model, h, heads):
     matrix = (basis[None] * curvature[:, None, :]) @ basis.T
     # An independent nonconstant direction checks the native normalization
     # and the hypothesized diagonal activation on this actual state.
-    e_ref = model.scale_shift(readout(h, heads)[:, 0], heads)
+    e_ref = model.scale_shift(readout(h, heads)[:, index], heads)
     (dh,) = torch.autograd.grad(e_ref.sum(), h, create_graph=True)
     v = torch.arange(h.numel(), dtype=h.dtype, device=h.device).sin().view_as(h)
     (hv,) = torch.autograd.grad(dh, h, grad_outputs=v)
@@ -336,6 +453,9 @@ def edge_partials(lr, grads, idx, serial):
     lr.B = mixed[0] if mixed else None
     check(lr.K, lr.K.transpose(-1, -2))
     lr.az = grads[lr.z].detach()
+    if lr.gate_value is not None:
+        lr.gate_adjoint = grads[lr.gate_value].detach()
+    del lr.gate_value
     lr.z, lr.d = lr.z.detach(), lr.d.detach()
     hess = []
     shift = 0
@@ -362,34 +482,43 @@ class MaceJet:
         self.src, self.dst = (torch.as_tensor(x, dtype=torch.long, device=dev) for x in (src, dst))
         self.shift = torch.as_tensor(shift, dtype=torch.float64, device=dev)
         self.edge = torch.stack((self.src, self.dst))
-        self.heads = self.src.new_zeros(n)
+        self.head_index = backend.head_index
+        self.heads = self.src.new_full((n,), self.head_index)
         self.attrs = one_hot(types, len(backend.species)).double()
         x = torch.tensor(crystal.positions, device=dev)
         self.r = x[self.src] - x[self.dst] - self.shift @ x.new_tensor(crystal.cell)
         h = model.node_embedding(self.attrs)
-        one, h, e1 = forward(self, 0, h, self.r)
-        two, h, e2 = forward(self, 1, h, self.r)
-        self.layers = (one, two)
-        energy = model.atomic_energies_fn(self.attrs)[:, 0]
-        energy = (energy + model.scale_shift(one.pair + e1 + e2, self.heads)).sum()
+        self.layers = []
+        total = 0
+        for k in range(backend.depth):
+            lr, h, e = forward(self, k, h, self.r)
+            self.layers.append(lr)
+            if lr.pair is not None:
+                total = total + lr.pair
+            total = total + e
+        offsets = model.atomic_energies_fn(self.attrs)[:, self.head_index]
+        energy = (offsets + model.scale_shift(total, self.heads)).sum()
         self.energy = energy.item()
         variables = [lr.r for lr in self.layers]
         for lr in self.layers:
             variables.extend([lr.total, lr.d, lr.z, lr.core])
-        variables.append(one.pair)
+            if lr.gate_value is not None:
+                variables.append(lr.gate_value)
+            if lr.pair is not None:
+                variables.append(lr.pair)
         raw = torch.autograd.grad(energy, variables, retain_graph=True)
         grads = dict(zip(variables, raw, strict=True))
-        g = raw[0] + raw[1]
+        g = sum(raw[: backend.depth])
         self.forces = (aggregate(g, self.dst, n) - aggregate(g, self.src, n)).cpu().numpy()
         for lr in self.layers:
             edge_partials(lr, grads, self.dst, cuda)
-        self.K = one.K + two.K
+        self.K = sum(lr.K for lr in self.layers)
         # Readout acts independently at each site. Its input is the last state.
         h = h.detach().requires_grad_()
         if cuda:
-            self.readout = diagonal_readout(model, h, self.heads)
+            self.readout = diagonal_readout(model, h, self.heads, self.head_index)
         else:
-            e = model.scale_shift(model.readouts[1](h, self.heads)[:, 0], self.heads)
+            e = model.scale_shift(model.readouts[-1](h, self.heads)[:, self.head_index], self.heads)
             (dh,) = torch.autograd.grad(e.sum(), h, create_graph=True)
             self.readout = grouped_grad(dh, (h,))[0]
         check(self.readout, self.readout.transpose(-1, -2))
@@ -398,22 +527,46 @@ class MaceJet:
 def element(lr, x, attrs):
     """Apply a single receiver's fixed-species linear map to many tangents."""
     kind = int(attrs.argmax())
-    out = [None] * lr.skip.nout
+    out = [None] * len(lr.skip.widths)
     for sl, width, oi, w, scale in lr.skip.paths:
         t = x[:, sl].reshape(len(x), width, -1).transpose(1, 2)
         result = (t.reshape(-1, width) @ (w[kind] * scale)).view(len(x), -1, w.shape[-1])
         y = result.transpose(1, 2).flatten(1)
         out[oi] = y if out[oi] is None else out[oi] + y
-    return torch.cat(out, 1)
+    return lr.skip._combine(x, out)
 
 
-def site(jet, lr, i, delta, density, skip):
+@torch.enable_grad()
+def gate_products(lr, i, dt):
+    """Compute the weighted gate Hessian and the gate Jacobian along dt.
+
+    Each row is an independent tangent of the same receiver. Differentiating
+    the input gradient with respect to its output seed also gives the JVP.
+    """
+    t = lr.gate_input[i].expand(len(dt), -1).contiguous().requires_grad_()
+    seed = lr.gate_adjoint[i].expand(len(dt), -1).contiguous().requires_grad_()
+    value = lr.layer.equivariant_nonlin(t)
+    (g,) = torch.autograd.grad(value, t, seed, create_graph=True)
+    return torch.autograd.grad(g, (t, seed), dt)
+
+
+def site(jet, lr, i, delta, density, skip, previous):
     """Map aggregated incoming messages to tangents and ordered Gram factors."""
     d = lr.d[i]
-    dz = (lr.layer.linear(delta) - density * lr.z[i]) / d
+    linear = lr.layer.linear_1 if lr.gate_input is not None else lr.layer.linear
+    dz = (linear(delta) - density * lr.z[i]) / d
     a = [density / d]
     b = [-2 * (lr.az[i] * dz).sum(1, keepdim=True)]
-    f = lr.layer.reshape(dz if lr.k else element(lr, dz, jet.attrs[i]))
+    if lr.gate_input is not None:
+        dt = dz
+        if previous is not None:
+            dt[: len(previous)] += lr.layer.linear_res(previous)
+        hv, dy = gate_products(lr, i, dt)
+        a.append(dt)
+        b.append(hv)
+        f = lr.layer.reshape(lr.layer.linear_2(dy))
+    else:
+        f = lr.layer.reshape(dz if lr.residual else element(lr, dz, jet.attrs[i]))
     a.append(f.flatten(1))
     b.append(torch.bmm(f.transpose(0, 1), lr.hess[i]).transpose(0, 1).flatten(1))
     parts = [
@@ -421,8 +574,9 @@ def site(jet, lr, i, delta, density, skip):
         for j in lr.jac
     ]
     h = lr.product.linear(torch.cat(parts, dim=1))
-    if lr.k:
+    if skip is not None:
         h[: len(skip)] += skip
+    if lr.k + 1 == len(jet.layers):
         a.append(h)
         b.append(h @ jet.readout[i])
     return h, torch.cat(a, 1), torch.cat(b, 1)
@@ -438,11 +592,12 @@ def channels(x, irreps, c):
     )
 
 
-def angular_map(lr, edge):
-    """Evaluate directions once on the actual bonds and assemble a linear map."""
+def _channel_layout(lr):
     tp = lr.layer.conv_tp
+    if isinstance(tp, torch.jit.ScriptModule):
+        return False
     c, u = lr.channels, sum(ir.dim for _, ir in tp.irreps_in1)
-    if (
+    return not (
         u > c
         or any(m != c for irs in (tp.irreps_in1, tp.irreps_out) for m, _ in irs)
         or len(tp.instructions) != len(tp.irreps_out)
@@ -450,8 +605,13 @@ def angular_map(lr, edge):
             path.connection_mode != "uvu" or path.i_out != k or not path.has_weight
             for k, path in enumerate(tp.instructions)
         )
-    ):
-        raise ValueError("unsupported channel coupling")
+    )
+
+
+def angular_map(lr, edge):
+    """Evaluate directions once on the actual bonds and assemble a linear map."""
+    tp = lr.layer.conv_tp
+    c, u = lr.channels, sum(ir.dim for _, ir in tp.irreps_in1)
     unit = torch.eye(c, u, dtype=lr.J.dtype, device=lr.J.device)[None]
     x = channel_back(unit, tp.irreps_in1)
     weights = lr.weights[edge]
@@ -533,6 +693,7 @@ def images(jet, p, tile, batch, grouped):
     acc.edges(jet)
     previous, skip = [], []
     for k, lr in enumerate(jet.layers, 1):
+        next_state, next_skip = [], []
         for i in range(p.n):
             s = p.counts[k][i]
             edges = p.edges[i]
@@ -546,18 +707,32 @@ def images(jet, p, tile, batch, grouped):
             msg[0] = -msg[col].sum(0)
             rho[0] = -rho[col].sum(0)
             left, right = [torch.as_tensor(v, device=jet.device) for v in p.pairs(k, i)]
-            if k == 2:
+            if k > 1:
                 transport(
                     lr, p, edges, mapped, previous, acc, left, right, col, msg, batch, grouped
                 )
             h, a, b = site(
-                jet, lr, i, msg.flatten(0, 1), rho.flatten(0, 1), skip[i] if k == 2 else None
+                jet,
+                lr,
+                i,
+                msg.flatten(0, 1),
+                rho.flatten(0, 1),
+                skip[i] if k > 1 else None,
+                previous[i] if k > 1 else None,
             )
-            if k == 1:
-                next_lr = jet.layers[1]
-                previous.append(next_lr.layer.linear_up(h))
-                skip.append(element(next_lr, h, jet.attrs[i]))
+            if k < p.depth:
+                next_lr = jet.layers[k]
+                next_state.append(next_lr.layer.linear_up(h))
+                sc = None
+                if next_lr.residual and next_lr.product.use_sc:
+                    sc = (
+                        next_lr.layer.skip_tp(h)
+                        if next_lr.gate_input is not None
+                        else element(next_lr, h, jet.attrs[i])
+                    )
+                next_skip.append(sc)
             add_triangular(acc, left, right, a, b, tile, 1)
+        previous, skip = next_state, next_skip
     return acc.finish(quadratic=True)
 
 
@@ -568,16 +743,18 @@ def build(backend, crystal, support, types, meta):
     # and channelwise angular products. The CPU uses the full readout Hessian.
     batch = 64 if cuda else 128
     jet = MaceJet(backend, crystal, types, support, cuda=cuda)
-    r, b = images(jet, support, backend.tile, batch, grouped=cuda)
+    grouped = cuda and all(_channel_layout(lr) for lr in jet.layers[1:])
+    r, b = images(jet, support, backend.tile, batch, grouped=grouped)
     meta.update(
         energy_eV=jet.energy,
         plan=support.cost(),
         dtype="float64",
         derivative="independent bond derivatives with product and density curvature",
-        mace_engine="omat",
+        mace_engine=meta["engine"],
         angular_images=batch,
-        grouped_angular=cuda,
+        grouped_angular=grouped,
         serial_seeds=cuda,
         diagonal_readout=cuda,
+        gated_interactions=sum(lr.gate_input is not None for lr in jet.layers),
     )
     return IFCs(crystal, r, b, meta, jet.forces)

@@ -108,6 +108,30 @@ def sevennet_energy(net, atoms, *, modal=None):
     return output[keys.PRED_TOTAL_ENERGY].sum(), x
 
 
+def tace_energy(net, atoms):
+    from tace.dataset.graph import from_atoms
+    from tace.dataset.quantity import KeySpecification
+    from tace.utils.utils import torch_default_dtype
+    from torch_geometric.data import Batch
+
+    with torch_default_dtype(torch.float64):
+        graph = from_atoms(
+            net.get_torch_element(),
+            atoms,
+            net.get_cutoff(),
+            max_neighbors=net.get_max_neighbors(),
+            keyspec=KeySpecification.from_defaults(),
+            target_property=[],
+            embedding_property=[],
+            training=False,
+            neighborlist_backend="matscipy",
+        )
+        batch = Batch.from_data_list([graph]).to(next(net.parameters()).device)
+        x = batch.positions.requires_grad_()
+        energy = net(batch)["energy"].sum()
+    return energy, x
+
+
 def direct(energy_fn, atoms, repeats):
     """Take central rows of d²E for a genuine periodic supercell, all sites active."""
     expanded = atoms.repeat(repeats)
@@ -150,6 +174,10 @@ def _derivatives(energy_fn, expanded, n):
         raise ValueError("native comparison requires FP64 positions and energy")
     np.testing.assert_array_equal(x.detach().cpu().numpy(), expanded.positions)
     (g,) = torch.autograd.grad(energy, x, create_graph=True)
+    # The gradient of a purely affine energy can be a constant tensor.
+    # Add the zero after taking the first gradient so a disconnected
+    # native energy still fails this independent comparison.
+    g = g + x * 0
     rows = [
         torch.autograd.grad(value, x, retain_graph=k + 1 < n * 3)[0].cpu().numpy()
         for k, value in enumerate(g[:n].flatten())
@@ -211,3 +239,18 @@ def residue_table(pairs, repeats):
 
 def labels(atoms, cutoff, depth, repeats):
     return residue_table(candidates(atoms, cutoff, depth), repeats)
+
+
+def periodic_edges(atoms, cutoff, device, pair_cutoffs=None, *, shifts=False):
+    """Independent ASE edges for native models that need an explicit periodic list."""
+    i, j, shift, d = neighbor_list("ijSd", atoms, cutoff)
+    if pair_cutoffs is not None:
+        keep = d < pair_cutoffs[atoms.numbers[i], atoms.numbers[j]]
+        i, j, shift = i[keep], j[keep], shift[keep]
+    x = torch.tensor(atoms.positions, device=device, requires_grad=True)
+    numbers = torch.tensor(atoms.numbers, device=device, dtype=torch.long)
+    edge = torch.tensor(np.stack([i, j]), device=device, dtype=torch.long)
+    vectors = x[edge[1]] + x.new_tensor(shift @ atoms.cell.array) - x[edge[0]]
+    if shifts:
+        return x, numbers, edge, vectors, shift
+    return x, numbers, edge, vectors

@@ -1,12 +1,14 @@
-# MOSAIC v0.5.1
+# MOSAIC v0.6.0 · MLIP compatibility
 
 **Image-resolved harmonic force constants and phonons for periodic crystals**
 
 MOSAIC differentiates a compatible trained energy model and retains the integer lattice translation of each ordered pair of atoms. One calculation produces a reusable table of Cartesian force constants (IFCs). You can then compute phonon frequencies, eigenvectors and meshes at arbitrary wave vectors with NumPy alone.
 
-[MACE acceleration](#mace-bond-response) · [Release notes](RELEASE.md) · [Changelog](CHANGELOG.md) · [Research report](REPORT.md) · [Validation](validation/README.md) · [File format and mathematics](FORMAT.md)
+[Compatibility guide](COMPATIBILITY.md) · [Performance](PERFORMANCE.md) · [Release notes](RELEASE.md) · [Changelog](CHANGELOG.md) · [Research report](REPORT.md) · [Validation](validation/README.md) · [File format and mathematics](FORMAT.md)
 
-The image labels matter even for a primitive cell with one atom. Moving that atom periodically translates the entire crystal and gives a zero Γ Hessian. Moving its different images independently reveals couplings that determine the dispersion away from Γ. MOSAIC tracks these images through the local energy updates. Only the independent validation uses repeated cells.
+Version **0.6.0** builds on [v0.5.1](https://github.com/brobingo10/MOSAIC/releases/tag/v0.5.1). MOSAIC now identifies checkpoints by content, restores compatible training formats and chooses a differentiation strategy for the model and crystal. A portable graph format lets models from incompatible native environments run together. Existing IFC archives still use the same solver.
+
+The image labels matter even for a primitive cell with one atom. Moving that atom periodically translates the entire crystal and gives a zero Γ Hessian. Moving its different images independently reveals couplings that determine the dispersion away from Γ. MOSAIC tracks these images through the local energy updates. The production engines keep image labels explicit. Independent validation differentiates periodic repeated cells.
 
 ![Cu chain showing the image dependence of force constants and the Fourier response compared with native energy derivatives](validation/results/chain.png)
 
@@ -25,6 +27,8 @@ mosaic phonons examples/la.nequip.ifc.npz --q 0 .375 .3125
 mosaic phonons examples/la.sevennet.ifc.npz --q 0 .375 .3125
 mosaic phonons examples/la.tace.ifc.npz --mesh 8 8 8 -o mesh.csv
 python -m validation.replay_models --summary
+python -m validation.extended_models replay --summary
+python -m validation.summarize_compatibility
 ```
 
 The four La₂IrPt examples use the same input [structure](examples/la.extxyz). A `--q` query prints fractional reciprocal coordinates followed by the twelve signed frequencies in THz. A negative frequency represents an imaginary mode. Choose a new filename for each output.
@@ -43,24 +47,51 @@ grid = fc.mesh_frequencies((8, 8, 8))
 i, j, R, block = next(fc.iter_blocks())
 ```
 
-All four backends write [`mosaic.ifc/1`](FORMAT.md). The solver preserves the original positive Fourier sign, unwrapped input basis, atomic masses and conversion factor. It applies no acoustic sum-rule repair. Check forces and residuals before interpreting soft modes. The supplied structures include intentionally unrelaxed examples.
+All backends write [`mosaic.ifc/1`](FORMAT.md). The solver preserves the original positive Fourier sign, unwrapped input basis, atomic masses and conversion factor. It applies no acoustic sum-rule repair. Check forces and residuals before interpreting soft modes. The supplied structures include intentionally unrelaxed examples.
 
 ## Build IFCs with your own fit
 
+### Detect a checkpoint
+
+`mosaic identify` works before installing any MLIP package. It reads the file headers and a SHA-256 digest without deserializing the model. The filename extension is irrelevant. After installing the right native extra, use a small periodic structure for a first calculation.
+
+```bash
+mosaic identify "$MODEL_FILE"
+mosaic describe --checkpoint "$MODEL_FILE" --sha256 "$TRUSTED_SHA256"
+mosaic plan crystal.extxyz --checkpoint "$MODEL_FILE" --sha256 "$TRUSTED_SHA256"
+mosaic validate crystal.extxyz --checkpoint "$MODEL_FILE" --sha256 "$TRUSTED_SHA256" --save checked.npz
+```
+
+**Model files can execute code.** Use an independently trusted digest, a [catalogued file](mosaic/checkpoints.py) or `--trust-checkpoint` for a file you trust. A mismatched digest always fails. The TACE pin is mandatory. Use `--checkpoint`, set `MOSAIC_CHECKPOINT`, or set a single family variable such as `MACE_CHECKPOINT`. The [compatibility guide](COMPATIBILITY.md) explains ambiguity, configuration and trust.
+
 ### Choose a backend and environment
 
-Use **a separate virtual environment per trained backend**. Their native libraries require different versions of e3nn, NumPy or matscipy. For each backend, start a new shell, create and activate a fresh virtual environment as above using a distinct directory, then run the corresponding install command from this source tree. The tested Python version is 3.12. The [validation guide](validation/README.md) gives CPU installation instructions and links to the published weights.
+Use a separate virtual environment for each native family. From the source tree run `python -m pip install '.[mace]'`, replacing `mace` with the extra you need. The [validation guide](validation/README.md) includes CPU installation instructions and sources of the tested weights.
 
-| Backend | Install one per environment | Compatible training output | Selection |
-|---|---|---|---|
-| MACE | `python -m pip install '.[mace]'` | Native `MACE` or `ScaleShiftMACE`, normally `.model` | `--head` for multiple energy heads |
-| NequIP | `python -m pip install '.[nequip]'` | [Eager `.nequip.zip` or reconstructible Lightning `.ckpt`](https://nequip.readthedocs.io/en/latest/api/save_model.html) | `--model-key` for multiple models, `--species-map` for custom types |
-| SevenNet | `python -m pip install '.[sevennet]'` | [SevenNet](https://github.com/MDIL-SNU/SevenNet) training configuration and weights, normally `.pth` | `--modal` for multiple modalities |
-| TACE | `python -m pip install '.[tace]'` | Pinned [TACE-OAM-L.pt](https://huggingface.co/xvzemin/tace-foundations/resolve/main/TACE-OAM-L.pt) only | `--convention native` or `legacy` for `build` |
+| Extra | Inputs | Model selection |
+|---|---|---|
+| `mace` | MACE and ScaleShiftMACE modules, state with configuration, reconstructible native scripts | `--head` for multiple energy heads |
+| `nequip` or `allegro` | NequIP GNN and local Allegro, eager packages, Lightning, unfrozen native scripts and resolved model configurations | `--model-key` for multiple models, `--species-map` for custom labels if needed |
+| `sevennet` | Native SevenNet training configuration and weights, including supported accelerated layouts | `--modal` for multiple modalities |
+| `chgnet` | Additive CHGNet models and training dictionaries with joint atom, bond and angle updates | Optional fitted AtomRef |
+| `mattersim` | MatterSim M3Gnet and training files with model arguments and weights | Stored model, elemental scaling |
+| `schnet` | Additive PyTorch Geometric SchNet with a periodic radius graph | Original neighbor cap enforced |
+| `prophet` | Multi-radius Prophet, including its JSON header followed by PyTorch weights | Unfused local layers |
+| `tace` | TECE attention models and the separately pinned TACE-OAM-L | `--convention native` or `legacy` for TACE builds. TECE has its own `tece` backend |
+| `graph` | Local PyTorch programs, converted models, compatible TorchScript or torch.export | Embedded declaration or `--spec` |
 
-**Checkpoint files can execute code.** Only load files from a trusted source. Use `--sha256 HEX` with an independently trusted SHA-256 or explicitly authorize your own file with `--trust-checkpoint`. A mismatched pin fails even if the trust flag is set. The built-in file digests cover MACE-OMAT-0-medium, the three NequIP-OAM 0.1 packages, the four checkpoints bundled with sevenn 0.13.0 and TACE-OAM-L. See the [model identifiers](REPORT.md#5-reproducibility-and-limits). The same architecture checks apply to personal files. TACE has no trust override.
+Use the additional `weights` extra to read safetensors. The same checkpoint argument accepts [local model directories and sharded weight indexes](COMPATIBILITY.md#directories-and-sharded-weights). Bare weights need the original architecture, supplied with `template=` or `config=`. For a new family, [provide a local energy forward](COMPATIBILITY.md#local-pytorch-models) in PyTorch. It may return per-site contributions, a total, or their mean. See [two working examples](examples/graph_energy.py) and the [receiver interface](examples/receiver_energy.py).
 
-MOSAIC loads local files. `--checkpoint` takes precedence over `MACE_CHECKPOINT`, `NEQUIP_CHECKPOINT`, `SEVENNET_CHECKPOINT` or `TACE_CHECKPOINT`. A training checkpoint may still rely on its original Python dependencies, base model or packaged code.
+### Convert a model for a shared runtime
+
+A native checkpoint is converted to the required in-memory representation on load. For reuse outside its original environment, export a portable model on CPU. In this example add any relevant model selections, then use the digest printed by the converter in the graph environment.
+
+```bash
+mosaic convert-model portable.pt --checkpoint "$MODEL_FILE" --sha256 "$TRUSTED_SHA256" --check crystal.extxyz
+mosaic build crystal.extxyz portable.npz --checkpoint portable.pt --sha256 "$PORTABLE_SHA256"
+```
+
+The converter checks the saved program's outputs, first derivatives and second directional derivatives. `--check` adds an image-by-image comparison with the native calculation. The exported file includes the selected energy branch, species mapping and provenance. [Details and restrictions](COMPATIBILITY.md#convert-once-and-reuse) include the supported operator sets and the separate trust check for reloading.
 
 ### Command line
 
@@ -71,19 +102,19 @@ These examples create small illustrative Si–C fits with synthetic energy targe
 ```bash
 python -m validation.fit_custom mace trial-mace
 export MACE_CHECKPOINT=trial-mace/fit.model
-mosaic describe --backend mace --trust-checkpoint
-mosaic plan trial-mace/heldout.extxyz --backend mace --trust-checkpoint
-mosaic validate trial-mace/heldout.extxyz --backend mace --trust-checkpoint --plan-only
-mosaic validate trial-mace/heldout.extxyz --backend mace --trust-checkpoint --save verified.ifc.npz
+mosaic describe --trust-checkpoint
+mosaic plan trial-mace/heldout.extxyz --trust-checkpoint
+mosaic validate trial-mace/heldout.extxyz --trust-checkpoint --plan-only
+mosaic validate trial-mace/heldout.extxyz --trust-checkpoint --save verified.ifc.npz
 mosaic phonons verified.ifc.npz --q 0 .375 .3125
-mosaic build trial-mace/heldout.extxyz rebuilt.ifc.npz --backend mace --trust-checkpoint
+mosaic build trial-mace/heldout.extxyz rebuilt.ifc.npz --trust-checkpoint
 ```
 
-**NequIP** uses custom type names in this fit. Omit `--species-map` when the model's type names already match the chemical symbols.
+**NequIP** uses custom type names in this fit. This example supplies the mapping explicitly. Automatic loading can also recover it from this training configuration.
 
 ```bash
 python -m validation.fit_custom nequip trial-nequip
-mosaic validate trial-nequip/heldout.extxyz --backend nequip \
+mosaic validate trial-nequip/heldout.extxyz \
   --checkpoint trial-nequip/fit.nequip.zip --trust-checkpoint \
   --species-map '{"Si":"siliconSite","C":"carbonSite"}' --save nq.ifc.npz
 ```
@@ -92,14 +123,14 @@ mosaic validate trial-nequip/heldout.extxyz --backend nequip \
 
 ```bash
 python -m validation.fit_custom sevennet trial-sevennet
-mosaic validate trial-sevennet/heldout.extxyz --backend sevennet \
+mosaic validate trial-sevennet/heldout.extxyz \
   --checkpoint trial-sevennet/fit.pth --trust-checkpoint --save sn.ifc.npz
 ```
 
 - `describe` reports the model identity, file digest, supported elements, cutoff, layer count and readout. Use the same selections for every command.
-- `plan` estimates support and padded output bytes. `build` computes the primitive-cell image derivatives in FP64. Both default to TACE for compatibility, so specify `--backend`.
+- `plan` estimates support and padded output bytes and reports the selected engine. `build` computes the image derivatives in FP64. With no model or competing environment setting, `plan` retains the weight-free TACE shortcut.
 - `validate` accepts a structure or saved IFC archive. It checks every image block against derivatives of the complete upstream energy. `--plan-only` reports reference sizes. Use `--method direct`, `--method skew` or the default automatic choice. Explicit `--repeats NX NY NZ` must resolve every image. `--save` writes only after success.
-- `describe` and `validate` support MACE, NequIP and SevenNet. The [published-model tests](validation/README.md) also cover TACE.
+- Automatic loading uses `--engine auto`. Naming an original backend explicitly preserves its v0.5.1 defaults. Add `--engine auto` to use the new planner with that name.
 
 ### Python API
 
@@ -110,7 +141,7 @@ from ase.io import read
 from mosaic import calculate, load_backend, plan, validate
 
 atoms = read("trial-sevennet/heldout.extxyz")
-model = load_backend("sevennet", "trial-sevennet/fit.pth", trust_checkpoint=True)
+model = load_backend(checkpoint="trial-sevennet/fit.pth", trust_checkpoint=True)
 print(model.describe())
 print(plan(atoms, model))
 print(validate(atoms, model, plan_only=True))
@@ -124,27 +155,25 @@ Reuse the model across structures. `calculate`, `plan` and `validate` also accep
 For a live network, pass the native PyTorch module with its fitted weights. For example, continue the previous Python session with
 
 ```python
-backend = load_backend("sevennet", model=model.model)
+backend = load_backend(model=model.model)
 snapshot = calculate(atoms, backend)
 print(validate(snapshot, backend)["max_abs"])
 ```
 
-The live input can be a local MACE module, a NequIP `GraphModel` or `ModuleDict`, or a native e3nn SevenNet `AtomGraphSequential`. A bare state dictionary requires reconstruction of the original architecture first. MOSAIC makes a private copy before changing the dtype, device or training mode. The archive identifies the named tensors before promotion with `sha256_kind="state_dict"`. Keep the configuration too. A file digest (`sha256_kind="file"`) identifies the original file bytes.
+MOSAIC copies live modules before changing the dtype, device or training mode. `sha256_kind="state_dict"` identifies their named tensors before promotion. Keep the non-tensor settings too. A file digest (`sha256_kind="file"`) identifies the original file bytes. For in-memory weights use `load_backend(checkpoint=module.state_dict(), template=module)`.
 
 ## Compatibility and precision
 
-Provide a smooth, deterministic, finite-range sum of site energies in **eV and Å** with fixed atom types. Inference-only compiled exports, global electrostatics, additional electronic or magnetic inputs and other energy architectures require separate support.
+Provide a smooth, deterministic, finite-range sum of site energies in **eV and Å** with fixed atom types. The [architecture matrix](COMPATIBILITY.md#native-compatibility) lists native variants, reconstruction options, dependencies and exclusions. Inference-only binaries, global charge or electrostatic terms, evolving electronic or magnetic inputs and global attention generally need separate implementations.
 
-- **MACE** uses native e3nn real agnostic interactions, including residual, density, attention-residual and nonlinear-residual variants. It supports radial transforms, equivariant products, linear and nonlinear energy readouts, optional pair repulsion and scale/shift. Fused operators and extra input embeddings are outside this implementation.
-- **NequIP** uses local NequIP GNN layers with fixed type embeddings, spherical harmonics, Bessel encoding, equivariant convolutions, scalar readout, optional type scaling and optional ZBL. Ordered per-type cutoffs are supported. Allegro and extra graph conditioning are outside this implementation.
-- **SevenNet** uses native E(3) gated interactions, linear or fully connected readouts, global, species or modality rescaling and a fixed modality throughout the network. For compatible accelerated checkpoints, the loader uses SevenNet's e3nn conversion and checks each fitted parameter. The derivative path uses native e3nn operations.
-- **TACE** remains restricted to OAM-L. The default `native` promotes the stored angular buffers to FP64. The `legacy` option regenerates 124 interaction Wigner-3j buffers and preserves the earlier scalar-promotion convention. The two results differ by up to 2.12 × 10⁻⁸ eV/Å² on La₂IrPt. Use `--convention legacy` to reproduce the [0.1 archive](examples/la.ifc.npz), [CSV](examples/la-path.csv) and [plot](examples/la-path.png). See [precision conventions](REPORT.md#precision-conventions).
+- **Automatic differentiation** uses a shared finite graph for suitable small systems, grouped receiver projections for general updates, and specialized bond or field derivatives where their structural assumptions hold. Check `fc.metadata["engine"]` or `plan(atoms, model)`. See [engine choices](COMPATIBILITY.md#efficient-derivatives) and [the mathematics](FORMAT.md).
+- **TACE** remains restricted to OAM-L. It can now be exported with the native convention. **TECE** uses the same dependency but a separate adapter for local SO(2) attention. For TACE the default `native` promotes the stored angular buffers to FP64. The `legacy` option regenerates 124 interaction Wigner-3j buffers and preserves the earlier scalar-promotion convention. The two results differ by up to 2.12 × 10⁻⁸ eV/Å² on La₂IrPt. Use `--convention legacy` to reproduce the [0.1 archive](examples/la.ifc.npz), [CSV](examples/la-path.csv) and [plot](examples/la-path.png). See [precision conventions](REPORT.md#precision-conventions).
 
 FP64 promotion preserves the rounding of stored parameters and buffers. It cannot recover precision lost during training. Run backend operations serially within a Python process because they temporarily change the PyTorch default dtype. Lightning checkpoint loading may initialize NequIP's process-wide settings.
 
 ## MACE bond response
 
-For the [MACE-OMAT-0-medium checkpoint](validation/README.md#mace-and-tace) with the default energy head, v0.5.1 can construct the same full FP64 table using bond derivatives. Install the MACE extra and set `MACE_CHECKPOINT` to the pinned file. Reuse a loaded backend for repeated structures.
+With an explicit MACE backend name, the v0.5.1 controls are still available. For the [MACE-OMAT-0-medium checkpoint](validation/README.md#mace-and-tace) with the default energy head, v0.5.1 can construct the same full FP64 table using bond derivatives. Install the MACE extra and set `MACE_CHECKPOINT` to the pinned file. Reuse a loaded backend for repeated structures.
 
 ```python
 from ase.io import read
@@ -166,9 +195,9 @@ The switch is opt-in. The result records `mace_engine="omat"` when the specializ
 
 See [derivation and limits](FORMAT.md#bond-derivatives-for-mace-omat) and [reproduction](validation/README.md#v051-mace-qualification).
 
-## CPU acceleration in v0.5.0
+## CPU batching and stored tables
 
-Loading an existing IFC table automatically uses packed real matrix products for arbitrary-wave queries. All four backends share this evaluator. The mesh FFT path is unchanged. See the [paired measurements and limitations](PERFORMANCE.md).
+Loading an existing IFC table automatically uses packed real matrix products for arbitrary-wave queries. All backends share this evaluator. The mesh FFT path is unchanged. See the [paired measurements and limitations](PERFORMANCE.md).
 
 For MACE, NequIP and SevenNet you can batch local derivative rows on CPU. With the corresponding environment and a supported checkpoint, try
 
@@ -185,18 +214,18 @@ backend = load_backend("mace", device="cpu", tile=64, row_batch=16)
 fc = calculate(read("examples/la.extxyz"), backend)
 ```
 
-`--row-batch` is also available on `validate`. It counts image sites. Each site has three Cartesian components. The implementation uses at most the smaller of this value and `tile`. Increase it only with enough memory. Omit the option to use the original scalar loop. A batch of one still evaluates three rows together. Some third-party operations lack a batched second derivative and can raise a PyTorch error. Disable batching in that case. TACE keeps its own construction kernel. CPU batching is unavailable on CUDA.
+`--row-batch` is also available on `validate`. It counts image sites. Each site has three Cartesian components. The implementation uses at most the smaller of this value and `tile`. Increase it only with enough memory. Omit the option to use the original scalar loop. A batch of one still evaluates three rows together. Some third-party operations lack a batched second derivative and can raise a PyTorch error. Disable batching in that case. TACE keeps its own construction kernel. For CUDA batching through the new engines see [engine choices](COMPATIBILITY.md#efficient-derivatives).
 
 ## Computational limits
 
 - Use a nonsingular three-dimensional periodic cell. Coincident sites and neighbors within 10⁻⁸ Å of a cutoff are rejected. MACE, NequIP and SevenNet handle sites with no incoming edges. TACE and `LocalModel` require a neighbor at every site.
-- The number of distinct input images increases with depth and coordination. The local curvature work grows quadratically in each receiver's image count. `--tile` limits the number of image rows accumulated together. It does not cap total memory.
+- The number of distinct input images increases with depth and coordination. Some local curvature paths grow quadratically in each receiver's image count. Lifted graphs and feature-space partials have different memory costs. `--tile` limits the number of image rows accumulated together. It does not cap total memory.
 - `plan` excludes the model, saved activations, autograd graphs and temporary buffers. A live model needs room for its copy. The dense FP64 blocks in a saved table require `72 × n² × T` bytes before compression for `n` atoms and `T` translations. The padded grid used during construction can be larger. Poorly wrapped bases can inflate it considerably.
-- Native repeated-cell validation can cost more than the IFC build. Inspect `validate --plan-only` before large runs. CUDA requires a compatible PyTorch installation. The v0.5.1 CUDA measurements cover only the specified MACE fixtures and hardware.
+- Native repeated-cell validation can cost more than the IFC build. Inspect `validate --plan-only` before large runs. CUDA requires a compatible PyTorch installation. See the [paired benchmark results](PERFORMANCE.md) for the tested hardware, memory and startup costs.
 
 ## Numerical evidence
 
-The [offline records](validation/results/) include raw native derivatives for 37 reference sets. The table counts each resolved combination of model, selection and geometry once.
+The [original offline records](validation/results/) include raw native derivatives for 37 reference sets. The table counts each resolved combination of model, selection and geometry once and shows the original v0.5.1 errors.
 
 | Backend | Resolved cases | Ordered 3 × 3 blocks | Maximum absolute component error (eV/Å²) |
 |---|---:|---:|---:|
@@ -204,6 +233,8 @@ The [offline records](validation/results/) include raw native derivatives for 37
 | NequIP | 10 | 5,121 | 2.00 × 10⁻¹³ |
 | SevenNet | 10 | 3,541 | 4.99 × 10⁻¹³ |
 | TACE-OAM-L | 2 | 205 | 2.00 × 10⁻¹³ |
+
+The [additional reference data](validation/results/compatibility/) cover 17 more cases with 56,169 ordered blocks. They include trained CHGNet, MatterSim, TECE and Prophet models, generated Allegro and SchNet networks and two custom PyTorch examples. Four further dense Si cases for NequIP and SevenNet contribute 151,288 blocks. Together the 52 resolved cases cover **220,943 ordered blocks**. The largest additional offline replay error was 4.72 × 10⁻¹² eV/Å². The CPU and CUDA qualification runs also checked 32 MACE variants and 27 exported programs on 47 cases per device. [Validation instructions](validation/README.md) distinguish native controls, baseline comparisons and portable checks.
 
 The target is strictly below 10⁻⁸ eV/Å². These tests measure differentiation of the specified energy models at fixed geometries. They do not establish materials accuracy or phonon stability.
 

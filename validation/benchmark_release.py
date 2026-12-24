@@ -26,6 +26,7 @@ def sha(path):
 
 def old_package(root, *, version="0.4.0"):
     digests = {
+        "0.5.1": "00998f5cca7428caa5024cd259f943bd119370129074a50a5fd9f3e5bbee23e4",
         "0.4.0": "db421216c37473b43d61594dad9d0733d56da128830c86a980f57f256669799d",
         "0.5.0": "47bf2cf3ad59b31e8c4d2b237d0ce2785c6e7f44acf8bcd998a8ec645fd5ebd2",
     }

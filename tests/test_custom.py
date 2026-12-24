@@ -25,7 +25,7 @@ def _cli(*args):
 class ModelOptions(unittest.TestCase):
     def test_bad_cli_selection(self):
         for args in (
-            ["describe", "--backend", "tace"],
+            ["describe", "--backend", "tace", "--trust-checkpoint"],
             ["build", "input", "output", "--backend", "tace", "--trust-checkpoint"],
             ["validate", "input", "--backend", "mace", "--modal", "PBE"],
             ["plan", "input", "--backend", "nequip", "--head", "B"],
@@ -112,6 +112,13 @@ class CustomFits(unittest.TestCase):
             if name == "nequip":
                 self.assertLess(result["package"]["max_abs"]["image_blocks_eV_A2"], 1e-10)
                 self.assertEqual(description["species_map"], SPECIES)
+                for file in (ckpt, dest / "fit.nequip.zip"):
+                    for engine in ("auto", "graph"):
+                        inferred = load_backend(file, trust_checkpoint=True, engine=engine)
+                        self.assertEqual(
+                            inferred.describe()["species_map_source"], "training transform"
+                        )
+                        self.assertEqual(inferred.species_map, SPECIES)
                 self.assertEqual(
                     description["per_edge_type_cutoff"]["siliconSite"]["carbonSite"], 1.96
                 )
@@ -127,6 +134,16 @@ class CustomFits(unittest.TestCase):
                 self.assertTrue(report["passed"])
             fc = IFCs.load(archive)
             model = load_backend(name, ckpt, trust_checkpoint=True, **options)
+            if name == "sevennet":
+                raw = torch.load(ckpt, map_location="cpu", weights_only=False)
+                config = raw["config"]
+                config["_type_map"] = {str(k): v for k, v in config["_type_map"].items()}
+                weights = dest / "weights"
+                torch.save({"module." + k: v for k, v in raw["model_state_dict"].items()}, weights)
+                exported = load_backend(weights, trust_checkpoint=True, config=config)
+                np.testing.assert_allclose(
+                    calculate(fc.crystal, exported).B, fc.B, atol=1e-11, rtol=0
+                )
             with self.assertRaisesRegex(ValueError, "alias"):
                 validate(fc.crystal, model, repeats=(1, 1, 1))
             with self.assertRaisesRegex(FileExistsError, "overwrite"):
@@ -148,6 +165,42 @@ class CustomFits(unittest.TestCase):
             np.testing.assert_allclose(fc.B, checked.B, atol=1e-12, rtol=0)
             self.assertEqual(previous, torch.get_default_dtype())
             self._empty_receivers(model)
+            # Re-read the new fit without the backend name or a meaningful
+            # extension. Check the saved portable model on the held-out cell.
+            unknown = dest / "unnamed"
+            unknown.write_bytes(ckpt.read_bytes())
+            portable = dest / "portable"
+            report = _cli(
+                "convert-model",
+                portable,
+                "--checkpoint",
+                unknown,
+                "--sha256",
+                description["sha256"],
+                "--check",
+                frame,
+                *(["--species-map", json.dumps(SPECIES)] if name == "nequip" else []),
+            )
+            self.assertLess(max(report["max_abs"].values()), 1e-10)
+            self.assertLess(max(report["ifc_max_abs"].values()), 1e-10)
+            reloaded = load_backend(portable, sha256=report["sha256"])
+            self.assertEqual(reloaded.describe()["origin"]["sha256"], description["sha256"])
+            np.testing.assert_allclose(calculate(fc.crystal, reloaded).B, fc.B, atol=1e-11, rtol=0)
+            self.assertTrue(validate(fc.crystal, reloaded)["passed"])
+            if name == "nequip":
+                from copy import deepcopy
+
+                from nequip.model.inference_models.torchscript import save_torchscript_model
+
+                script = dest / "unfrozen.nequip.pth"
+                save_torchscript_model(
+                    deepcopy(model.model), model.model.metadata, str(script), "cpu"
+                )
+                scripted = load_backend(script, trust_checkpoint=True, **options)
+                self.assertEqual(scripted.describe()["checkpoint_format"], "nequip-torchscript")
+                np.testing.assert_allclose(
+                    calculate(fc.crystal, scripted).B, fc.B, atol=1e-11, rtol=0
+                )
             self._live(name, model.model, fc, options)
 
     def _empty_receivers(self, model):

@@ -52,21 +52,26 @@ CASES = (
 )
 
 
-def replay(key):
+def fixture(key):
+    stem = key.removesuffix(".projections")
+    backend, case = stem.rsplit("-", 1)
+    path = (
+        ROOT / f"examples/la.{backend}.ifc.npz"
+        if case == "la" and backend in BACKENDS
+        else RESULTS / f"{stem}.ifc.npz"
+    )
+    return IFCs.load(path)
+
+
+def replay(key, fc=None):
+    if fc is None:
+        fc = fixture(key)
     if key.endswith(".projections"):
         from validation.check_projections import check
 
         stem = key.removesuffix(".projections")
-        fc = IFCs.load(RESULTS / f"{stem}.ifc.npz")
         direct = RESULTS / f"{stem}.native.npz" if stem == "nequip-s-si" else None
         return check(fc, RESULTS / f"{key}.npz", direct_path=direct)
-    backend, case = key.rsplit("-", 1)
-    path = (
-        ROOT / f"examples/la.{backend}.ifc.npz"
-        if case == "la" and backend in BACKENDS
-        else RESULTS / f"{key}.ifc.npz"
-    )
-    fc = IFCs.load(path)
     with np.load(RESULTS / f"{key}.native.npz", allow_pickle=False) as f:
         for attr in ("positions", "cell", "numbers"):
             np.testing.assert_array_equal(getattr(fc.crystal, attr), f[attr])

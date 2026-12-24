@@ -19,6 +19,66 @@ Each structure in [results](results/) has a JSON summary and a `.native.npz` fil
 
 The five additional `.projections.npz` files hold independent skew-cell derivatives for dense Si with MACE and expanded Si with NequIP or SevenNet. They store normalized directions and a leading direction axis on the native energy, forces and rows. The residue index t is the dot product of the direction and R modulo the prime period. The labels refer to the reconstructed cubic repeat. The replay compares **each raw skew-cell sum** and the individual reconstructed blocks. It also compares the full OAM-S reconstruction to a separate direct 250-atom calculation.
 
+## v0.6.0 compatibility study
+
+The baseline is [v0.5.1](https://github.com/brobingo10/MOSAIC/tree/v0.5.1) at `24d3ba7971293f9e1da7fccd83572f27889ea197`. Its numerical fixtures are unchanged. The [additional arrays and reports](results/compatibility/) ship in the source distribution. In the base NumPy environment run
+
+```bash
+python -m validation.extended_models replay --summary
+python -m validation.extended_models replay --summary --include-dense
+python -m validation.summarize_compatibility --table
+```
+
+The first command covers 17 additional cases and 56,169 ordered image blocks. The second includes these plus four high-coordination Si cases with 151,288 more blocks. The larger replay uses all 21 IFC archives and independent energy derivatives, including the raw skew-cell projections. Run either replay to suit the available time. Together with the original 31 resolved cases the total is **52 cases and 220,943 ordered blocks**. Five alternative reconstructions of the same structures count once. The folded TACE Si control remains separate.
+
+The third command audits the recorded measurements, identities, case coverage, error bounds, timing samples, quartiles and speed ratios. It needs no GPU. The [checks](results/compatibility/checks.json) cover automatic builds on CPU and CUDA, the independent references and 32 deterministic MACE architectures per device. The final affine transport was compared separately to the same stored tables for all 38 CPU and 12 CUDA cases that used `edge`, including portable reloads. Each comparison recorded at least one active tangent layer. The maximum absolute change was 1.80 × 10⁻¹³ eV/Å². These checks are listed in `edge_regression` and counted separately from the independent reference totals.
+
+The [conversion report](results/compatibility/conversions.json) covers 27 exports with native comparisons and 47 reload cases per device. Each CPU reload used only the graph dependencies. CUDA reloads ran three times apiece in an environment with PyG and e3nn installed. The [timing data](results/compatibility/benchmarks.json) include the per-trial samples, versions and method settings. See [measurement scope](../PERFORMANCE.md) for which studies preceded the final affine transport optimization.
+
+### Sources and environment
+
+Use the [dependency groups](../pyproject.toml) in separate environments with Python 3.12.16 and PyTorch 2.10.0. The CPU-only graph environment omits native MLIP packages, PyG and e3nn. CUDA checks used the cu128 build. MatterSim used ASE 3.26.0 and setuptools 80.9.0. The optional `weights` checks used safetensors 0.8.0. The [checkpoint catalog](../mosaic/checkpoints.py) contains exact file digests.
+
+- CHGNet 0.4.2 includes the 0.2.0, 0.3.0 and r2scan training files under `chgnet/pretrained`.
+- [MatterSim v1.0.0 5M](https://raw.githubusercontent.com/microsoft/mattersim/651a141af7a01f375d5253a8f7f22c94d153add7/pretrained_models/mattersim-v1.0.0-5M.pth) uses the M3Gnet architecture.
+- [TECE-OAM-RRA-1.0](https://huggingface.co/xvzemin/tace-foundations/resolve/aa4a36a9f6a4d68d3090c0b568a7d42b8b4ef7d9/TECE-OAM-RRA-1.0.pt) uses the `tace` extra.
+- [Prophet-OAME-MBD](https://huggingface.co/kairosmaterial/prophet/resolve/f9a54df874ba52b8b35e7d3f7f348b46e0135563/prophet-oame-mbd.pt) weights © 2026 Kairos Materials, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode). The study promoted the local energy model to FP64 for differentiation. No model weights are included.
+- The [generated models](extended_models.py) test local Allegro, PyG SchNet and two custom PyTorch examples. The [MACE product controls](check_polynomial.py) vary correlation, depth, head, readout, interaction and product layouts. Eight cases exercise nonlinear gated residuals. Generated parameters are numerical controls with no fit quality claim.
+
+### Reproduce checks with models
+
+Use a trusted file matching one of the archived digests. For the original models the checker looks up the correct branch selections and geometries. Examples below use separate native environments as needed. Add `--device cuda` to the native checks for GPU execution.
+
+```bash
+python -m validation.check_compatibility "$MODEL_FILE"
+python -m validation.check_polynomial
+python -m validation.extended_models check chgnet --checkpoint "$CHGNET_CHECKPOINT"
+python -m validation.extended_models check nequip-l --checkpoint "$NEQUIP_L_CHECKPOINT"
+python -m validation.extended_models check schnet
+```
+
+To regenerate a reference use `record` with a new `--directory`. Use the same directory for replay. The reference routine differentiates complete periodic energies independently of the IFC builder. It chooses the supercells from the declared graph reach. The custom models use their declared energy forward as the reference. The rigidly translated, repeated or folded geometry is part of the validation contract.
+
+To check a portable program, first export on CPU in the native environment. Use the returned digest for the second command in a clean graph environment.
+
+```bash
+python -m validation.portable export mace-la converted.pt --checkpoint "$MACE_CHECKPOINT"
+python -m validation.portable check mace-la converted.pt --minimal --sha256 "$PORTABLE_SHA" --also mace-chain mace-si mace-dense
+```
+
+To reproduce paired builds, extract the unmodified baseline separately. The benchmark verifies its source manifest before importing it. Set one CPU thread and pin the process as appropriate for your machine.
+
+```bash
+mkdir baseline-051
+git archive v0.5.1 | tar -x -C baseline-051
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python -m validation.benchmark_compatibility baseline-051 "$MACE_CHECKPOINT" --cases la
+python -m validation.benchmark_compatibility baseline-051 "$MACE_CHECKPOINT" --cases dense --skip-default --device cuda
+python -m validation.benchmark_extensions nequip-l --checkpoint "$NEQUIP_L_CHECKPOINT" --device cuda --warmup 2 --rounds 5
+```
+
+The paired driver accepts `--portable`, `--portable-sha256`, model selections and a separate `--sha256` for trusted weights outside the baseline catalog. Prefer the paired measurements when comparing with v0.5.1. Standalone extension measurements have no v0.5.1 reference time.
+
 ## Verify a source release
 
 `validation.verify_release` compares every file listed in `SHA256SUMS` with its recorded digest and checks the library version against `pyproject.toml`. The [release notes](../CHANGELOG.md) identify the separate pre-release research snapshot. In a Git checkout, add `--tracked` to require exact coverage of the Git index. The `--dist` option checks the wheel and source distribution. To build both from a checkout, use

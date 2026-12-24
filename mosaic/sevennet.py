@@ -5,25 +5,21 @@ from importlib.metadata import version
 import torch
 from torch.nn.functional import one_hot
 
-from ._trained import TrainedBackend, default_dtype, incoming_edges, model_source
-
-# Native weight files distributed with sevenn 0.13.0. These are trust defaults
-# only. The layer layout and graph specification always come from the file.
-_PUBLISHED = {
-    "7052cb42b7b3be42b40b97fa0d21077a48c54b5548948fc4dcf346629f813c36": "SevenNet-0 (11Jul2024)",
-    "5d389fafd512e6ae2830d74d0b66ffc49a55d3832653ff8e7bf7f1343013c1d1": "SevenNet-0 (22May2024)",
-    "81791329b37d445f46b531578c182c41792d98c7814222c9e5dde276402225fd": "SevenNet-MF-0",
-    "a7ff190d41efe5b8317a03d20a468e4036a1a3e64e0b14fdbab64ac3f4bfc09d": "SevenNet-l3i5",
-}
+from ._trained import TrainedBackend, default_dtype, model_source
+from ._weights import strict_load, unpack
+from .checkpoints import SEVENNET as _PUBLISHED
 
 
 def _load(checkpoint, sha256, trust_checkpoint):
-    with model_source(
-        checkpoint, _PUBLISHED, sha256=sha256, trust_checkpoint=trust_checkpoint, suffix=".pth"
-    ) as (source, digest):
+    with model_source(checkpoint, "sevennet", sha256=sha256, trust_checkpoint=trust_checkpoint) as (
+        source,
+        digest,
+    ):
         if version("sevenn") != "0.13.0":
             raise ValueError("requires sevenn 0.13.0")
-        if isinstance(source, torch.nn.Module):
+        payload = unpack(source)
+        if isinstance(payload, torch.nn.Module):
+            source = payload
             from sevenn.nn.sequential import AtomGraphSequential
 
             if type(source) is not AtomGraphSequential or not source.type_map:
@@ -31,20 +27,29 @@ def _load(checkpoint, sha256, trust_checkpoint):
             depth = sum(k.endswith("_convolution") for k, _ in source.named_children())
             return source, depth, digest, []
 
+        from copy import deepcopy
+
         from sevenn import _keys as keys
+        from sevenn.checkpoint import _config_cp_routine
         from sevenn.model_build import build_E3_equivariant_model
         from sevenn.scripts.backward_compatibility import patch_state_dict_if_old
-        from sevenn.util import load_checkpoint
 
         # Use the native checkpoint builder's steps separately. Legacy
         # conversion mutates the instruction order and must run exactly once.
         # Promote the module *before* loading to preserve FP64 training weights.
         with default_dtype(torch.float32):
-            cp = load_checkpoint(source)
-            config = cp.config
+            original, raw = payload
+            if keys.TYPE_MAP in original:
+                # JSON object keys are strings, including atomic numbers.
+                table = original[keys.TYPE_MAP]
+                numbers = {int(z): i for z, i in table.items()}
+                if len(numbers) != len(table):
+                    raise ValueError("duplicate SevenNet atomic number")
+                original[keys.TYPE_MAP] = numbers
+            original = _config_cp_routine(original)
+            config = deepcopy(original)
             if config.get(keys.INTERACTION_TYPE) != "nequip":
                 raise ValueError("expected a SevenNet E(3) training checkpoint")
-            raw = cp.model_state_dict
         # Training may have used an accelerated tensor product. Only run
         # native e3nn operations in the derivative path, even on CUDA.
         cueq = config.get(keys.CUEQUIVARIANCE_CONFIG, {}).get("use", False)
@@ -59,10 +64,10 @@ def _load(checkpoint, sha256, trust_checkpoint):
         dtype = next((v.dtype for k, v in raw.items() if "_w3j_" in k), torch.float32)
         with default_dtype(dtype):
             model = build_E3_equivariant_model(config)
-            state = patch_state_dict_if_old(raw, cp.config, model)
+            state = patch_state_dict_if_old(raw, original, model)
             if converted:
-                state = _native_state(model, state, cp.config, cueq)
-        model.double().load_state_dict(state, strict=True)
+                state = _native_state(model, state, original, cueq)
+        strict_load(model, state, source)
         return model, int(config[keys.NUM_CONVOLUTION]), digest, converted
 
 
@@ -147,8 +152,9 @@ class SevenNet(TrainedBackend):
         sha256=None,
         trust_checkpoint=False,
         row_batch=None,
+        engine=None,
     ):
-        super().__init__(checkpoint, device=device, tile=tile, row_batch=row_batch)
+        super().__init__(checkpoint, device=device, tile=tile, row_batch=row_batch, engine=engine)
         model, self.depth, self.sha256, self.converted = _load(checkpoint, sha256, trust_checkpoint)
         model.set_is_batch_data(False)
         model.eval_type_map = True
@@ -166,6 +172,19 @@ class SevenNet(TrainedBackend):
             raise ValueError(f"choose a SevenNet modal from {list(choices)}")
         self.modal = modal
         self.blocks, self.readout = _split(model, self.depth)
+        self.affine = all(
+            type(group[0]).__name__ in ("SelfConnectionIntro", "SelfConnectionLinearIntro")
+            and [type(a).__name__ for a in group[1:]]
+            == [
+                "IrrepsLinear",
+                "IrrepsConvolution",
+                "IrrepsLinear",
+                "SelfConnectionOutro",
+                "EquivariantGate",
+            ]
+            and not group[2].is_parallel
+            for group in self.blocks
+        )
         self._prepare(model)
         # SevenNet keeps fixed (non-trainable) Bessel coefficients as a
         # plain tensor in some configurations. Module.to cannot see those.
@@ -187,23 +206,23 @@ class SevenNet(TrainedBackend):
             fixed[keys.MODAL_ATTR] = one_hot(idx, m.one_hot_modality.num_classes).double()
         embedding = m.onehot_to_feature_x({keys.NODE_FEATURE: attrs, **fixed})[keys.NODE_FEATURE]
 
-        def step(k, sites, state, vectors):
+        def step(k, sites, state, vectors, edges, count):
             data = {
                 **fixed,
                 keys.NODE_FEATURE: state,
                 keys.NODE_ATTR: attrs[sites],
                 keys.ATOM_TYPE: types[sites],
-                keys.EDGE_IDX: incoming_edges(sites),
+                keys.EDGE_IDX: edges,
                 keys.EDGE_VEC: vectors,
             }
             data = m.edge_embedding(data)
             for module in self.blocks[k - 1]:
                 data = module(data)
             if k < self.depth:
-                return data[keys.NODE_FEATURE][0]
+                return data[keys.NODE_FEATURE][:count]
             for module in self.readout:
                 data = module(data)
-            return m.rescale_atomic_energy(data)[keys.ATOMIC_ENERGY][0]
+            return m.rescale_atomic_energy(data)[keys.ATOMIC_ENERGY][:count]
 
         return embedding, step
 

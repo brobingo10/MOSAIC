@@ -337,15 +337,14 @@ class Backend(Protocol):
     def build(self, crystal: Crystal) -> IFCs: ...
 
 
-def calculate(atoms, backend: Backend | str, **options) -> IFCs:
+def calculate(atoms, backend: Backend | str | Path = "auto", **options) -> IFCs:
     """Accept an ASE Atoms object or Crystal. The backend must preserve the input gauge."""
-    c = atoms if isinstance(atoms, Crystal) else Crystal.from_ase(atoms)
-    if isinstance(backend, str):
-        from .backends import load_backend
+    from .backends import _resolve
 
-        backend = load_backend(backend, **options)
-    elif options:
-        raise ValueError("pass model options only with a backend name")
+    c = atoms if isinstance(atoms, Crystal) else Crystal.from_ase(atoms)
+    backend = _resolve(backend, options)
+    if not callable(getattr(backend, "build", None)):
+        raise TypeError("expected a model or an adapter implementing build(crystal)")
     result = backend.build(c)
     if not isinstance(result, IFCs) or any(
         not np.array_equal(getattr(c, k), getattr(result.crystal, k))

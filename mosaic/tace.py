@@ -1,28 +1,26 @@
 """TACE-OAM-L adapter for fixed-geometry, image-resolved energy derivatives."""
 
-import hashlib
 import os
 from importlib.metadata import version
-from pathlib import Path
 
 import numpy as np
 
 from ._support import Support, periodic_graph
+from .checkpoints import TACE_OAM_L as CHECKPOINT
 from .ifc import Crystal, IFCs
 
-CHECKPOINT = "448ff14c92d0fe29b8f038e98ffad02bccfc77012d85cc29cc2e7a7a8b1e4a5a"
 CUTOFF = 6.0
 
 
 def plan(crystal: Crystal):
     """Structural cost indicators only. Need ASE and matscipy, no weights or torch."""
     i, j, s, gap = periodic_graph(crystal.to_ase(), CUTOFF)
-    return dict(Support(len(crystal), i, j, s, depth=5).cost(2304), cutoff_gap_A_capped=gap)
+    return dict(
+        Support(len(crystal), i, j, s, depth=5).cost(2304), cutoff_gap_A_capped=gap, engine="tace"
+    )
 
 
-def _load(checkpoint, device):
-    import torch
-
+def _environment():
     if version("tace") != "0.2.0" or version("e3nn") != "0.6.0":
         raise ValueError("this adapter requires TACE 0.2.0 and e3nn 0.6.0")
     if any(
@@ -30,12 +28,18 @@ def _load(checkpoint, device):
         for mode in ("OEQ", "CUE", "EQT", "COMPILE", "MATRIX_WEIGHT", "DENS")
     ):
         raise ValueError("TACE acceleration and alternative weight or density flags must be off")
-    # TACE configuration selects classes dynamically. Check the whole file before use.
-    with Path(checkpoint).expanduser().open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != CHECKPOINT:
+
+
+def _load(checkpoint, device):
+    import torch
+
+    _environment()
+    from ._trained import model_source
+
+    with model_source(checkpoint, "tace", sha256=None, trust_checkpoint=False) as (source, digest):
+        if digest != CHECKPOINT:
             raise ValueError("expected the pinned TACE-OAM-L.pt checkpoint, SHA-256 mismatch")
-        stream.seek(0)
-        params = torch.load(stream, map_location="cpu", weights_only=True)
+        params = torch.load(source.path, map_location="cpu", weights_only=True)
 
     from tace.lightning import create_model
     from tace.utils.utils import torch_default_dtype
@@ -54,6 +58,25 @@ def _load(checkpoint, device):
 
 class TACE:
     """Frozen OAM-L. Use convention="legacy" to reproduce MOSAIC 0.1."""
+
+    name = "tace"
+    sha256 = CHECKPOINT
+    cutoff = CUTOFF
+    depth = 5
+
+    def describe(self):
+        return {
+            "backend": "mosaic.tace",
+            "model": "TACE-OAM-L",
+            "sha256": CHECKPOINT,
+            "sha256_kind": "file",
+            "checkpoint_format": "torch-checkpoint",
+            "cutoff_A": CUTOFF,
+            "layers": self.depth,
+            "convention": self.convention,
+            "atomic_numbers": sorted(map(int, self.model.get_torch_element().zs)),
+            "parameters": sum(p.numel() for p in self.model.parameters()),
+        }
 
     def __init__(self, checkpoint, *, device="cpu", tile=256, convention="native"):
         import torch
@@ -127,9 +150,8 @@ class TACE:
             jet = Jet(self, atoms, batch)
             r, b = lift(jet, support, self.tile)
         meta = {
-            "backend": "mosaic.tace",
-            "model": "TACE-OAM-L",
-            "sha256": CHECKPOINT,
+            **self.describe(),
+            "engine": "tace",
             "versions": {k: version(k) for k in ("tace", "torch", "e3nn", "ase", "matscipy")},
             "dtype": "float64",
             "device": str(self.device),

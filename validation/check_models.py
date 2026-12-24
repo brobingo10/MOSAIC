@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from mosaic import BACKENDS, calculate, load_backend
+from mosaic import calculate, load_backend
 from mosaic._comparison import TOL, WAVES, block_error, blocks, compare, maximum
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,7 +131,7 @@ def check(backend, checkpoint, case, *, save=None, save_reference=None, modal=No
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("backend", choices=BACKENDS)
+    parser.add_argument("backend", choices=("tace", "mace", "nequip", "sevennet"))
     parser.add_argument("case", choices=("la", "si", "chain", "dense"))
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--modal", help="SevenNet modality")

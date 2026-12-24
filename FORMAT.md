@@ -85,7 +85,7 @@ The solver and version 1 file layout remain unchanged. To select a trained adapt
 
 [TrainedBackend](mosaic/_trained.py) owns model preparation, element coverage, graph construction, provenance and the call into the shared derivative engine. A subclass validates the entire energy path, sets the map from atomic numbers to model indices, the cutoff and the number of one-hop interactions. An optional ordered cutoff table is indexed by central and neighboring atomic numbers. The cutoff check is per edge, before converting the native edge orientation.
 
-`_inputs(types)` returns constant initial features and a callable `step(k, sites, state, vectors)`. Layer numbers start at 1. Row 0 of `sites` and `state` is the receiver. Each following row represents one incoming sender image, including repeated basis indices. Bond row e connects the receiver to feature row e + 1. For zero incoming edges, the native step receives one site and a (0, 3) bond array. The state of such a site can still supply messages to other receivers. Only the receiver state is advanced. Intermediate widths can change, and the final output must contain one scalar in eV. Every bond-dependent term enters at the layer where the native model uses it. An adapter must account for any residual path, normalization, energy offsets, pair terms and selection of a head or modality.
+The trained receiver interface now returns constant initial features and a callable `step(k, sites, state, vectors, edges, count)` from `_inputs(types)`. Layers start at 1. The first `count` rows are receivers. The two rows of `edges` index center and neighbor slots in `state`. Each vector points from its center to its neighbor. `sites` selects the corresponding type rows. A sender can be a translated copy of the same basis atom. A site with no incoming edges can still send features. Return the first `count` updated states, ending in one eV contribution per row. Every geometry-dependent initialization counts toward the depth. Preserve residuals, normalization, pair terms, offsets and the chosen head or modality. The original single-receiver projected engine supplies `count=1` and one sender slot per edge. The [public model interfaces](COMPATIBILITY.md#local-pytorch-models) support new programs without a native loader.
 
 `describe()` records the selected architecture, SHA-256 and its kind, number of interactions, supported elements, model type indices, cutoff in Å and model-specific selections. Builds also record package versions, precision, device, support counts, primitive energy and forces. The solver never imports a trained model. [Validation](mosaic/validation.py) builds the native reference with a separate neighbor enumeration and requires unique residues for all possible image labels.
 
@@ -121,7 +121,7 @@ The real products use all columns of B, including unequal reciprocal partners. N
 
 ## Bond derivatives for MACE-OMAT
 
-The optional [implementation](mosaic/_omat.py) applies to the pinned two-layer MACE-OMAT-0-medium default head. It reuses the generic ordered support and image addresses. The graph must be differentiable and each receiver must have an incoming bond. The ordinary MACE implementation handles other supported configurations. The file digest, model layouts and pinned dependencies fix the operator being differentiated. Keep the loaded model in its original evaluation state. The guard checks module identity, hooks and ordinary parameter or buffer mutations via tensor version counters. It cannot certify arbitrary Python monkey patches or writes through raw storage.
+The v0.5.1 [specialization](mosaic/_omat.py) applies to the pinned two-layer MACE-OMAT-0-medium default head. It reuses the generic ordered support and image addresses. The graph must be differentiable and each receiver must have an incoming bond. See [automatic differentiation](#automatic-differentiation) for the generalization to other architectures. The file digest, model layouts and pinned dependencies fix the operator being differentiated. Keep the loaded model in its original evaluation state. The guard checks module identity, hooks and ordinary parameter or buffer mutations via tensor version counters. It cannot certify arbitrary Python monkey patches or writes through raw storage.
 
 **Edge and site derivatives.** For a directed bond from $j$ to $i$, use the original radial embedding, cutoff and spherical harmonics. The message at fixed geometry is linear in the transformed sender state, $m_e=M_e(r_e)h_j$. For an arbitrary displacement direction, its tangent is $M_e\dot h_j+J_e\dot r_e$. Holding the output adjoint fixed gives the local second variation
 
@@ -145,3 +145,55 @@ The independent edge derivatives supply the first two second derivatives. The fi
 **Assembly and execution.** Primitive forward and reverse passes give the energy, forces and adjoints. CPU batches the independent Cartesian bond directions and evaluates the full last readout Hessian. CUDA uses serial directions, grouped angular maps and the diagonal activation curvature between the readout's linear maps. Its first derivative and an independent nonconstant Hessian action are checked at each build. Sender transport batches 128 image slots on CPU and 64 on CUDA. The separate `tile` setting bounds the pair products. The mixed density column retains both orientations in cross tiles. The reciprocal transpose average converts a quadratic form to its bilinear Hessian, with doubled off-diagonal contributions. No acoustic projection, magnitude cutoff or finite displacement is used.
 
 The output uses the existing archive convention. A requested specialization records `mace_engine` and, on fallback, `mace_fallback`. Changed FP64 summation order can change the last digits. Numerical agreement with the designated energy model does not establish agreement with experiment.
+
+## Automatic differentiation
+
+Automatic loading keeps the v1 file and all Fourier conventions. The [planner](mosaic/_trained.py) chooses a representation from the validated energy, graph support, device and sizes of the intermediate derivatives. Its batch limits and size thresholds affect work and memory. They never truncate the set of contributing images. See the [interface guide](COMPATIBILITY.md#efficient-derivatives) for manual choices.
+
+### Finite translated graph
+
+In the support of site energy $E_{i,0}$, each input $(j,R)$ implies that $E_{i,-R}$ contributes to the derivative in $(j,0)$. Take the union of these translated roots over *all* sites. Multiple paths to a root do not increase its multiplicity. Expand the union by the declared hop count and merge only identical pairs of basis index and cell translation. Give each resulting vertex an independent displacement. A bond uses its original primitive vector plus the difference of endpoint displacements.
+
+For site outputs sum the root energies. The gradient at the central atoms gives the negative periodic forces. Its $3n$ rows of derivatives with respect to **all** displacements give the ordered IFCs. The reported energy is the sum of the central site energies only. A receiver implementation can discard outputs more than $L-k$ hops from a root after step $k$ of $L$.
+
+A [whole-graph program](mosaic/graph.py) gets all edges induced by the expanded vertices. For an additive scalar sum, extra boundary energies cannot depend on a central displacement, by the locality assumption. Their derivatives therefore drop out of the central rows. A mean must first be multiplied by the actual number of sites in the graph. The energy value is evaluated separately on the primitive periodic graph. This argument fails for global normalization or attention. A model has to remain well-defined on the finite boundary. [CUDA batching](mosaic/_graph.py) can evaluate several disconnected copies with one selected row per copy because there is no cross-copy dependence.
+
+### Independent receivers and affine messages
+
+[Grouped projections](mosaic/_grouped.py) give each receiver its own displacement variables and incoming sender slots. The same translated input has one displacement within a receiver. A shared seed for coordinate $a$ differentiates the sum of coordinate-$a$ gradients over the group. Disjoint slots give the correct Hessian row for each receiver independently, including contributions that enter through more than one bond. Shorter supports use zero padding and discard their padded rows.
+
+The [edge engine](mosaic/_edge.py) uses additional structure when a preactivation has the form
+
+$$
+z_i = A_i h_i + b_i + \sum_{e:j\to i} m_e(h_j,r_e),
+\qquad m_e(h_j,r_e) = M_e(r_e) h_j + c_e(r_e).
+$$
+
+The tangent contains $M_e\dot h_j + J_e\dot r_e$ with $J_e=\partial m_e/\partial r_e$. Holding the preactivation adjoint fixed leaves exactly the bond curvature $K_e$ and mixed term $B_e$ described above. Any additive geometry-only pair energy is included in $K_e$. The three bond directions can be evaluated simultaneously across edges with private sender slots. For a sender used by many edges, stack the mixed partials before multiplying by its image tangents. Transport can use input channels, output channels or Cartesian directions as the seed dimension.
+
+An optional [linear action](mosaic/_linear.py) evaluates $A_i \dot h_i$ once per primitive site and $M_e \dot h_j$ once per bond and direction. Fixed attributes enter as constants, so an additive type or modality bias has zero derivative. The action is checked against a directional derivative of the full preactivation before transport. The geometry and mixed terms still use the original function.
+
+For a row-local finish $y_i=f(z_i,h_i)$ assemble the tangent matrix $U$ of the **joint** input with one row per image coordinate. With the downstream adjoint fixed, the contribution is $U G U^T$ for $G=\nabla^2(\bar y_i^T f)$. Compute the feature matrix once if it is small enough, or its actions on successive sets of directions. This step preserves all cross-bond curvature. Only the preactivation has the affine constraint.
+
+The [product engine](mosaic/_omat.py) extends the MACE algebra above to supported sequences of quadratic and cubic symmetric products. It selects the fitted head, includes every contributing readout and carries both residual and interaction derivatives. For the supported nonlinear residual block the denominator is $\alpha+\beta\sum_e\rho_e$. After adding the residual, the equivariant gate contributes its own Jacobian action and the complete Hessian action weighted by the adjoint of the gate output. The remaining product rule is unchanged. Eligibility is checked structurally for both native and exported layers.
+
+### Translated atom, bond and angle fields
+
+The [field engine](mosaic/_fields.py) represents a local computation as a sequence of gathers, row functions and sums. A row can be anchored to an atom, a bond or an ordered pair of incident bonds. Suppose output row $i$ sums terms $f_e$ and argument $a$ of term $e$ gathers a row of field $x_a$ in cell $S_{ea}$ relative to $i$. Write $J_{ea}$ for the derivative in this argument. First differentiate the ordinary primitive energy to get adjoints $\bar y_i$. At the reference crystal the partial derivatives are identical in every cell.
+
+Let $D_y[R]$ be the derivative of a row with respect to a displacement at label $R$ in the row's frame. Each label includes an atom index and a translation. Shifts add only to the translation. Collect the input derivatives into $D_e[R]$ by stacking $D_{x_a}[R-S_{ea}]$. The forward pass for a given label is
+
+$$
+D_{y_i}[R] = \sum_{e\to i}\sum_a J_{ea} D_{x_a}[R-S_{ea}].
+$$
+
+Let $V_y[R]$ be the variation of the row's adjoint under the same displacement and $G_e=\nabla^2(\bar y_i^T f_e)$. For each argument add
+
+$$
+V_{x_a}[R-S_{ea}] \mathrel{+}=
+J_{ea}^T V_{y_i}[R] + (G_e D_e[R])_a.
+$$
+
+The second term can be accumulated during the forward sweep. The first runs in reverse after all consumer variations have arrived. At a displacement input the resulting variation is already a Hessian block. Alternatively end a reverse path at an intermediate row by adding $D_y[R]^T V_y[S]$ to the ordered block at translation $S-R$. In that case omit the $J^T V$ propagation at that row. Keep the local $G_e D_e$ term in either case. This option limits reverse support growth for widely reused features. For a narrow set of directions the implementation computes Jacobian and curvature actions together. It checks that field supports fit the declared hop count and translations fit the output grid.
+
+The [bond programs](mosaic/_field_programs.py) keep the periodic origin of each shared undirected bond and both oriented angles for CHGNet. MatterSim uses directed bonds. Its second-leg angle sum factors before the center-dependent gate. The final directed bond and site update can be composed because the last bond has only one consumer. These factorizations require the corresponding architecture checks.

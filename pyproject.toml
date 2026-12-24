@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mosaic-ifc"
-version = "0.5.1"
+version = "0.6.0"
 description = "Image-resolved harmonic force constants and phonons for periodic local potentials"
 readme = "README.md"
 license = "MIT"
@@ -14,13 +14,31 @@ dependencies = ["numpy>=1.26"]
 
 [project.urls]
 Repository = "https://github.com/brobingo10/MOSAIC"
-Documentation = "https://github.com/brobingo10/MOSAIC/blob/v0.5.1/README.md"
-Validation = "https://github.com/brobingo10/MOSAIC/blob/v0.5.1/validation/README.md"
+"Validation" = "https://github.com/brobingo10/MOSAIC/blob/v0.6.0/validation/README.md"
 
 [project.optional-dependencies]
 local = ["torch>=2.4", "ase>=3.23"]
 phonopy = ["phonopy>=4"]
 plots = ["matplotlib>=3.8"]
+weights = ["safetensors>=0.5,<1"]
+graph = ["torch==2.10.0", "ase==3.29.0", "matscipy==1.1.1", "numpy==1.26.4"]
+schnet = [
+  "torch==2.10.0", "ase==3.29.0", "torch-geometric==2.8.1",
+  "matscipy==1.1.1", "numpy==1.26.4",
+]
+chgnet = [
+  "torch==2.10.0", "ase==3.29.0", "chgnet==0.4.2",
+  "matscipy==1.1.1", "numpy==1.26.4",
+]
+prophet = [
+  "torch==2.10.0", "ase==3.29.0", "torch-geometric==2.8.1",
+  "e3nn==0.6.0", "matscipy==1.1.1", "numpy==1.26.4",
+  "prophet-mlip @ https://github.com/kairosmaterial/prophet/archive/dcfdc0b143978652d573630f1d2a6ce09e0c610a.tar.gz#sha256=79296d5670bcdd23997cdefaa4b806fd571f2210ea2558c5d0acdcd28b30dfca",
+]
+mattersim = [
+  "torch==2.10.0", "ase==3.26.0", "mattersim==1.1.2", "setuptools>=77,<81",
+  "torch-geometric==2.8.1", "torch-runstats==0.2.0", "matscipy==1.1.1", "numpy==1.26.4",
+]
 mace = [
   "torch==2.10.0", "ase==3.29.0", "mace-torch==0.3.17", "e3nn==0.4.4", "matscipy==1.1.1",
   "numpy==1.26.4",
@@ -32,6 +50,10 @@ sevennet = [
 nequip = [
   "torch==2.10.0", "ase==3.29.0", "nequip==0.19.2", "e3nn==0.6.0",
   "numpy==2.2.6", "matscipy==1.3.0",
+]
+allegro = [
+  "torch==2.10.0", "ase==3.29.0", "nequip==0.19.2", "e3nn==0.6.0",
+  "numpy==2.2.6", "matscipy==1.3.0", "nequip-allegro==0.8.3",
 ]
 tace = [
   "torch==2.10.0", "ase==3.29.0", "torch-geometric==2.8.1", "e3nn==0.6.0", "matscipy==1.1.1",

@@ -102,7 +102,8 @@ class ImageLabels(unittest.TestCase):
             reconstruct(measurements[:-1])
 
     def test_saved_models_use_same_solver(self):
-        for name in BACKENDS:
+        # Historical v0.5.1 fixtures. New adapters have live reference tests.
+        for name in ("tace", "mace", "nequip", "sevennet"):
             fc = IFCs.load(Path(__file__).resolve().parents[1] / f"examples/la.{name}.ifc.npz")
             self.assertEqual(fc.metadata["backend"], f"mosaic.{name}")
             self.assertLess(fc.asr, 1e-10)

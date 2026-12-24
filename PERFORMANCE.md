@@ -1,3 +1,43 @@
+# MOSAIC v0.6.0 compared with v0.5.1
+
+MOSAIC now selects a differentiation engine automatically when a model is identified by content. On the four-atom La₂IrPt cell the generalized MACE product engine took **30–252 ms on one CPU core** for MP-0 small and the two MH checkpoints. That is **12.9–17.8×** faster than the fastest tested v0.5.1 setting for each. The earlier OMAT specialization already performed well. Automatic selection preserved its performance.
+
+[All samples and settings](validation/results/compatibility/benchmarks.json) · [Paired driver](validation/benchmark_compatibility.py) · [Additional measurements](validation/benchmark_extensions.py) · [Reproduction and data](validation/README.md#v060-compatibility-study)
+
+## Complete IFC builds
+
+The table gives warm median milliseconds. The v0.5.1 column takes the fastest **measured** configuration per row and device. The CPU baseline includes scalar and `row_batch=16` where available. The CUDA baseline uses the native default. Both devices also include `--mace-fast` for the pinned OMAT model. A ratio above one favors automatic construction. All MH cases use the `omat_pbe` head.
+
+| La₂IrPt model | CPU v0.5.1 | CPU auto | Ratio | CUDA v0.5.1 | CUDA auto | Ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| MACE-MP-0 small | 471.64 | 30.23 | 15.60× | 710.86 | 33.89 | 20.97× |
+| MACE-MH-0 | 1,050.58 | 59.17 | 17.76× | 1,042.27 | 46.79 | 22.28× |
+| MACE-MH-1 | 3,243.76 | 251.75 | 12.89× | 1,461.77 | 72.56 | 20.15× |
+| MACE-OMAT-0 medium | 57.45 | 57.25 | 1.00× | 46.90 | 46.34 | 1.01× |
+| NequIP-OAM-S | 67.63 | 34.18† | 1.98× | 429.78 | 11.41 | 37.67× |
+| NequIP-OAM-M | 440.48 | 219.27† | 2.01× | 2,477.90 | 59.88 | 41.38× |
+| NequIP-OAM-L | 1,862.70 | 957.76† | 1.94× | 8,197.13 | 185.46 | 44.20× |
+| SevenNet-0 (July 2024) | 544.66 | 259.52† | 2.10× | 3,939.52 | 76.61 | 51.42× |
+| TACE-OAM-L | 747.21 | 748.97 | 1.00× | 419.85 | 420.32 | 1.00× |
+
+† CPU edge timings were measured during development, before the final tangent optimization. The raw JSON marks these and the four standalone dense CUDA measurements with `edge_implementation="generic"`. The final implementation reuses sender projections for affine layers. The CUDA La₂IrPt comparisons above used graph or grouped differentiation for NequIP and SevenNet, so they are unaffected. The [research handoff](RESUME.md) separates individual optimization trials from paired timings.
+
+## Other geometries and tradeoffs
+
+- **Dense Si.** For the 3,930 ordered MACE-OMAT blocks, the CPU batch of 16 took 76.53 s. The existing specialized path and automatic selection each took 470.8 ms. The CUDA medians were 51.05 and 51.25 ms, respectively. The slower scalar baseline was omitted. The expanded Si CPU comparisons also omitted the scalar baseline.
+- **Portable programs.** The converted MACE-MH-1 model took 253.63 ms on CPU and 66.75 ms on CUDA on La₂IrPt. The Cu chain showed a tradeoff for TACE. Native took 363 ms on CPU versus 1,823 ms for the converted program. CUDA took 381 ms native and 281 ms converted. Keep the dedicated native TACE kernel for CPU throughput when available.
+- **Memory.** On La₂IrPt, peak extra CUDA tensor allocation for SevenNet-0 grew from 14.5 to 2,227 MiB using a translated graph. For MACE-MH-1 it fell from 356.5 to 56.6 MiB. These values are increments above the allocations just before each measured build. They exclude cached memory and non-PyTorch allocations. Consider an explicit receiver engine on a memory-constrained device.
+- **Startup.** The first automatic La₂IrPt MACE-MH-1 build in the paired process took 319 ms on CPU and 1,339 ms on CUDA. The warm interquartile ranges were 251.4–252.4 and 72.4–72.6 ms. Loading, JIT initialization and shared imports make the first call and repeated use different workloads.
+- **Additional models.** The four archived standalone CUDA timings for dense Si used the earlier edge implementation. Median times were 31.65, 456.55 and 3,605.87 ms for NequIP S, M and L, and 314.02 ms for SevenNet-0. These five-round measurements have two warm-ups and no baseline ratio. The release contains numerical controls for the newly supported architectures. It makes no speed claim for them relative to a missing v0.5.1 adapter.
+
+## Method and limits
+
+Measurements used an AMD Ryzen Threadripper PRO 9955WX, one pinned CPU core and one PyTorch thread, an NVIDIA RTX 5090, Python 3.12.16 and PyTorch 2.10.0. The driver checks the pristine v0.5.1 source manifest, loads both packages in one process and builds complete FP64 tables from identical inputs. The timing includes construction and return of the table to the host. Loading, conversion, disk I/O, verification and subsequent phonon queries are excluded. CUDA is synchronized before and after each build.
+
+The 30 paired records comprise 16 CPU and 14 CUDA comparisons. Each method has a separate first call, then three warm-ups and seven measured rounds with rotating and reversed order. The TACE chain uses one warm-up and three rounds. Each result was checked against the same reference for ordered blocks, energies, forces, translational residuals, reciprocity, complex Hessians in both gauges and signed squared frequencies. The [offline audit](validation/summarize_compatibility.py) checks recorded error bounds and recomputes quartiles, medians and ratios. Geometry, model, hardware, memory and batching all affect the choice of engine. Small differences near parity are within ordinary run-to-run variation.
+
+---
+
 # MACE-OMAT construction in v0.5.1
 
 The opt-in bond response built all 68 ordered La₂IrPt blocks on one CPU core in **58.98 ms**. This was **26.86×** faster than the v0.5.0 scalar default and **17.20×** faster than its CPU `row_batch=16` option. Invoking v0.5.1 without the switch retains the ordinary builder.

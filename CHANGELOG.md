@@ -1,3 +1,12 @@
+# MOSAIC v0.6.0
+
+- Added automatic identification and loading by file contents, live module or state dictionary. The CLI adds `identify` and `convert-model` and extends `describe`. Unknown files require an independently trusted digest or explicit trust. Native loaders check a private snapshot.
+- Expanded native compatibility to local Allegro, SchNet, CHGNet, MatterSim, TECE and Prophet variants. Added a [PyTorch graph and receiver interface](COMPATIBILITY.md#local-pytorch-models) for custom local energies.
+- Added strict restoration from supported training dictionaries, templates, reconstruction metadata, safetensors, model directories and sharded indexes. Conversion to portable FP64 programs supports a common graph environment and optional image-by-image checks.
+- Added automatic engine selection, translated graphs, grouped receivers, affine edge derivatives, polynomial MACE products and shared atom, bond and angle derivatives. Plans and saved tables include dispatch and model provenance.
+- Preserved the explicit v0.5.1 native defaults, the pinned TACE precision conventions and the `mosaic.ifc/1` solver contract. The automatic path selects the MACE-OMAT specialization when eligible.
+- Added [CPU and CUDA evidence](PERFORMANCE.md), [raw reference arrays and replay instructions](validation/README.md) and [known limitations](COMPATIBILITY.md#numerical-and-operational-limits). Model weights remain separate.
+
 # MOSAIC v0.5.1
 
 - Added opt-in `mace_fast=True` and `--mace-fast` for the pinned MACE-OMAT-0-medium default head. CPU and CUDA use specialized FP64 bond derivatives.
