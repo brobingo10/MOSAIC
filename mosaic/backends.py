@@ -21,7 +21,11 @@ def load_backend(
     use. The default None keeps scalar differentiation. Larger batches can
     use more memory. Set only on a model and device supporting torch.vmap
     through the second backward, as some scripted kernels do not support it.
+    For MACE, mace_fast=True requests the OMAT-0-medium bond response.
+    Ineligible inputs use the ordinary builder with the requested settings.
     """
+    if name != "mace" and "mace_fast" in options:
+        raise ValueError("mace_fast requires the mace backend")
     if name == "tace" and "row_batch" in options:
         raise ValueError("row_batch is unavailable for TACE")
     if name not in BACKENDS:

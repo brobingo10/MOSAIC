@@ -1,10 +1,10 @@
-# MOSAIC v0.5.0
+# MOSAIC v0.5.1
 
 **Image-resolved harmonic force constants and phonons for periodic crystals**
 
 MOSAIC differentiates a compatible trained energy model and retains the integer lattice translation of each ordered pair of atoms. One calculation produces a reusable table of Cartesian force constants (IFCs). You can then compute phonon frequencies, eigenvectors and meshes at arbitrary wave vectors with NumPy alone.
 
-[Release notes](RELEASE.md) · [Changelog](CHANGELOG.md) · [Research report](REPORT.md) · [Validation](validation/README.md) · [File format and mathematics](FORMAT.md)
+[MACE acceleration](#mace-bond-response) · [Release notes](RELEASE.md) · [Changelog](CHANGELOG.md) · [Research report](REPORT.md) · [Validation](validation/README.md) · [File format and mathematics](FORMAT.md)
 
 The image labels matter even for a primitive cell with one atom. Moving that atom periodically translates the entire crystal and gives a zero Γ Hessian. Moving its different images independently reveals couplings that determine the dispersion away from Γ. MOSAIC tracks these images through the local energy updates. Only the independent validation uses repeated cells.
 
@@ -142,6 +142,30 @@ Provide a smooth, deterministic, finite-range sum of site energies in **eV and �
 
 FP64 promotion preserves the rounding of stored parameters and buffers. It cannot recover precision lost during training. Run backend operations serially within a Python process because they temporarily change the PyTorch default dtype. Lightning checkpoint loading may initialize NequIP's process-wide settings.
 
+## MACE bond response
+
+For the [MACE-OMAT-0-medium checkpoint](validation/README.md#mace-and-tace) with the default energy head, v0.5.1 can construct the same full FP64 table using bond derivatives. Install the MACE extra and set `MACE_CHECKPOINT` to the pinned file. Reuse a loaded backend for repeated structures.
+
+```python
+from ase.io import read
+from mosaic import calculate, load_backend
+
+backend = load_backend("mace", mace_fast=True, tile=64)
+fc = calculate(read("examples/la.extxyz"), backend)
+print(fc.metadata["mace_engine"], fc.metadata.get("mace_fallback"))
+```
+
+```bash
+mosaic build examples/la.extxyz omat.npz --backend mace --mace-fast --tile 64
+mosaic validate examples/la.extxyz --backend mace --mace-fast --repeats 1 1 11
+```
+
+Use `device="cuda"` or `--device cuda` on a compatible installation. CPU and CUDA use separate derivative implementations. Check [paired timings and memory](PERFORMANCE.md) before choosing a device. The speedup depends on the model, geometry, device and reference engine.
+
+The switch is opt-in. The result records `mace_engine="omat"` when the specialization ran. Other supported files and heads, live modules, unqualified PyTorch versions and structures with isolated receivers use the ordinary builder. The result records `mace_engine="generic"` and a `mace_fallback` reason. A CPU `row_batch` supplied with the switch applies to that fallback only. CUDA rejects row batching. Checkpoint trust checks always apply. Invalid inputs and internal failures still raise errors. Keep the loaded network immutable. For inspecting an existing archive, `validate` checks its saved coefficients without rebuilding them.
+
+See [derivation and limits](FORMAT.md#bond-derivatives-for-mace-omat) and [reproduction](validation/README.md#v051-mace-qualification).
+
 ## CPU acceleration in v0.5.0
 
 Loading an existing IFC table automatically uses packed real matrix products for arbitrary-wave queries. All four backends share this evaluator. The mesh FFT path is unchanged. See the [paired measurements and limitations](PERFORMANCE.md).
@@ -168,7 +192,7 @@ fc = calculate(read("examples/la.extxyz"), backend)
 - Use a nonsingular three-dimensional periodic cell. Coincident sites and neighbors within 10⁻⁸ Å of a cutoff are rejected. MACE, NequIP and SevenNet handle sites with no incoming edges. TACE and `LocalModel` require a neighbor at every site.
 - The number of distinct input images increases with depth and coordination. The local curvature work grows quadratically in each receiver's image count. `--tile` limits the number of image rows accumulated together. It does not cap total memory.
 - `plan` excludes the model, saved activations, autograd graphs and temporary buffers. A live model needs room for its copy. The dense FP64 blocks in a saved table require `72 × n² × T` bytes before compression for `n` atoms and `T` translations. The padded grid used during construction can be larger. Poorly wrapped bases can inflate it considerably.
-- Native repeated-cell validation can cost more than the IFC build. Inspect `validate --plan-only` before large runs. CPU is the tested device. `--device cuda:0` requires a compatible PyTorch installation. This release makes no CUDA accuracy or speed claim.
+- Native repeated-cell validation can cost more than the IFC build. Inspect `validate --plan-only` before large runs. CUDA requires a compatible PyTorch installation. The v0.5.1 CUDA measurements cover only the specified MACE fixtures and hardware.
 
 ## Numerical evidence
 

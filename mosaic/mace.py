@@ -81,6 +81,8 @@ class MACE(TrainedBackend):
 
     A custom sha256 authorizes unpickling that exact checkpoint. Select a named
     head explicitly for multi-head models. Native e3nn, eV and Å are required.
+    mace_fast=True requests the pinned OMAT bond response when eligible.
+    Other valid inputs retain the generic engine, including its row_batch.
     """
 
     name = "mace"
@@ -97,7 +99,10 @@ class MACE(TrainedBackend):
         sha256=None,
         trust_checkpoint=False,
         row_batch=None,
+        mace_fast=False,
     ):
+        if type(mace_fast) is not bool:
+            raise ValueError("mace_fast must be a boolean")
         super().__init__(checkpoint, device=device, tile=tile, row_batch=row_batch)
         model, self.sha256 = _load(checkpoint, sha256, trust_checkpoint)
         # Single-head exports from before the introduction of named heads
@@ -123,6 +128,22 @@ class MACE(TrainedBackend):
         if len(self.species) != len(model.atomic_numbers):
             raise ValueError("duplicate MACE atomic numbers")
         self._prepare(model)
+        self.mace_fast = mace_fast
+        self._omat_state = None
+        if mace_fast and self.digest_kind == "file" and self.sha256 == OMAT_MEDIUM:
+            from ._omat import state_signature
+
+            self._omat_state = state_signature(self.model)
+
+    def _build_on_support(self, crystal, support, types, meta):
+        if self.mace_fast:
+            from . import _omat
+
+            reason = _omat.ineligible(self, support)
+            if reason is None:
+                return _omat.build(self, crystal, support, types, meta)
+            meta.update(mace_engine="generic", mace_fallback=reason)
+        return super()._build_on_support(crystal, support, types, meta)
 
     def _step(self, attrs, heads, k, sites, state, vectors):
         """Apply a trained layer on a star. Only row zero is a receiver.

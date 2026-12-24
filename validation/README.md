@@ -212,3 +212,37 @@ python -m validation.benchmark_memory "$REF" mace batch
 Repeat using `nequip` and `sevennet` in their environments. The memory command uses Linux process accounting. For TACE run `python -m validation.fast_check tace`. Its Si case checks the folded rows plus the saved v0.4.0 IFCs. It reports incomplete independent image resolution unless a separate matching native projection archive is passed with `--tace-planes`. The independent projection archive used locally is outside this package. The public replay coverage is unchanged.
 
 Each fresh fixture checks available native total-energy derivatives, the complete nonzero block set against the original IFC archive, signed shifts and, for multisite fixtures, wrapping. These commands use local checkpoints and do not retrain the models. To regenerate independent rows use the `validation.check_models` commands above. See [performance](../PERFORMANCE.md) for the exact quantities timed, working memory and limitations.
+
+## v0.5.1 MACE qualification
+
+Use the MACE extra, an unmodified [MACE-OMAT-0-medium file](#mace-and-tace) and the default head. The [raw records](release_051.json) contain both timing series, the independent memory processes, the native checks and the older-model fallback checks. Run these from the v0.5.1 checkout or source distribution with a separate trusted v0.5.0 source tree at `4020726d85608ce9f046e48e4bb7565117e27d90`. The [harness](benchmark_mace.py) verifies the reference manifest before importing the old package under its own name.
+
+```bash
+export REF=/path/to/mosaic_ifc-0.5.0
+export MACE_CHECKPOINT=/path/to/mace-omat-0-medium.model
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export CUDA_VISIBLE_DEVICES=''
+MOSAIC_TEST_MACE=1 python -m unittest discover -s tests -v
+python -m validation.check_mace
+python -m validation.benchmark_mace "$REF"
+for engine in scalar batch omat; do
+  python -m validation.benchmark_mace "$REF" --memory "$engine"
+done
+```
+
+On a CUDA system, run the additional checks in fresh processes.
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+python -m validation.check_mace --device cuda
+for structure in la dense; do
+  python -m validation.benchmark_mace "$REF" --device cuda --case "$structure"
+  for engine in scalar omat; do
+    python -m validation.benchmark_mace "$REF" --device cuda --case "$structure" --memory "$engine"
+  done
+done
+```
+
+The packaged [qualification script](check_mace.py) checks the engine actually selected. It separately reloads the native model on CPU and differentiates the total energy for the chain, La₂IrPt and unequal-degree CuSiAl. Expanded Si uses the archived resolving direct rows. Dense Si uses the archived independent skew projections. It compares all resolved blocks and complex matrices, wrapping for multisite structures and archive round trips. Keep each benchmark to one CPU thread and one logical CPU when reproducing the recorded times. Peak RSS uses Linux process accounting. Compare GPU allocation only between the isolated engine processes.
+
+The main series uses three warm-ups per method followed by five trials with alternating order. The first series used one warm-up. Use `--warmups 1` for that protocol. The first timed CUDA call in that series still included substantial initialization. Retain all five observations in both series. The default scalar constructor and the CPU row-batch option remain available without `mace_fast`.

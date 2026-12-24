@@ -79,6 +79,16 @@ class MaceLayers(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "head"):
                         load_backend("mace", path, sha256=digest)
                     fc = calculate(atoms, "mace", checkpoint=path, sha256=digest, head="a", tile=1)
+                    self.assertNotIn("mace_engine", fc.metadata)
+                    for source in ({"checkpoint": path, "sha256": digest}, {"model": net}):
+                        fallback = calculate(
+                            atoms, "mace", **source, head="a", tile=1, mace_fast=True
+                        )
+                        self.assertEqual(fallback.metadata["mace_engine"], "generic")
+                        self.assertIn("pinned", fallback.metadata["mace_fallback"])
+                        np.testing.assert_array_equal(fallback.R, fc.R)
+                        np.testing.assert_array_equal(fallback.B, fc.B)
+                        np.testing.assert_array_equal(fallback.forces, fc.forces)
                     ref = direct("mace", net, atoms, repeats)
                     table = labels(atoms, 1.8, depth, repeats)
                     result = compare(fc, repeats, ref, table)

@@ -1,19 +1,13 @@
-# MOSAIC v0.5.0
+# MOSAIC v0.5.1
 
-This intermediate release focuses on exact CPU operations for existing models.
+This version adds an opt-in FP64 bond response for the pinned MACE-OMAT-0-medium default head. It constructs a complete reusable image-resolved IFC table. The default behavior, other trained backends and archive format remain unchanged.
 
-### What changes
+## Using the fast path
 
-* Arbitrary-wave evaluation uses packed real operands and a reusable phase buffer for every backend. Existing archives benefit immediately.
-* MACE, NequIP and SevenNet accept an explicit CPU derivative batch through the Python API, `build` and `validate`. Choose it when extra working memory is available and the model supports batched second backward calls.
-* The [mathematical description](FORMAT.md#exact-operations-in-v050), [measurements](PERFORMANCE.md) and [reproduction guide](validation/README.md) cover the new operations.
+Pass `mace_fast=True` to the MACE loader or use `--mace-fast` on `mosaic build` and `mosaic validate`. See the [Python and CLI examples](README.md#mace-bond-response). The implementation checks model identity and support before dispatch. Other valid MACE inputs use the ordinary builder and record a reason. Internal numerical failures propagate to the caller.
 
-### Upgrading
+## Evidence and limits
 
-Existing scalar calls, `--tile`, model pins and `mosaic.ifc/1` archives remain compatible. No conversion or checkpoint change is required. Remove `row_batch` to return to scalar construction. Do not supply it to TACE or a CUDA device. The native and legacy TACE conventions still select different numerical targets. Keep the convention fixed for comparisons.
+The [comparison with v0.5.0](PERFORMANCE.md) covers La₂IrPt on CPU and CUDA and dense Si on CUDA. Timing excludes model loading. GPU acceleration can increase peak memory. The [derivation](FORMAT.md#bond-derivatives-for-mace-omat) and [reproduction guide](validation/README.md#v051-mace-qualification) document the exact assumptions and the native derivative checks.
 
-FP64 results can differ in the last digits, particularly near zero-frequency modes. The numerical checks concern derivatives of the tested energy models. Physical phonon accuracy depends on the model, geometry and any additional physics.
-
-### Deferred research
-
-The release excludes checkpoint-specific accelerator kernels, experimental eigensolvers, reconstruction and support-selection prototypes. It makes no general speed claim over streamed differentiation, direct reciprocal response or converged finite displacement. It adds no new model families or approximate cutoffs.
+Speedups apply to the specified workloads, checkpoints and hardware. Independent numerical checks establish agreement with the trained energy. Physical accuracy depends on that energy and the material. No general comparison against displacement methods or competing solvers is implied.

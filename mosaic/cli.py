@@ -92,6 +92,12 @@ def _parser():
             sub.add_argument("--device", default="cpu")
             sub.add_argument("--tile", type=int, default=256)
             sub.add_argument(
+                "--mace-fast",
+                action="store_true",
+                default=None,
+                help="use the OMAT-0-medium bond response when eligible, otherwise generic MACE",
+            )
+            sub.add_argument(
                 "--row-batch",
                 type=int,
                 help="CPU images per derivative batch for MACE, NequIP or SevenNet (default scalar)",
@@ -145,6 +151,7 @@ def _model_options(a):
     options = {}
     for key, name in (
         ("head", "mace"),
+        ("mace_fast", "mace"),
         ("modal", "sevennet"),
         ("convention", "tace"),
         ("model_key", "nequip"),

@@ -1,8 +1,14 @@
+# MOSAIC v0.5.1
+
+- Added opt-in `mace_fast=True` and `--mace-fast` for the pinned MACE-OMAT-0-medium default head. CPU and CUDA use specialized FP64 bond derivatives.
+- Added explicit eligibility checks and fallback provenance. Other supported MACE configurations retain generic construction. The default, checkpoint trust rules and archive format are unchanged.
+- Added product and fallback tests, native image comparisons, paired time measurements and separate peak memory checks against v0.5.0. See [performance](PERFORMANCE.md).
+
 # MOSAIC v0.5.0
 
 - `IFCs.hessian` packs phase components for dense matrix multiplication, reuses its private exponential buffer and fills one complex output. Mass weighting scales that fresh result in place. This applies to all backends.
 - Added CPU-only `row_batch` and `--row-batch` for MACE, NequIP and SevenNet. Scalar construction stays the default. The TACE kernel is unchanged.
-- Added numerical regression tests and reproducible paired benchmarks. See [results](PERFORMANCE.md) and [migration guidance](RELEASE.md).
+- Added numerical regression tests and reproducible paired benchmarks. See [results](PERFORMANCE.md) and [v0.5.0 release notes](https://github.com/brobingo10/MOSAIC/blob/v0.5.0/RELEASE.md).
 - Retained the archive format, signed frequencies, positive phase, mass conversion, checkpoint identities, default heads and native versus legacy conventions.
 
 # MOSAIC v0.4.0 — Multi-MLIP support and independently validated image-resolved force constants

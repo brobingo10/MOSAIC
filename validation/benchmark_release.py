@@ -24,10 +24,14 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def old_package(root):
+def old_package(root, *, version="0.4.0"):
+    digests = {
+        "0.4.0": "db421216c37473b43d61594dad9d0733d56da128830c86a980f57f256669799d",
+        "0.5.0": "47bf2cf3ad59b31e8c4d2b237d0ce2785c6e7f44acf8bcd998a8ec645fd5ebd2",
+    }
     manifest = root / "SHA256SUMS"
-    if sha(manifest) != "db421216c37473b43d61594dad9d0733d56da128830c86a980f57f256669799d":
-        raise ValueError("expected the v0.4.0 source manifest")
+    if sha(manifest) != digests[version]:
+        raise ValueError(f"expected the v{version} source manifest")
     for line in manifest.read_text().splitlines():
         h, filename = line.split("  ", 1)
         if sha(root / filename) != h:

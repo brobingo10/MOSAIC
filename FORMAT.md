@@ -118,3 +118,30 @@ H.imag = contiguous(P.imag) @ B
 ```
 
 The real products use all columns of B, including unequal reciprocal partners. No Hermitian replacement is made. The complex argument buffer can hold its own elementwise exponential because every output uses just that element. One packed operand at a time needs 8QT bytes, plus temporary results and any BLAS workspace. The output remains complex128. The position gauge still uses the original unreduced wave vector. Row and column mass factors scale a fresh Hessian in the same order as before. The stored IFC arrays remain read-only. Summation order can change floating-point rounding.
+
+## Bond derivatives for MACE-OMAT
+
+The optional [implementation](mosaic/_omat.py) applies to the pinned two-layer MACE-OMAT-0-medium default head. It reuses the generic ordered support and image addresses. The graph must be differentiable and each receiver must have an incoming bond. The ordinary MACE implementation handles other supported configurations. The file digest, model layouts and pinned dependencies fix the operator being differentiated. Keep the loaded model in its original evaluation state. The guard checks module identity, hooks and ordinary parameter or buffer mutations via tensor version counters. It cannot certify arbitrary Python monkey patches or writes through raw storage.
+
+**Edge and site derivatives.** For a directed bond from $j$ to $i$, use the original radial embedding, cutoff and spherical harmonics. The message at fixed geometry is linear in the transformed sender state, $m_e=M_e(r_e)h_j$. For an arbitrary displacement direction, its tangent is $M_e\dot h_j+J_e\dot r_e$. Holding the output adjoint fixed gives the local second variation
+
+$$
+\dot r_e^T K_e \dot r_e + 2\dot r_e^T B_e \dot h_j.
+$$
+
+Here $K_e$ includes the pure geometry curvature from the message, density and applicable pair repulsion. $B_e$ couples bond coordinates to the sender state. The first layer has constant elemental inputs. At the second layer scatter the mixed term into both endpoints with opposite signs. Keep a separate position for every reachable image of the sender. No sender–sender curvature occurs within the linear message. Cross terms through the receiver's nonlinear operations remain essential.
+
+**Normalization.** Let $m$ be the linearly projected sum and $d=1+\sum_e\rho_e$ the density denominator. Twice differentiating $dz=m$ for $z=m/d$ gives
+
+$$
+\dot z=(\dot m-z\dot d)/d,\qquad
+\ddot z=(\ddot m-z\ddot d)/d-2\dot d\dot z/d.
+$$
+
+The independent edge derivatives supply the first two second derivatives. The final mixed term enters the site quadratic form. Both readouts, species-dependent linear maps, residuals, scale, shift and reference energies retain the native conventions.
+
+**Polynomial terms.** Contracting a fixed one-hot species input selects an exact linear map. Symmetrizing only the repeated feature slots leaves the polynomial unchanged. For each output write $P(x)=Lx+Q[x,x]+C[x,x,x]$. Its Jacobian is $L+2Q[x,\cdot]+3C[x,x,\cdot]$ and half its Hessian is $Q+3C[x,\cdot,\cdot]$. The implementation contracts one cubic argument before expanding the remaining pair, restores both orientations and uses the complete contracted Hessian. All weights and buffers retain their stored values promoted to FP64.
+
+**Assembly and execution.** Primitive forward and reverse passes give the energy, forces and adjoints. CPU batches the independent Cartesian bond directions and evaluates the full last readout Hessian. CUDA uses serial directions, grouped angular maps and the diagonal activation curvature between the readout's linear maps. Its first derivative and an independent nonconstant Hessian action are checked at each build. Sender transport batches 128 image slots on CPU and 64 on CUDA. The separate `tile` setting bounds the pair products. The mixed density column retains both orientations in cross tiles. The reciprocal transpose average converts a quadratic form to its bilinear Hessian, with doubled off-diagonal contributions. No acoustic projection, magnitude cutoff or finite displacement is used.
+
+The output uses the existing archive convention. A requested specialization records `mace_engine` and, on fallback, `mace_fallback`. Changed FP64 summation order can change the last digits. Numerical agreement with the designated energy model does not establish agreement with experiment.

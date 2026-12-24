@@ -190,7 +190,10 @@ class TrainedBackend:
             cutoff_gap_A_capped=gap,
         )
         with default_dtype(torch.float64):
-            embedding, step = self._inputs(types)
-            return image_response(
-                crystal, support, embedding, step, meta, tile=self.tile, row_batch=self.row_batch
-            )
+            return self._build_on_support(crystal, support, types, meta)
+
+    def _build_on_support(self, crystal, support, types, meta):
+        embedding, step = self._inputs(types)
+        return image_response(
+            crystal, support, embedding, step, meta, tile=self.tile, row_batch=self.row_batch
+        )
