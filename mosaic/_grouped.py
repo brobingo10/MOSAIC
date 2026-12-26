@@ -3,14 +3,8 @@
 import numpy as np
 import torch
 
+from ._derivatives import check_features, contract_rows, primal
 from ._images import ImageAccumulator
-from .ifc import IFCs
-
-
-def _check(y, n):
-    if y.dtype != torch.float64 or len(y) != n or not y.numel() or not torch.isfinite(y).all():
-        raise ValueError("each step must give finite FP64 features for every receiver")
-    return y.reshape(n, -1)
 
 
 def _project(plan, k, group, state, vectors, previous):
@@ -56,60 +50,6 @@ def _project(plan, k, group, state, vectors, previous):
     return u, ids, edge, h, bonds
 
 
-def _contract(y, u, adjoint, propagate, batch):
-    """One seed per local coordinate, simultaneously in all receivers.
-
-    There is no path from y[i] to u[j] or a[j] for j != i. Thus summing
-    g over receivers before taking its VJPs loses no cross term.
-    """
-    a = adjoint.detach().requires_grad_(propagate)
-    anchor = (u.square().sum() + u.sum() * a.sum()) * 0
-    (g,) = torch.autograd.grad((y * a).sum() + anchor, u, create_graph=True)
-    g = g.sum(0).flatten()
-    inputs = (u, a) if propagate else (u,)
-    step = 3 if batch is None else 3 * batch
-    for lo in range(0, len(g), step):
-        hi = min(lo + step, len(g))
-        if batch is None:
-            result = [
-                torch.autograd.grad(g[row], inputs, retain_graph=row + 1 < len(g))
-                for row in range(lo, hi)
-            ]
-            yield lo, hi, tuple(torch.stack(p) for p in zip(*result, strict=True))
-        else:
-            seeds = u.new_zeros((hi - lo, len(g)))
-            seeds.diagonal(offset=lo).fill_(1)
-
-            retain = hi < len(g)
-
-            def vjp(seed, more=retain):
-                return torch.autograd.grad(g, inputs, grad_outputs=seed, retain_graph=more)
-
-            yield lo, hi, torch.vmap(vjp)(seeds)
-
-
-def primal(crystal, plan, embedding, update):
-    dev = embedding.device
-    src, dst = (torch.as_tensor(x, dtype=torch.long, device=dev) for x in (plan.src, plan.dst))
-    edges = torch.stack((dst, src))
-    x = torch.tensor(crystal.positions, device=dev, requires_grad=True)
-    vectors = x[src] - x[dst] - torch.as_tensor(plan.S @ crystal.cell, device=dev)
-    states = [_check(embedding.detach(), plan.n).requires_grad_()]
-    for k in range(1, plan.depth + 1):
-        y = update(k, slice(None), states[-1], vectors, edges, plan.n)
-        states.append(_check(y, plan.n))
-    if states[-1].shape != (plan.n, 1):
-        raise ValueError("last step must give one energy per site")
-    energy = states[-1].sum()
-    if not all(s.requires_grad for s in states[1:]):
-        raise ValueError("a hidden layer is disconnected from the energy")
-    force, *adjoints = torch.autograd.grad(energy, (x, *states[1:]), allow_unused=True)
-    if force is None or any(a is None for a in adjoints):
-        raise ValueError("energy disconnected from positions or a hidden layer")
-    vectors = vectors.detach()
-    return [s.detach() for s in states], adjoints, energy.item(), -force.cpu().numpy(), vectors
-
-
 @torch.enable_grad()
 def grouped_response(crystal, plan, embedding, update, metadata, *, tile, row_batch, group_size):
     """Differentiate all one-hop receiver functions with shared row seeds."""
@@ -125,11 +65,11 @@ def grouped_response(crystal, plan, embedding, update, metadata, *, tile, row_ba
         for start in range(0, plan.n, group_size):
             group = range(start, min(start + group_size, plan.n))
             u, ids, edge, h, bond = _project(plan, k, group, state, vectors, previous)
-            y = _check(update(k, ids, h, bond, edge, len(group)), len(group))
+            y = check_features(update(k, ids, h, bond, edge, len(group)), len(group))
             pairs = [tuple(torch.as_tensor(x, device=dev) for x in plan.pairs(k, i)) for i in group]
             adj = adjoint[group.start : group.stop]
             batch = min(tile, row_batch) if row_batch is not None else None
-            result = _contract(y, u, adj, next_layer is not None, batch)
+            result = contract_rows(y, u, adj, next_layer is not None, batch)
             for lo, hi, derivatives in result:
                 if next_layer is not None:
                     next_layer[group.start : group.stop, lo:hi] = derivatives[1].transpose(0, 1)
@@ -142,14 +82,11 @@ def grouped_response(crystal, plan, embedding, update, metadata, *, tile, row_ba
                             derivatives[0][: end - lo, j, : len(right)],
                         )
         previous = next_layer
-    r, b = acc.finish()
-    meta = dict(
+    return acc.result(
+        crystal,
         metadata,
-        energy_eV=energy,
-        dtype="float64",
-        plan=plan.cost(),
+        energy,
+        forces,
+        row_batch=row_batch,
         derivative="independent receiver groups with shared Cartesian seeds",
     )
-    if row_batch is not None:
-        meta.update(row_batch=row_batch, row_engine="vmap")
-    return IFCs(crystal, r, b, meta, forces)

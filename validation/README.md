@@ -2,6 +2,8 @@
 
 The [report](../REPORT.md) explains the image chain rule and the numerical controls. All commands here run from the calculator root. The v0.4.0 experiments promote the angular constants stored with each model. [Historical 0.1 results](legacy.md) use the legacy TACE convention.
 
+See the [v0.6.1 refactor comparison](REFACTOR.md) for the paired CPU and CUDA build checks, memory measurements and test coverage.
+
 ## Offline checks
 
 Install the base package from the [quick start](../README.md#try-the-solver-without-a-checkpoint). Run these commands in the checkout or extracted source distribution. No checkpoint, PyTorch, network connection or additional data directory is needed.

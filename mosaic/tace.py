@@ -34,7 +34,7 @@ def _load(checkpoint, device):
     import torch
 
     _environment()
-    from ._trained import model_source
+    from ._weights import model_source
 
     with model_source(checkpoint, "tace", sha256=None, trust_checkpoint=False) as (source, digest):
         if digest != CHECKPOINT:

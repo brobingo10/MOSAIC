@@ -14,8 +14,8 @@ intermediate feature vector.
 import numpy as np
 import torch
 
+from ._derivatives import directions, partials
 from ._images import ImageAccumulator
-from .ifc import IFCs
 
 
 class _Field:
@@ -82,54 +82,6 @@ def _addresses(domain, index, shifted, offset, width, device, *, gather=False):
                 raise RuntimeError("missing image in field scatter")
             result[e, : len(dest)] = starts[i] + indices
     return torch.as_tensor(result, device=device)
-
-
-def _gradient(y, x, adj):
-    """Row pullback with a differentiable copy of the incoming adjoint."""
-    a = adj.detach().requires_grad_()
-    anchor = 0 * (x.square().sum() + x.sum() * a.sum())
-    (g,) = torch.autograd.grad((a * y).sum() + anchor, x, create_graph=True)
-    return g, a
-
-
-def _directions(y, x, adj):
-    """Return a batched map taking each row's tangents to H dx and J dx."""
-    g, a = _gradient(y, x, adj)
-
-    def pull(seed):
-        return torch.autograd.grad(g, (x, a), seed, retain_graph=True)
-
-    return torch.vmap(pull, in_dims=1, out_dims=(1, 1))
-
-
-def _partials(y, x, adj, batch):
-    """Independent-row Jacobian and adjoint-contracted Hessian in feature space."""
-    g, a = _gradient(y, x, adj)
-    g = g.sum(0)
-    width = len(g)
-    if x.is_cuda and width <= 6:
-        # A shared scripted angular basis can already have a cached CUDA
-        # backward which needs concrete storage. At most two bond vectors
-        # are involved in these partials, so use ordinary seeds.
-        result = [
-            torch.autograd.grad(v, (x, a), retain_graph=k + 1 < width) for k, v in enumerate(g)
-        ]
-        h, j = zip(*result, strict=True)
-        return torch.stack(j, 1), torch.stack(h, 1)
-    curvature = x.new_empty((len(x), width, width))
-    jacobian = x.new_empty((len(x), width, y.size(1)))
-    for start in range(0, width, batch):
-        stop = min(width, start + batch)
-        seeds = x.new_zeros((stop - start, width))
-        seeds.diagonal(offset=start).fill_(1)
-
-        def pull(seed, keep=stop < width):
-            return torch.autograd.grad(g, (x, a), seed, retain_graph=keep)
-
-        h, j = torch.vmap(pull)(seeds)
-        curvature[:, start:stop] = h.transpose(0, 1)
-        jacobian[:, start:stop] = j.transpose(0, 1)
-    return jacobian, curvature
 
 
 class _Operation:
@@ -217,9 +169,9 @@ class _Operation:
         direct = self.project and 0 < 3 * width < self.x.size(1)
         if direct:
             tile = min(tile, max(1, batch // 3))
-            push = _directions(self.y, self.x, adj)
+            push = directions(self.y, self.x, adj)
         else:
-            self.jac, curvature = _partials(self.y, self.x, adj, batch)
+            self.jac, curvature = partials(self.y, self.x, adj, batch)
         out = self.output.buffer("delta")
         for rows, iy, ix, dest in self._tiles(self.images, True, tile, joint=direct):
             x = self._gather(ix)
@@ -391,13 +343,11 @@ class Fields:
             acc.add(
                 left, right, x.buffer("variation")[start : start + len(labels)].permute(2, 0, 1)
             )
-        R, blocks = acc.finish()
-        info = dict(
+        return acc.result(
+            crystal,
             metadata,
-            plan=p.cost(),
-            dtype="float64",
-            energy_eV=energy.item(),
+            energy.item(),
+            -gradient.cpu().numpy(),
             derivative="primitive local Jacobians and translated adjoint variations",
             projected_fields=sum(bool(op.project) for op in self.ops),
         )
-        return IFCs(crystal, R, blocks, info, -gradient.cpu().numpy())

@@ -4,8 +4,8 @@ from copy import copy
 
 import torch
 
-from ._trained import TrainedBackend, default_dtype, model_source
-from ._weights import restore
+from ._trained import TrainedBackend, default_dtype
+from ._weights import model_source, restore
 
 
 def _from_config(config, state):
@@ -49,6 +49,7 @@ class SchNet(TrainedBackend):
     dependencies = ()
     affine = True
     field_program = "schnet"
+    neighbor_limit_name = "SchNet max_num_neighbors"
 
     def __init__(
         self,
@@ -90,11 +91,10 @@ class SchNet(TrainedBackend):
         self.max_neighbors = net.interaction_graph.max_num_neighbors
         self._prepare(net)
 
-    def _support(self, crystal):
-        support, gap = super()._support(crystal)
-        if support.degree > self.max_neighbors:
-            raise ValueError("SchNet max_num_neighbors would truncate the periodic radius graph")
-        return support, gap
+    def _message_steps(self):
+        from ._portable import _SchNetStep
+
+        return [_SchNetStep(self.model, k) for k in range(self.depth)]
 
     def _inputs(self, types):
         m = self.model

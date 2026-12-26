@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mosaic-ifc"
-version = "0.6.0"
+version = "0.6.1"
 description = "Image-resolved harmonic force constants and phonons for periodic local potentials"
 readme = "README.md"
 license = "MIT"
@@ -14,7 +14,7 @@ dependencies = ["numpy>=1.26"]
 
 [project.urls]
 Repository = "https://github.com/brobingo10/MOSAIC"
-"Validation" = "https://github.com/brobingo10/MOSAIC/blob/v0.6.0/validation/README.md"
+"Validation" = "https://github.com/brobingo10/MOSAIC/blob/v0.6.1/validation/README.md"
 
 [project.optional-dependencies]
 local = ["torch>=2.4", "ase>=3.23"]

@@ -81,6 +81,13 @@ The solver and version 1 file layout remain unchanged. To select a trained adapt
 3. [ImageAccumulator](mosaic/_images.py) scatters ordered rows into a common FP64 grid. The default retains unsymmetrized derivatives. The specialized TACE implementation encodes some cross terms once with doubled coefficients. It explicitly requests polarization of this quadratic form when finishing the grid. This is specific to the representation of those terms. Neither path enforces the acoustic sum rule.
 4. `IFCs` validates the completed result, supplies all phases and mass factors, and writes the same archive for every backend. Keep model identifiers, hashes and precision settings with the table. [The independent validation protocol](validation/README.md) applies equally to new adapters.
 
+### Adding a trained adapter or differentiation strategy
+
+- For a new native family, add a row in [the adapter table](mosaic/_registry.py) and a module named for its key. The table supplies the lazy class lookup, backend-specific option ownership and named default engine. Detection and file authorization stay separate in [checkpoints.py](mosaic/checkpoints.py). A fingerprint only suggests a family. Add digest pins only for independently verified files.
+- In the adapter, use [model_source and restore](mosaic/_weights.py) for the private model or authorized snapshot. Check the native configuration and complete energy path before exposing a receiver or site energy. Provide an independent `reference(atoms)` for validation. Existing whole-graph and receiver programs can also use the [graph contract](COMPATIBILITY.md#local-pytorch-models).
+- Both `plan` and `build` call [select](mosaic/_strategy.py). Keep eligibility checks, automatic thresholds and row budgets there. A selected strategy carries the translated graph when needed. Only its serializable metadata goes into the plan and archive.
+- For another differentiation method, implement the kernel and connect it to [the dispatcher](mosaic/_engines.py). List a user-selectable name in `ENGINES`. Share [autograd primitives](mosaic/_derivatives.py) and [ordered image accumulation](mosaic/_images.py) where applicable. Check forced and automatic choices against the independent energy on the same structure. A failed derivative must propagate to the caller.
+
 ### Contract for trained local energy networks
 
 [TrainedBackend](mosaic/_trained.py) owns model preparation, element coverage, graph construction, provenance and the call into the shared derivative engine. A subclass validates the entire energy path, sets the map from atomic numbers to model indices, the cutoff and the number of one-hop interactions. An optional ordered cutoff table is indexed by central and neighboring atomic numbers. The cutoff check is per edge, before converting the native edge orientation.
@@ -148,7 +155,7 @@ The output uses the existing archive convention. A requested specialization reco
 
 ## Automatic differentiation
 
-Automatic loading keeps the v1 file and all Fourier conventions. The [planner](mosaic/_trained.py) chooses a representation from the validated energy, graph support, device and sizes of the intermediate derivatives. Its batch limits and size thresholds affect work and memory. They never truncate the set of contributing images. See the [interface guide](COMPATIBILITY.md#efficient-derivatives) for manual choices.
+Automatic loading keeps the v1 file and all Fourier conventions. The [planner](mosaic/_strategy.py) chooses a representation from the validated energy, graph support, device and sizes of the intermediate derivatives. Its batch limits and size thresholds affect work and memory. They never truncate the set of contributing images. See the [interface guide](COMPATIBILITY.md#efficient-derivatives) for manual choices.
 
 ### Finite translated graph
 

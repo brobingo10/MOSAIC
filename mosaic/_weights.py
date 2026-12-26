@@ -1,14 +1,89 @@
 """Turn trusted training containers into exact, private eager models."""
 
+import hashlib
 import io
 import json
+import pickle
+import sys
 from collections.abc import Mapping
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from copy import deepcopy
+from zipfile import BadZipFile
 
 import torch
 
-from ._trained import _state_digest, _tensor_digest
-from .checkpoints import _HEADER, _WEIGHTS, _File, _unwrap
+from .checkpoints import _HEADER, _WEIGHTS, _choose, _File, _snapshot, _unwrap, identify
+
+
+def _state_digest(model):
+    """Hash named tensors of a live model, before any dtype promotion."""
+    return _tensor_digest(model.state_dict())
+
+
+def _tensor_digest(state):
+    h = hashlib.sha256()
+    for name, value in sorted(state.items()):
+        if not isinstance(value, torch.Tensor) or value.layout != torch.strided:
+            raise ValueError("expected a model state of dense tensors")
+        header = json.dumps([name, str(value.dtype), list(value.shape)], separators=(",", ":"))
+        h.update(header.encode("utf8") + b"\0")
+        h.update(value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy())
+    return h.hexdigest()
+
+
+@contextmanager
+def model_source(checkpoint, backend, *, sha256, trust_checkpoint):
+    """Run native imports and constructors on a private, authorized snapshot."""
+    if type(trust_checkpoint) is not bool:
+        raise ValueError("trust_checkpoint must be a boolean")
+    if isinstance(checkpoint, torch.nn.Module):
+        if sha256 is not None or trust_checkpoint:
+            raise ValueError("sha256 and trust_checkpoint apply only to files")
+        with torch.random.fork_rng(devices=[]), redirect_stdout(sys.stderr):
+            module = deepcopy(checkpoint)
+            yield module, _state_digest(module)
+        return
+    if isinstance(checkpoint, _File):
+        if checkpoint.backend != backend:
+            raise ValueError("inconsistent checkpoint backend")
+        context = nullcontext(checkpoint)
+    else:
+        context = _snapshot(checkpoint, backend, sha256=sha256, trust_checkpoint=trust_checkpoint)
+    with context as source, torch.random.fork_rng(devices=[]), redirect_stdout(sys.stderr):
+        try:
+            yield source, source.info["sha256"]
+        except (pickle.UnpicklingError, EOFError, BadZipFile) as exc:
+            raise ValueError(f"could not read a native {backend} checkpoint") from exc
+
+
+def identify_module(source):
+    """Resolve class-level metadata once, only after file authorization."""
+    with model_source(source, "auto", sha256=None, trust_checkpoint=False):
+        payload = unpack(source)
+        if not isinstance(payload, torch.nn.Module):
+            raise TypeError("cannot identify the stored model")
+        source.backend = _choose(identify(model=payload))
+        if source.backend == "tace":
+            raise ValueError("TACE requires the pinned checkpoint")
+        source.module = payload
+
+
+def provenance(checkpoint):
+    """Keep the conversion record shared while the native loader fills it."""
+    if isinstance(checkpoint, torch.nn.Module):
+        return {"checkpoint_format": "live"}, "state_dict"
+    if not isinstance(checkpoint, _File):
+        return {}, "file"
+    source = {
+        "checkpoint_format": checkpoint.info["format"],
+        "conversion": checkpoint.conversion,
+    }
+    if checkpoint.state is not None:
+        return source, "state_dict"
+    if checkpoint.info.get("sha256_kind") == "bundle":
+        source["weight_files"] = list(checkpoint.info["weight_files"])
+        return source, "bundle"
+    return source, "file"
 
 
 def _state(data):

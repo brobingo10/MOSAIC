@@ -1,24 +1,17 @@
-"""Shared checkpoint handling and image construction for local PyTorch models."""
+"""Shared model preparation and periodic support for local PyTorch adapters."""
 
-import hashlib
-import json
 import math
-import pickle
-import sys
-from contextlib import contextmanager, nullcontext, redirect_stdout
-from copy import deepcopy
+from contextlib import contextmanager
 from importlib.metadata import version
 from itertools import chain
-from zipfile import BadZipFile
 
 import numpy as np
 import torch
 
-from ._graph import GraphLimit, Neighborhood, graph_response
-from ._response import image_response
+from ._engines import differentiate
+from ._strategy import requested_engine, requires_signature, select
 from ._support import Support, periodic_graph
-from .backends import ENGINES
-from .checkpoints import _File, _snapshot
+from ._weights import provenance
 from .ifc import Crystal, IFCs
 
 
@@ -61,53 +54,6 @@ def state_signature(model):
     return modules, tensors
 
 
-def _state_digest(model):
-    """Hash named tensors of a live model, before any dtype promotion."""
-    return _tensor_digest(model.state_dict())
-
-
-def _tensor_digest(state):
-    h = hashlib.sha256()
-    for name, value in sorted(state.items()):
-        if not isinstance(value, torch.Tensor) or value.layout != torch.strided:
-            raise ValueError("expected a model state of dense tensors")
-        header = json.dumps([name, str(value.dtype), list(value.shape)], separators=(",", ":"))
-        h.update(header.encode("utf8") + b"\0")
-        h.update(value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy())
-    return h.hexdigest()
-
-
-@contextmanager
-def model_source(checkpoint, backend, *, sha256, trust_checkpoint):
-    """Run native imports and constructors on a private, authorized snapshot."""
-    if type(trust_checkpoint) is not bool:
-        raise ValueError("trust_checkpoint must be a boolean")
-    if isinstance(checkpoint, torch.nn.Module):
-        if sha256 is not None or trust_checkpoint:
-            raise ValueError("sha256 and trust_checkpoint apply only to files")
-        with torch.random.fork_rng(devices=[]), redirect_stdout(sys.stderr):
-            module = deepcopy(checkpoint)
-            yield module, _state_digest(module)
-        return
-    if isinstance(checkpoint, _File):
-        if checkpoint.backend != backend:
-            raise ValueError("inconsistent checkpoint backend")
-        context = nullcontext(checkpoint)
-    else:
-        context = _snapshot(checkpoint, backend, sha256=sha256, trust_checkpoint=trust_checkpoint)
-    with context as source, torch.random.fork_rng(devices=[]), redirect_stdout(sys.stderr):
-        try:
-            yield source, source.info["sha256"]
-        except (pickle.UnpicklingError, EOFError, BadZipFile) as exc:
-            raise ValueError(f"could not read a native {backend} checkpoint") from exc
-
-
-def incoming_edges(sites):
-    """Center first, one private sender slot for every edge, including self-images."""
-    j = torch.arange(1, len(sites), device=sites.device)
-    return torch.stack((torch.zeros_like(j), j))
-
-
 class TrainedBackend:
     """A local model with fixed node attributes and native one-hop receiver steps."""
 
@@ -128,33 +74,15 @@ class TrainedBackend:
     primitive_energy = None  # separate value for a local model returning one scalar
     affine = False
     field_program = None
+    product_layout = None
+    angle_cutoff = None
+    max_neighbors = None
+    neighbor_limit_name = "max_neighbors"
     dependencies = ("e3nn",)
 
     def __init__(self, checkpoint, *, device, tile, row_batch=None, engine=None):
-        if engine is None:
-            engine = "projected" if self.name in ("mace", "sevennet", "nequip") else "auto"
-        if engine not in ENGINES:
-            raise ValueError(f"unknown engine {engine!r}, choose from {ENGINES}")
-        if engine == "product" and self.name not in ("mace", "graph"):
-            raise ValueError("product requires a polynomial MACE model")
-        if self.graph_only and engine not in ("auto", "graph", "fields"):
-            raise ValueError(f"{self.name} requires the graph engine")
-        self.engine = engine
-        self.source = {}
-        if isinstance(checkpoint, _File):
-            self.source = {
-                "checkpoint_format": checkpoint.info["format"],
-                "conversion": checkpoint.conversion,
-            }
-        elif isinstance(checkpoint, torch.nn.Module):
-            self.source = {"checkpoint_format": "live"}
-        self.digest_kind = "state_dict" if isinstance(checkpoint, torch.nn.Module) else "file"
-        if isinstance(checkpoint, _File):
-            if checkpoint.state is not None:
-                self.digest_kind = "state_dict"
-            elif checkpoint.info.get("sha256_kind") == "bundle":
-                self.digest_kind = "bundle"
-                self.source["weight_files"] = list(checkpoint.info["weight_files"])
+        self.engine = requested_engine(self, engine)
+        self.source, self.digest_kind = provenance(checkpoint)
         if type(tile) is not int or tile <= 0:
             raise ValueError("tile must be a positive integer")
         self.device = torch.device(device)
@@ -166,7 +94,7 @@ class TrainedBackend:
         if (
             row_batch is not None
             and self.device.type != "cpu"
-            and engine not in ("graph", "edge", "grouped")
+            and self.engine not in ("graph", "edge", "grouped")
         ):
             raise ValueError("explicit row_batch on auto or projected engines requires a CPU")
         self.row_batch = row_batch
@@ -192,14 +120,10 @@ class TrainedBackend:
             ):
                 raise ValueError(f"nonfinite checkpoint tensor {key}")
 
-        if self.affine and self.engine in ("auto", "edge"):
-            self._frozen = state_signature(self.model)
-        elif self.engine == "edge":
-            raise ValueError("edge requires a supported affine message network")
-        if self.field_program and self.engine in ("auto", "fields"):
-            self._field_state = state_signature(self.model)
-        elif self.engine == "fields":
-            raise ValueError("fields requires a local field program")
+        self._frozen = state_signature(self.model) if requires_signature(self) else None
+
+    def _intact(self):
+        return self._frozen is not None and self._frozen == state_signature(self.model)
 
     def _support(self, crystal):
         missing = set(map(int, crystal.numbers)) - self.species.keys()
@@ -226,6 +150,12 @@ class TrainedBackend:
         support = Support(
             len(crystal), i, j, shift, self.depth, allow_empty_receivers=not self.requires_neighbors
         )
+        if self.max_neighbors is not None and support.degree > self.max_neighbors:
+            raise ValueError(f"{self.neighbor_limit_name} would truncate the periodic radius graph")
+        if self.angle_cutoff is not None:
+            from ._bonds import bond_gap
+
+            gap = bond_gap(crystal, support, gap, self.angle_cutoff)
         return support, gap
 
     def _details(self):
@@ -236,9 +166,11 @@ class TrainedBackend:
         raise NotImplementedError
 
     def _affine_steps(self, types):
-        from ._portable import affine_steps
+        return types, self._message_steps()
 
-        return types, affine_steps(self)
+    def _message_steps(self):
+        """Native affine adapters share these pre/finish modules with the exporter."""
+        raise NotImplementedError
 
     def _site_energies(self, types, edges, vectors, graph):
         # Only receivers leading to a root are needed at the next step.
@@ -270,122 +202,14 @@ class TrainedBackend:
             parameters=sum(p.numel() for p in self.model.parameters()),
         )
 
-    def _strategy(self, support):
-        """Choose a tape before differentiation. A numerical failure is always an error."""
-        mode = self.engine
-        cpu = self.device.type == "cpu"
-        auto = mode == "auto"
-        details = {}
-        if self.field_program and mode in ("auto", "fields"):
-            intact = self._field_state is not None and self._field_state == state_signature(
-                self.model
-            )
-            if not auto and not intact:
-                raise ValueError("fields requires an unmodified model")
-            if intact and (not auto or self._use_fields(support)):
-                return None, {
-                    "engine": "fields",
-                    "derivative_batch": None,
-                    "field_program": self.field_program,
-                    "feature_batch": 32 if cpu else 64,
-                    "engine_reason": "local partials shared across input images",
-                }
-        if self.graph_only:
-            mode = "graph"
-            details["engine_reason"] = "whole-graph energy"
-        if (
-            mode in ("auto", "edge")
-            and self.affine
-            and (self._frozen is None or self._frozen != state_signature(self.model))
-        ):
-            if mode == "edge":
-                raise ValueError("edge requires an unmodified model")
-            details["engine_reason"] = "modified or instrumented model"
-            mode = "projected"
-
-        # Small graphs can share a single tape across the primitive rows.
-        # Bound exploration before allocating any translated model tensors.
-        graph = None
-        heavy = False
-        if mode == "graph":
-            graph = Neighborhood(support, induced=self.graph_only)
-        if mode == "auto":
-            parameters = sum(p.numel() for p in self.model.parameters())
-            small = parameters < 50000
-            # Even a few hundred translated bonds can require several
-            # GiB of saved activations for a deep equivariant network.
-            heavy = parameters > 20_000_000 and support.depth >= 5
-            if (support.n <= 4 and (small or not cpu) and not heavy) or (
-                support.n == 1 and support.degree <= 2 and support.depth <= 2
-            ):
-                try:
-                    graph = Neighborhood(support, edge_limit=512 if small or not cpu else 256)
-                    mode = "graph"
-                    details["engine_reason"] = "small translated graph"
-                except GraphLimit:
-                    pass
-
-        # The edge pullback transports the previous support through all
-        # bonds. Limit its largest padded gather on large/irregular cells.
-        previous = max(support.counts[-2])
-        if mode == "auto":
-            work = previous * len(support.src)
-            # For small CUDA workloads batch the whole update, avoiding
-            # the fixed cost of separate geometry and feature pullbacks.
-            few = not cpu and support.n <= 8 and work <= 1024 and max(support.counts[-1]) <= 32
-            if self.affine and support.degree and work <= 2**20 and not few:
-                mode = "edge"
-                details["engine_reason"] = "affine sender and local nonlinearity"
-            else:
-                mode = "grouped"
-                details["engine_reason"] = "independent receiver groups"
-        if mode == "grouped":
-            slots = previous * (1 + support.degree)
-            group = min(support.n, 8, max(1, 32768 // slots))
-            if auto and group == 1 and support.n > 1:
-                mode = "projected"
-                details["engine_reason"] = "large sender gather"
-            else:
-                details["receiver_group"] = group
-
-        if graph is not None:
-            details.update(graph.cost())
-        batch = self.row_batch
-        if batch is None and mode == "edge":
-            batch = 4 if cpu else 16
-            if auto and previous > 64:
-                batch = min(16 if cpu else 32, max(1, 4096 // (support.n + len(support.src))))
-        if batch is None and heavy and mode == "grouped":
-            limit = max(1, (64 if cpu else 256) // (group * (1 + support.degree)))
-            batch = min(8 if cpu else 48, max(support.counts[-1]), limit)
-        if auto and cpu and batch is None and not self.graph_only:
-            if graph is not None:
-                batch = min(support.n, 4)
-            else:
-                batch = min(4, max(1, 64 // (support.degree + 1)))
-        if not cpu and batch is None:
-            if graph is not None:
-                # Small disjoint copies avoid vmap through a scripted
-                # backward. Limit duplication of the translated tape.
-                budget = 2048 // max(1, len(graph.edges), len(graph.atoms))
-                if budget:
-                    batch = min(support.n, 4, budget)
-            elif auto and mode == "grouped":
-                batch = min(16, max(1, 4096 // (slots * group)))
-        if batch is not None:
-            batch = min(self.tile, batch)
-            if graph is not None:
-                batch = min(batch, support.n)
-                details["row_engine"] = "vmap" if cpu else "copies"
-            elif mode == "grouped":
-                details["row_engine"] = "vmap"
-        return graph, dict(details, engine=mode, derivative_batch=batch)
-
     def plan(self, crystal: Crystal):
         support, gap = self._support(crystal)
-        _, strategy = self._strategy(support)
+        strategy = select(self, support)
         return dict(
-            support.cost(), cutoff_gap_A_capped=gap, architecture=self.describe(), **strategy
+            support.cost(),
+            cutoff_gap_A_capped=gap,
+            architecture=self.describe(),
+            **strategy.metadata(),
         )
 
     def build(self, crystal: Crystal) -> IFCs:
@@ -402,85 +226,20 @@ class TrainedBackend:
             cutoff_gap_A_capped=gap,
         )
         with default_dtype(torch.float64):
-            graph, strategy = self._strategy(support)
-            meta.update(strategy)
-            # CUDA's profiling executor can fuse a scripted backward after
-            # warm-up and request a storage pointer for a vmap BatchedTensor.
-            # Run scripted batched derivatives through the ordinary executor.
-            scripting = self.device.type == "cuda" and strategy["engine"] in (
-                "edge",
-                "grouped",
-                "graph",
-                "fields",
-            )
-            with torch.jit.optimized_execution(False) if scripting else nullcontext():
-                return self._build_on_support(crystal, support, types, meta, graph)
+            strategy = select(self, support)
+            return differentiate(self, crystal, support, types, meta, strategy)
 
-    def _build_on_support(self, crystal, support, types, meta, graph):
-        batch = meta["derivative_batch"]
-        if meta["engine"] == "fields":
-            return self._build_fields(crystal, support, types, meta)
-        if graph is not None:
-            return graph_response(
-                crystal,
-                support,
-                graph,
-                types,
-                self._site_energies,
-                meta,
-                tile=self.tile,
-                row_batch=batch,
-                primitive=self.primitive_energy,
-            )
-        embedding, update = self._inputs(types)
 
-        if meta["engine"] == "edge":
-            from ._edge import edge_response
+class BondEnergy(TrainedBackend):
+    """Whole-graph energy with an angle graph over pairs of short bonds."""
 
-            return edge_response(
-                crystal,
-                support,
-                embedding,
-                update,
-                self._affine_steps(types),
-                meta,
-                tile=self.tile,
-                row_batch=batch,
-            )
+    graph_only = True
 
-        if meta["engine"] == "grouped":
-            from ._grouped import grouped_response
+    def _site_energies(self, types, edges, vectors, graph):
+        from ._bonds import bond_inputs
 
-            return grouped_response(
-                crystal,
-                support,
-                embedding,
-                update,
-                meta,
-                tile=self.tile,
-                row_batch=batch,
-                group_size=meta["receiver_group"],
-            )
-
-        def step(k, sites, state, vectors):
-            return update(k, sites, state, vectors, incoming_edges(sites), 1)[0]
-
-        return image_response(
-            crystal, support, embedding, step, meta, tile=self.tile, row_batch=batch
-        )
-
-    def _use_fields(self, support):
-        if self.field_program in ("chgnet", "mattersim"):
-            work = support.total[-1] * support.degree
-            if self.device.type == "cpu":
-                return work > 400
-            return work > 1200
-        return max(support.counts[-1]) > 192
-
-    def _build_fields(self, crystal, support, types, meta):
-        from ._field_programs import field_response
-
-        return field_response(self, crystal, support, types, meta)
+        bonds = bond_inputs(graph.links, vectors, self.angle_cutoff)
+        return self._evaluate(types, edges, vectors, *bonds)[: graph.roots]
 
 
 class ReceiverLayers(TrainedBackend):

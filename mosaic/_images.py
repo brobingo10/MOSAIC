@@ -3,6 +3,8 @@
 import numpy as np
 import torch
 
+from .ifc import IFCs
+
 
 class ImageAccumulator:
     """Exact support box, padded with zeros. No use of minimum images."""
@@ -40,3 +42,29 @@ class ImageAccumulator:
         if not np.array_equal(R, -R[::-1]):
             raise ValueError("image inversion failed")
         return R, B.cpu().numpy()
+
+    def result(
+        self,
+        crystal,
+        metadata,
+        energy,
+        forces,
+        *,
+        derivative,
+        row_batch=None,
+        row_engine="vmap",
+        **details,
+    ):
+        """Finalize a raw ordered table with the common FP64 solver metadata."""
+        shifts, blocks = self.finish()
+        meta = dict(
+            metadata,
+            energy_eV=energy,
+            dtype="float64",
+            plan=self.plan.cost(),
+            derivative=derivative,
+            **details,
+        )
+        if row_batch is not None:
+            meta.update(row_batch=row_batch, row_engine=row_engine)
+        return IFCs(crystal, shifts, blocks, meta, forces)

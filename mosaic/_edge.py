@@ -12,10 +12,9 @@ import numpy as np
 import torch
 from torch.autograd import grad
 
-from ._grouped import _check, _contract, primal
+from ._derivatives import check_features, contract_rows, directions, partials, primal
 from ._images import ImageAccumulator
 from ._linear import tangent_action
-from .ifc import IFCs
 
 
 def _geometry(dr, inputs):
@@ -203,22 +202,18 @@ def _site_projection(
     else:
         x = z.requires_grad_()
         y = step.finish(types, x, old)
-    y = _check(y, n)
+    y = check_features(y, n)
     next_state = None if final else y.new_zeros(n, 3 * width, y.size(1))
     # Seeds are independent across sites. Keep large feature spaces in
     # directional form. Otherwise evaluate the full local maps just once.
     if 3 * width > x.size(1) and n * x.size(1) * (x.size(1) + y.size(1)) <= 2**25:
-        from ._fields import _partials
-
-        jac, curvature = _partials(y, x, adjoint, min(96, 3 * batch))
+        jac, curvature = partials(y, x, adjoint, min(96, 3 * batch))
         if not final:
             torch.bmm(U, jac, out=next_state)
         hv = torch.bmm(U, curvature)
         chunk = min(tile, max(1, 2**18 // width))
     else:
-        from ._fields import _directions
-
-        pull = _directions(y, x, adjoint)
+        pull = directions(y, x, adjoint)
         hv = None
         chunk = batch
 
@@ -271,7 +266,7 @@ def edge_response(crystal, plan, embedding, update, split, metadata, *, tile, ro
         values = torch.cat((pre[:n], messages))
         z = pre[:n].detach().index_add(0, dst, messages.detach()).requires_grad_()
         skip = old.detach().requires_grad_()
-        y = _check(step.finish(types, z, skip), n)
+        y = check_features(step.finish(types, z, skip), n)
         if pair is not None:
             if k != plan.depth:
                 raise ValueError("edge engine requires terminal pair energy")
@@ -339,9 +334,9 @@ def edge_response(crystal, plan, embedding, update, split, metadata, *, tile, ro
         residual = old
         if prev is not None:
             residual = old + torch.bmm(du[:, :, : prev.size(1)], prev).squeeze(1)
-        out = _check(step.finish(types, z, residual), n)
+        out = check_features(step.finish(types, z, residual), n)
         prev = None if k == plan.depth else out.new_zeros(n, 3 * width, out.size(1))
-        for lo, hi, derivatives in _contract(out, u, adjoint, prev is not None, batch):
+        for lo, hi, derivatives in contract_rows(out, u, adjoint, prev is not None, batch):
             for i, count in enumerate(plan.counts[k]):
                 end = min(hi, 3 * count)
                 if end > lo:
@@ -353,13 +348,11 @@ def edge_response(crystal, plan, embedding, update, split, metadata, *, tile, ro
                         derivatives[0][: end - lo, i, :count],
                     )
 
-    R, blocks = acc.finish()
-    meta = dict(
+    return acc.result(
+        crystal,
         metadata,
-        energy_eV=energy,
-        dtype="float64",
-        plan=plan.cost(),
+        energy,
+        forces,
         tangent_layers=tangent_layers,
         derivative="affine edge transport and projected site curvature",
     )
-    return IFCs(crystal, R, blocks, meta, forces)

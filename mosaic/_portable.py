@@ -347,17 +347,6 @@ class _SchNetStep(nn.Module):
         return self.finish(types[:count], z[:count], h[:count])
 
 
-def affine_steps(backend):
-    """The native edge engine and the portable graph use the same layer partition."""
-    if backend.name == "nequip":
-        return [_NQConvolution(backend, k) for k in range(backend.depth)]
-    if backend.name == "sevennet":
-        return [_SevenStep(backend, k) for k in range(backend.depth)]
-    if backend.name == "schnet":
-        return [_SchNetStep(backend.model, k) for k in range(backend.depth)]
-    raise ValueError("unavailable affine step adapter")
-
-
 class _TracedStep(nn.Module):
     """Pass the receiver prefix as a tensor with a runtime length to a traced layer."""
 
@@ -441,13 +430,15 @@ def program(backend):
         steps = [_MaceStep(m, k, backend.head_index) for k in layers]
     elif backend.name == "nequip":
         embedding = _NQEmbedding(backend.embed)
-        steps = affine_steps(backend) if backend.affine else [_NQStep(backend, k) for k in layers]
+        steps = (
+            backend._message_steps() if backend.affine else [_NQStep(backend, k) for k in layers]
+        )
     elif backend.name == "sevennet":
         embedding = _SevenEmbedding(m, backend.modal)
-        steps = affine_steps(backend)
+        steps = backend._message_steps()
     elif backend.name == "schnet":
         embedding = m.embedding
-        steps = affine_steps(backend)
+        steps = backend._message_steps()
     else:
         raise ValueError(f"portable layer export unavailable for {backend.name}")
     result = deepcopy(Program(backend.species, embedding, steps)).cpu().eval()

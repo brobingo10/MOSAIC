@@ -4,27 +4,13 @@ import hashlib
 import json
 import os
 from collections.abc import Mapping
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from importlib import import_module
 from pathlib import Path
 
+from ._registry import ADAPTERS, BACKENDS, ENGINES, OPTION_OWNER
 from .checkpoints import _choose, _snapshot, _unwrap, identify
 from .ifc import Backend, Crystal
-
-_CLASSES = {
-    "tace": "TACE",
-    "mace": "MACE",
-    "nequip": "NequIP",
-    "sevennet": "SevenNet",
-    "chgnet": "CHGNet",
-    "mattersim": "MatterSim",
-    "tece": "TECE",
-    "prophet": "Prophet",
-    "schnet": "SchNet",
-    "graph": "GraphModel",
-}
-BACKENDS = tuple(_CLASSES)
-ENGINES = ("auto", "projected", "grouped", "graph", "edge", "product", "fields")
 
 
 def _environment(name):
@@ -59,16 +45,7 @@ def _check_options(name, options):
         raise ValueError(f"unknown engine, choose from {ENGINES}")
     if name == "auto":
         return
-    if "spec" in options and name != "graph":
-        raise ValueError("spec requires the graph backend")
-    for option, family in (
-        ("head", "mace"),
-        ("mace_fast", "mace"),
-        ("modal", "sevennet"),
-        ("model_key", "nequip"),
-        ("species_map", "nequip"),
-        ("convention", "tace"),
-    ):
+    for option, family in OPTION_OWNER.items():
         if option in options and name != family:
             raise ValueError(f"{option} requires the {family} backend")
     if name == "tace" and "row_batch" in options:
@@ -80,13 +57,97 @@ def _construct(name, source, options):
     if name == "tace" and options.pop("engine", "auto") != "auto":
         raise ValueError("TACE uses its dedicated engine")
     try:
-        cls = getattr(import_module(f".{name}", __package__), _CLASSES[name])
+        cls = getattr(import_module(f".{name}", __package__), ADAPTERS[name].class_name)
         return cls(source, **options)
     except (ImportError, ModuleNotFoundError) as exc:
-        extra = "tace" if name == "tece" else name
+        extra = ADAPTERS[name].extra or name
         raise ImportError(
             f"{name} requires the appropriate mosaic-ifc[{extra}] environment. {exc}"
         ) from exc
+
+
+def _normalize(name, checkpoint, model):
+    """Resolve the positional name, path, state dictionary or native module."""
+    if isinstance(name, (Mapping, os.PathLike)) or (
+        isinstance(name, str)
+        and name not in (*BACKENDS, "auto")
+        and Path(name).expanduser().exists()
+    ):
+        if checkpoint is not None:
+            raise ValueError("provide only one checkpoint")
+        return "auto", name, model
+    if not isinstance(name, str):
+        if model is not None:
+            raise ValueError("provide only one model")
+        return "auto", checkpoint, name
+    return name, checkpoint, model
+
+
+def _checkpoint(name, checkpoint, sha256, trust_checkpoint):
+    """Keep the private snapshot alive until the adapter has consumed it."""
+    if checkpoint is None:
+        checkpoint = _environment(name)
+    if isinstance(checkpoint, Mapping):
+        if sha256 is not None or trust_checkpoint is not False:
+            raise ValueError("sha256 and trust_checkpoint apply only to files")
+        from ._weights import memory_state
+
+        info = identify(checkpoint)
+        return nullcontext(
+            memory_state(checkpoint, _choose(info) if name == "auto" else name, info)
+        )
+    return _snapshot(checkpoint, name, sha256=sha256, trust_checkpoint=trust_checkpoint)
+
+
+@contextmanager
+def _source(name, checkpoint, model, template, config, sha256, trust_checkpoint):
+    """Resolve the family and attach any external architecture before construction."""
+    if model is not None:
+        if name == "tace":
+            raise ValueError("TACE requires the pinned checkpoint")
+        if checkpoint is not None or config is not None or template is not None:
+            raise ValueError("supply either model or checkpoint with its architecture")
+        from torch.nn import Module
+
+        if not isinstance(model, Module):
+            raise TypeError("model must be the native PyTorch module with its trained weights")
+        if sha256 is not None or trust_checkpoint is not False:
+            raise ValueError("sha256 and trust_checkpoint apply only to files")
+        model = _unwrap(model)
+        if name == "auto":
+            name = _choose(identify(model=model))
+        yield name, model
+        return
+
+    if template is not None:
+        from torch.nn import Module
+
+        if config is not None or not isinstance(template, Module):
+            raise ValueError("template must be a native PyTorch module without a separate config")
+        template = _unwrap(template)
+        if name == "auto":
+            name = _choose(identify(model=template))
+    if config is not None and not isinstance(config, dict):
+        config = json.loads(Path(config).expanduser().read_text())
+    if config is not None and (not isinstance(config, dict) or not config):
+        raise ValueError("config must be a nonempty constructor mapping or JSON object")
+    with _checkpoint(name, checkpoint, sha256, trust_checkpoint) as file:
+        if file.backend == "tace" and (
+            config is not None or template is not None or trust_checkpoint
+        ):
+            raise ValueError("TACE requires the pinned checkpoint and its original configuration")
+        file.template = template
+        if config is not None:
+            if file.config is not None:
+                raise ValueError("multiple architecture configurations supplied")
+            file.config = config
+            raw = json.dumps(config, sort_keys=True, allow_nan=False).encode()
+            file.conversion["config_sha256"] = hashlib.sha256(raw).hexdigest()
+        if file.backend == "auto":
+            from ._weights import identify_module
+
+            identify_module(file)
+        yield file.backend, file
 
 
 def load_backend(
@@ -110,98 +171,18 @@ def load_backend(
     original native module as template= or a supported constructor config.
     A template is copied, never mutated. Only load files you trust.
     """
-    if isinstance(name, Mapping):
-        if checkpoint is not None:
-            raise ValueError("provide only one checkpoint")
-        name, checkpoint = "auto", name
-    elif not isinstance(name, (str, os.PathLike)):
-        if model is not None:
-            raise ValueError("provide only one model")
-        name, model = "auto", name
-    if isinstance(name, os.PathLike) or (
-        isinstance(name, str)
-        and name not in (*BACKENDS, "auto")
-        and Path(name).expanduser().exists()
-    ):
-        if checkpoint is not None:
-            raise ValueError("provide only one checkpoint")
-        name, checkpoint = "auto", name
+    name, checkpoint, model = _normalize(name, checkpoint, model)
     _check_options(name, options)
     if name == "auto" and "spec" in options:
         name = "graph"
     options.update(device=device, tile=tile)
-    if name not in ("mace", "sevennet", "nequip", "tace"):
+    if name == "auto":
         options.setdefault("engine", "auto")
-    if model is not None:
-        if name == "tace":
-            raise ValueError("TACE requires the pinned checkpoint")
-        if checkpoint is not None or config is not None or template is not None:
-            raise ValueError("supply either model or checkpoint with its architecture")
-        from torch.nn import Module
-
-        if not isinstance(model, Module):
-            raise TypeError("model must be the native PyTorch module with its trained weights")
-        if sha256 is not None or trust_checkpoint is not False:
-            raise ValueError("sha256 and trust_checkpoint apply only to files")
-        model = _unwrap(model)
-        if name == "auto":
-            name = _choose(identify(model=model))
-        return _construct(name, model, options)
-
-    if template is not None:
-        from torch.nn import Module
-
-        if config is not None or not isinstance(template, Module):
-            raise ValueError("template must be a native PyTorch module without a separate config")
-        template = _unwrap(template)
-        if name == "auto":
-            name = _choose(identify(model=template))
-    if config is not None and not isinstance(config, dict):
-        config = json.loads(Path(config).expanduser().read_text())
-    if config is not None and (not isinstance(config, dict) or not config):
-        raise ValueError("config must be a nonempty constructor mapping or JSON object")
-    if checkpoint is None:
-        checkpoint = _environment(name)
-    if isinstance(checkpoint, Mapping):
-        if sha256 is not None or trust_checkpoint is not False:
-            raise ValueError("sha256 and trust_checkpoint apply only to files")
-        from ._weights import memory_state
-
-        info = identify(checkpoint)
-        context = nullcontext(
-            memory_state(checkpoint, _choose(info) if name == "auto" else name, info)
-        )
-    else:
-        context = _snapshot(checkpoint, name, sha256=sha256, trust_checkpoint=trust_checkpoint)
-    with context as file:
-        if file.backend == "tace" and (
-            config is not None or template is not None or trust_checkpoint
-        ):
-            raise ValueError("TACE requires the pinned checkpoint and its original configuration")
-        file.template = template
-        if config is not None:
-            if file.config is not None:
-                raise ValueError("multiple architecture configurations supplied")
-            file.config = config
-            raw = json.dumps(config, sort_keys=True, allow_nan=False).encode()
-            file.conversion["config_sha256"] = hashlib.sha256(raw).hexdigest()
-        if file.backend == "auto":
-            # Only full, explicitly authorized modules can reach this
-            # branch. Resolve a class-level declaration after loading once.
-            from torch.nn import Module
-
-            from ._trained import model_source
-            from ._weights import unpack
-
-            with model_source(file, "auto", sha256=None, trust_checkpoint=False):
-                payload = unpack(file)
-                if not isinstance(payload, Module):
-                    raise TypeError("cannot identify the stored model")
-                file.backend = _choose(identify(model=payload))
-                if file.backend == "tace":
-                    raise ValueError("TACE requires the pinned checkpoint")
-                file.module = payload
-        return _construct(file.backend, file, options)
+    with _source(name, checkpoint, model, template, config, sha256, trust_checkpoint) as (
+        family,
+        source,
+    ):
+        return _construct(family, source, options)
 
 
 def _resolve(backend, options):

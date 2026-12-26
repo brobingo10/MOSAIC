@@ -5,8 +5,8 @@ from importlib.metadata import version
 import torch
 from torch.nn.functional import one_hot
 
-from ._trained import TrainedBackend, default_dtype, model_source
-from ._weights import strict_load, unpack
+from ._trained import TrainedBackend, default_dtype
+from ._weights import model_source, strict_load, unpack
 from .checkpoints import SEVENNET as _PUBLISHED
 
 
@@ -191,6 +191,11 @@ class SevenNet(TrainedBackend):
         basis = model.edge_embedding.basis_function
         if not isinstance(basis.coeffs, torch.nn.Parameter):
             basis.coeffs = basis.coeffs.to(device=self.device, dtype=torch.float64)
+
+    def _message_steps(self):
+        from ._portable import _SevenStep
+
+        return [_SevenStep(self, k) for k in range(self.depth)]
 
     def _inputs(self, types):
         from sevenn import _keys as keys

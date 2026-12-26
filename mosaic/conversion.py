@@ -114,23 +114,14 @@ def convert_model(backend, output, *, check=None):
     import torch
 
     from ._portable import program
+    from ._registry import BACKENDS
     from ._trained import default_dtype
     from .graph import FORMAT
 
     output = Path(output)
     if output.exists():
         raise FileExistsError(f"refusing to overwrite {output}")
-    if getattr(backend, "name", None) not in (
-        "mace",
-        "nequip",
-        "sevennet",
-        "schnet",
-        "chgnet",
-        "mattersim",
-        "tace",
-        "tece",
-        "prophet",
-    ):
+    if getattr(backend, "name", None) not in BACKENDS or backend.name == "graph":
         raise ValueError(
             "portable export requires a supported native backend. Use save_graph for local programs"
         )

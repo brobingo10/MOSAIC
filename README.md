@@ -1,4 +1,4 @@
-# MOSAIC v0.6.0 · MLIP compatibility
+# MOSAIC v0.6.1 · MLIP compatibility
 
 **Image-resolved harmonic force constants and phonons for periodic crystals**
 
@@ -6,7 +6,7 @@ MOSAIC differentiates a compatible trained energy model and retains the integer 
 
 [Compatibility guide](COMPATIBILITY.md) · [Performance](PERFORMANCE.md) · [Release notes](RELEASE.md) · [Changelog](CHANGELOG.md) · [Research report](REPORT.md) · [Validation](validation/README.md) · [File format and mathematics](FORMAT.md)
 
-Version **0.6.0** builds on [v0.5.1](https://github.com/brobingo10/MOSAIC/releases/tag/v0.5.1). MOSAIC now identifies checkpoints by content, restores compatible training formats and chooses a differentiation strategy for the model and crystal. A portable graph format lets models from incompatible native environments run together. Existing IFC archives still use the same solver.
+Version **0.6.1** separates checkpoint loading, model adapters, engine selection and differentiation. It preserves the [v0.6.0](https://github.com/brobingo10/MOSAIC/releases/tag/v0.6.0) API, model support and IFC archive format. See the [CPU and GPU comparison](validation/REFACTOR.md) and [adapter guide](FORMAT.md#adding-a-trained-adapter-or-differentiation-strategy).
 
 The image labels matter even for a primitive cell with one atom. Moving that atom periodically translates the entire crystal and gives a zero Γ Hessian. Moving its different images independently reveals couplings that determine the dispersion away from Γ. MOSAIC tracks these images through the local energy updates. The production engines keep image labels explicit. Independent validation differentiates periodic repeated cells.
 

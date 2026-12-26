@@ -19,6 +19,7 @@ from zipfile import BadZipFile, ZipFile
 
 from ._bundle import MAX_HEADER as _HEADER
 from ._bundle import discover
+from ._registry import BACKENDS
 
 # Keep the trust catalog independent of optional packages.
 OMAT_MEDIUM = "d4b14be9afa294eebdbe31a0280b26a0fa29715771e978cbfd3ca24e0d90307a"
@@ -130,18 +131,8 @@ def _weights_backend(spec):
     if (
         not isinstance(spec, dict)
         or spec.get("format") != "mosaic.weights/1"
-        or spec.get("backend")
-        not in (
-            "mace",
-            "nequip",
-            "sevennet",
-            "schnet",
-            "graph",
-            "chgnet",
-            "mattersim",
-            "tece",
-            "prophet",
-        )
+        or spec.get("backend") not in BACKENDS
+        or spec["backend"] == "tace"
     ):
         raise ValueError("invalid MOSAIC weights metadata")
     return spec["backend"]

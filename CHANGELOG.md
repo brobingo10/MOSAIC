@@ -1,3 +1,9 @@
+# MOSAIC v0.6.1
+
+- Centralized adapter registration and option ownership. Separated checkpoint restoration from model preparation.
+- Unified engine selection for planning and building. Shared derivative and IFC assembly code across engines while retaining the specialized TACE and MACE paths.
+- Preserved the public API, named engine defaults, checkpoint trust rules and archive format. Added [selection tests](tests/test_strategy.py) and a [paired CPU and CUDA regression report](validation/REFACTOR.md).
+
 # MOSAIC v0.6.0
 
 - Added automatic identification and loading by file contents, live module or state dictionary. The CLI adds `identify` and `convert-model` and extends `describe`. Unknown files require an independently trusted digest or explicit trust. Native loaders check a private snapshot.

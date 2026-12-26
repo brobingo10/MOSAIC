@@ -5,19 +5,17 @@ from importlib.metadata import version
 
 import torch
 
-from ._bonds import bond_gap, bond_inputs
-from ._trained import TrainedBackend, default_dtype, model_source
-from ._weights import restore
+from ._trained import BondEnergy, default_dtype
+from ._weights import model_source, restore
 from .checkpoints import CHGNET
 
 
-class CHGNet(TrainedBackend):
+class CHGNet(BondEnergy):
     """CHGNet with additive per-site readout and an optional linear AtomRef."""
 
     name = "chgnet"
     packages = ("chgnet",)
     dependencies = ()
-    graph_only = True
     field_program = "chgnet"
 
     def __init__(
@@ -82,14 +80,6 @@ class CHGNet(TrainedBackend):
             "bond_updates": sum(m is not None for m in self.model.bond_conv_layers),
             "angle_updates": sum(m is not None for m in self.model.angle_layers),
         }
-
-    def _support(self, crystal):
-        support, gap = super()._support(crystal)
-        return support, bond_gap(crystal, support, gap, self.angle_cutoff)
-
-    def _site_energies(self, types, edges, vectors, graph):
-        bonds = bond_inputs(graph.links, vectors, self.angle_cutoff)
-        return self._evaluate(types, edges, vectors, *bonds)[: graph.roots]
 
     def _evaluate(self, types, edges, vectors, first, inverse, angles):
         from chgnet.model.model import BatchedGraph

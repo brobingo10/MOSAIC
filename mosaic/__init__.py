@@ -6,7 +6,7 @@ from .conversion import convert_model
 from .ifc import Backend, Crystal, IFCs, calculate, mesh, path
 from .validation import validate
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 __all__ = [
     "BACKENDS",
     "Backend",

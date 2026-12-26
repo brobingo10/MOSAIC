@@ -8,8 +8,8 @@ inputs. No boundary is periodically identified, even for self-images.
 import numpy as np
 import torch
 
+from ._derivatives import batched_rows
 from ._images import ImageAccumulator
-from .ifc import IFCs
 
 
 class GraphLimit(Exception):
@@ -94,15 +94,7 @@ def _rows(central, u, tile, batch):
         step = min(tile, batch)
         for lo in range(0, len(central), step):
             hi = min(lo + step, len(central))
-            unit = u.new_zeros((3 * (hi - lo), central.numel()))
-            unit.diagonal(offset=3 * lo).fill_(1)
-
-            retain = hi < len(central)
-
-            def vjp(seed, more=retain):
-                return torch.autograd.grad(central, u, grad_outputs=seed, retain_graph=more)[0]
-
-            yield lo, hi, torch.vmap(vjp)(unit.view(-1, *central.shape))
+            yield lo, hi, batched_rows(central, (u,), 3 * lo, 3 * hi)[0]
 
 
 def _independent(graph, copies):
@@ -188,16 +180,14 @@ def graph_response(
     right = torch.as_tensor((graph.shifts @ support.out_mult) * n, device=device) + basis
     for lo, hi, rows in rows_iter:
         acc.add(left[lo:hi], right, rows)
-    r, b = acc.finish()
-    meta = dict(
+    return acc.result(
+        crystal,
         metadata,
-        energy_eV=energy,
-        dtype="float64",
-        plan=support.cost(),
+        energy,
+        -central.detach().cpu().numpy(),
         derivative="local total energy, primitive Cartesian rows"
         if primitive
         else "translated site energies, primitive Cartesian rows",
+        row_batch=row_batch,
+        row_engine="copies" if copies > 1 else "vmap",
     )
-    if row_batch is not None:
-        meta.update(row_batch=row_batch, row_engine="copies" if copies > 1 else "vmap")
-    return IFCs(crystal, r, b, meta, -central.detach().cpu().numpy())

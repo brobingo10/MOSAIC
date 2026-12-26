@@ -6,8 +6,8 @@ import torch
 from torch import nn
 from torch.nn.functional import one_hot
 
-from ._trained import ReceiverLayers, default_dtype, model_source
-from ._weights import restore
+from ._trained import ReceiverLayers, default_dtype
+from ._weights import model_source, restore
 from .checkpoints import TECE as MODELS
 from .tace import _environment
 

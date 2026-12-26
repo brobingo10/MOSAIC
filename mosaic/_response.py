@@ -3,6 +3,7 @@
 import numpy as np
 import torch
 
+from ._derivatives import batched_rows
 from ._images import ImageAccumulator
 from ._support import Support
 from .ifc import Crystal, IFCs
@@ -47,22 +48,11 @@ def _batched_contract(y, u, adjoint, pair, acc, tile, *, propagate, row_batch):
     count = len(u)
     for lo in range(0, count, step):
         hi = min(count, lo + step)
-        seeds = u.new_zeros(3 * (hi - lo), u.numel())
-        seeds.diagonal(offset=3 * lo).fill_(1)
-
-        def vjp(seed, retain=hi < count):
-            values = torch.autograd.grad(
-                g, inputs, grad_outputs=seed, retain_graph=retain, allow_unused=True
-            )
-            return tuple(
-                torch.zeros_like(x) if v is None else v for x, v in zip(inputs, values, strict=True)
-            )
-
-        values = torch.vmap(vjp)(seeds.view(-1, *u.shape))
+        values = batched_rows(g, inputs, 3 * lo, 3 * hi, allow_unused=True)
         if propagate:
             tangent[3 * lo : 3 * hi] = values[1]
         acc.add(left[lo:hi], right, values[0])
-        del values, seeds
+        del values
     return tangent
 
 
@@ -165,15 +155,12 @@ def image_response(
                 tangent = _batched_contract(*args, propagate=k < plan.depth, row_batch=row_batch)
             current.append(tangent)
         previous = current
-    r, b = acc.finish()
-    meta = dict(
+    return acc.result(
+        crystal,
         metadata,
-        energy_eV=energy.item(),
+        energy.item(),
+        -gradients[0].cpu().numpy(),
         layers=plan.depth,
-        dtype="float64",
-        plan=plan.cost(),
         derivative="image-projected local second variations",
+        row_batch=row_batch,
     )
-    if row_batch is not None:
-        meta.update(row_batch=row_batch, row_engine="vmap")
-    return IFCs(crystal, r, b, meta, -gradients[0].cpu().numpy())

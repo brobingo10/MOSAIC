@@ -10,9 +10,29 @@ from torch.nn.functional import one_hot
 
 from ._tace.angular import channel_back
 from ._tace.lifted import Accumulator, add_triangular
-from ._trained import state_signature
+from .checkpoints import OMAT_MEDIUM
 from .ifc import IFCs
-from .mace import OMAT_MEDIUM
+
+
+def select_product(backend, support):
+    """Report the eligible layout or the reason to use the generic receiver."""
+    if backend.product_layout == "portable":
+        reason = polynomial_limit(portable_view(backend))
+        if not backend._intact():
+            reason = "modified or instrumented model"
+        if any(len(edges) == 0 for edges in support.edges):
+            reason = "empty receiver neighborhood"
+        if reason is None:
+            return "product", "portable MACE products"
+    else:
+        reason = ineligible(backend, support)
+        if reason is None:
+            return "omat", "pinned OMAT layout"
+        if backend.engine in ("auto", "product"):
+            reason = polynomial_limit(backend, support)
+            if reason is None:
+                return "product", "local polynomial products"
+    return None, reason
 
 
 def ineligible(net, support):
@@ -39,7 +59,7 @@ def ineligible(net, support):
         or not m.products[1].use_sc
     ):
         return "unsupported head or interaction layout"
-    if net._omat_state is None or net._omat_state != state_signature(m):
+    if not net._intact():
         return "modified or instrumented model"
     for layer, product in zip(m.interactions, m.products, strict=True):
         if any(
@@ -77,7 +97,7 @@ def polynomial_limit(net, support=None):
         return "unqualified PyTorch version"
     m = net.model
     if support is not None:
-        if net._omat_state is None or net._omat_state != state_signature(m):
+        if not net._intact():
             return "modified or instrumented model"
         if any(len(edges) == 0 for edges in support.edges):
             return "empty receiver neighborhood"
@@ -738,6 +758,9 @@ def images(jet, p, tile, batch, grouped):
 
 def build(backend, crystal, support, types, meta):
     """Build all ordered IFCs on the same support as the ordinary MACE backend."""
+    if backend.product_layout == "portable":
+        types = backend.model.lookup[types]
+        backend = portable_view(backend)
     cuda = backend.device.type == "cuda"
     # CUDA TorchScript cannot batch all second backwards. Use scalar seeds
     # and channelwise angular products. The CPU uses the full readout Hessian.

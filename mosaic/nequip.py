@@ -7,8 +7,8 @@ from importlib.metadata import version
 import numpy as np
 import torch
 
-from ._trained import TrainedBackend, default_dtype, model_source
-from ._weights import restore
+from ._trained import TrainedBackend, default_dtype
+from ._weights import model_source, restore
 from .checkpoints import NEQUIP as _PACKAGES
 
 
@@ -401,6 +401,11 @@ class NequIP(TrainedBackend):
             for i, a in self.species.items():
                 for j, b in self.species.items():
                     self.pair_cutoffs[i, j] = self.type_cutoffs[names[a]][names[b]]
+
+    def _message_steps(self):
+        from ._portable import _NQConvolution
+
+        return [_NQConvolution(self, k) for k in range(self.depth)]
 
     def _inputs(self, types):
         from nequip.data import AtomicDataDict as keys

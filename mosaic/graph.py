@@ -5,8 +5,8 @@ import json
 import numpy as np
 import torch
 
-from ._trained import TrainedBackend, default_dtype, model_source
-from ._weights import restore
+from ._trained import TrainedBackend, default_dtype
+from ._weights import model_source, restore
 
 FORMAT = "mosaic.graph/1"
 
@@ -207,6 +207,28 @@ def _example(spec, n):
     return numbers, edges, vectors
 
 
+def _load_program(source):
+    """Read an authorized eager or compiled model and its embedded contract."""
+    fmt = None if isinstance(source, torch.nn.Module) else source.info["format"]
+    if fmt in ("torchscript", "torch-export"):
+        if source.template is not None or source.config is not None:
+            raise ValueError("the program embeds its own architecture")
+        extra = {"mosaic.json": ""}
+        if fmt == "torch-export":
+            with source.path.open("rb") as f:
+                ep = torch.export.load(f, extra_files=extra)
+            if ep.graph_signature.buffers_to_mutate or ep.graph_signature.user_inputs_to_mutate:
+                raise ValueError("site-energy programs may not mutate buffers or inputs")
+            model = ep.module()
+        else:
+            model = torch.jit.load(str(source.path), map_location="cpu", _extra_files=extra)
+        embedded = json.loads(extra["mosaic.json"]) if extra["mosaic.json"] else None
+    else:
+        model = restore(source)
+        embedded = getattr(model, "mosaic_spec", None)
+    return model, embedded, fmt == "torch-export"
+
+
 class GraphModel(TrainedBackend):
     """Differentiate a full local energy network without decomposing its layers.
 
@@ -237,26 +259,7 @@ class GraphModel(TrainedBackend):
         with model_source(
             checkpoint, self.name, sha256=sha256, trust_checkpoint=trust_checkpoint
         ) as (source, self.sha256):
-            fmt = None if isinstance(source, torch.nn.Module) else source.info["format"]
-            if fmt in ("torchscript", "torch-export"):
-                if source.template is not None or source.config is not None:
-                    raise ValueError("the program embeds its own architecture")
-                extra = {"mosaic.json": ""}
-                if fmt == "torch-export":
-                    with source.path.open("rb") as f:
-                        ep = torch.export.load(f, extra_files=extra)
-                    if (
-                        ep.graph_signature.buffers_to_mutate
-                        or ep.graph_signature.user_inputs_to_mutate
-                    ):
-                        raise ValueError("site-energy programs may not mutate buffers or inputs")
-                    model = ep.module()
-                else:
-                    model = torch.jit.load(str(source.path), map_location="cpu", _extra_files=extra)
-                embedded = json.loads(extra["mosaic.json"]) if extra["mosaic.json"] else None
-            else:
-                model = restore(source)
-                embedded = getattr(model, "mosaic_spec", None)
+            model, embedded, exported = _load_program(source)
         if spec is not None and embedded is not None and spec != embedded:
             raise ValueError("conflicting site energy specifications")
         self.spec = _check_spec(embedded if embedded is not None else spec)
@@ -271,6 +274,27 @@ class GraphModel(TrainedBackend):
             self.primitive_energy = self._periodic_value
         if self.graph_only and self.engine not in ("graph", "auto", "fields"):
             raise ValueError("whole graph models require the graph engine")
+        self._check_receivers(model)
+        if "pair_cutoffs" in self.spec:
+            self.pair_cutoffs = np.full((119, 119), self.cutoff)
+            for i, j, limit in self.spec["pair_cutoffs"]:
+                self.pair_cutoffs[i, j] = limit
+        self._check_fields(model)
+        self.max_neighbors = self.spec.get("max_neighbors")
+        self.polynomial = self.spec.get("polynomial_products", False)
+        if (
+            type(self.polynomial) is not bool
+            or self.polynomial
+            and (self.graph_only or self.affine or not isinstance(model, torch.jit.ScriptModule))
+        ):
+            raise ValueError("invalid polynomial receiver contract")
+        if self.engine == "product" and not self.polynomial:
+            raise ValueError("product requires a polynomial MACE program")
+        if self.polynomial:
+            self.product_layout = "portable"
+        self._prepare(model, exported=exported)
+
+    def _check_receivers(self, model):
         if not self.graph_only and (
             not all(hasattr(model, attr) for attr in ("steps", "lookup", "embedding"))
             or len(_steps(model)) != self.depth
@@ -291,10 +315,8 @@ class GraphModel(TrainedBackend):
             )
         ):
             raise ValueError("invalid affine receiver contract")
-        if "pair_cutoffs" in self.spec:
-            self.pair_cutoffs = np.full((119, 119), self.cutoff)
-            for i, j, limit in self.spec["pair_cutoffs"]:
-                self.pair_cutoffs[i, j] = limit
+
+    def _check_fields(self, model):
         if "field_program" in self.spec:
             self.field_program = self.spec["field_program"]
             if self.field_program == "chgnet":
@@ -324,63 +346,6 @@ class GraphModel(TrainedBackend):
             and callable(getattr(model, "mosaic_fields", None))
         ):
             self.field_program = "custom"
-        self._prepare(model, exported=fmt == "torch-export")
-        self.polynomial = self.spec.get("polynomial_products", False)
-        if (
-            type(self.polynomial) is not bool
-            or self.polynomial
-            and (self.graph_only or self.affine or not isinstance(model, torch.jit.ScriptModule))
-        ):
-            raise ValueError("invalid polynomial receiver contract")
-        if self.engine == "product" and not self.polynomial:
-            raise ValueError("product requires a polynomial MACE program")
-        if self.polynomial:
-            from ._trained import state_signature
-
-            self._product_state = state_signature(self.model)
-
-    def _strategy(self, support):
-        if self.polynomial and self.engine in ("auto", "product"):
-            from ._omat import polynomial_limit, portable_view
-            from ._trained import state_signature
-
-            reason = polynomial_limit(portable_view(self))
-            if self._product_state is None or self._product_state != state_signature(self.model):
-                reason = "modified or instrumented model"
-            if any(len(edges) == 0 for edges in support.edges):
-                reason = "empty receiver neighborhood"
-            if reason is None:
-                return None, {
-                    "engine": "product",
-                    "derivative_batch": None,
-                    "engine_reason": "portable MACE products",
-                }
-            if self.engine == "product":
-                raise ValueError(f"unsupported product engine: {reason}")
-            graph, info = super()._strategy(support)
-            info.update(mace_engine="generic", mace_fallback=reason)
-            return graph, info
-        return super()._strategy(support)
-
-    def _build_on_support(self, crystal, support, types, meta, graph):
-        if meta["engine"] == "product":
-            from . import _omat
-
-            return _omat.build(
-                _omat.portable_view(self), crystal, support, self.model.lookup[types], meta
-            )
-        return super()._build_on_support(crystal, support, types, meta, graph)
-
-    def _support(self, crystal):
-        support, gap = super()._support(crystal)
-        maximum = self.spec.get("max_neighbors")
-        if maximum is not None and support.degree > maximum:
-            raise ValueError("max_neighbors would truncate the periodic radius graph")
-        if self.angle_cutoff is not None:
-            from ._bonds import bond_gap
-
-            gap = bond_gap(crystal, support, gap, self.angle_cutoff)
-        return support, gap
 
     def _details(self):
         return {
@@ -414,23 +379,21 @@ class GraphModel(TrainedBackend):
     def _site_energies(self, types, edges, vectors, graph):
         if not self.graph_only:
             return super()._site_energies(types, edges, vectors, graph)
+        values = self._evaluate(types, edges, vectors, graph.links)
+        return values[: graph.roots] if values.ndim else values
+
+    def _evaluate(self, types, edges, vectors, links, shifts=None):
         extra = ()
         if self.angle_cutoff is not None:
             from ._bonds import bond_inputs
 
-            extra = bond_inputs(graph.links, vectors, self.angle_cutoff)
-        values = _energy(self.model(types, edges, vectors, *extra), len(types), self.spec)
-        return values[: graph.roots] if values.ndim else values
+            extra = bond_inputs(links, vectors, self.angle_cutoff, shifts)
+        return _energy(self.model(types, edges, vectors, *extra), len(types), self.spec)
 
     def _periodic_value(self, types, support, vectors):
         links = np.stack((support.dst, support.src))
         edge = torch.as_tensor(links, dtype=torch.long, device=self.device)
-        extra = ()
-        if self.angle_cutoff is not None:
-            from ._bonds import bond_inputs
-
-            extra = bond_inputs(links, vectors, self.angle_cutoff, -support.S)
-        return _energy(self.model(types, edge, vectors, *extra), len(types), self.spec)
+        return self._evaluate(types, edge, vectors, links, -support.S)
 
     def reference(self, atoms):
         from ._native import periodic_edges
@@ -439,12 +402,7 @@ class GraphModel(TrainedBackend):
             x, numbers, edge, vectors, shifts = periodic_edges(
                 atoms, self.cutoff, self.device, self.pair_cutoffs, shifts=True
             )
-            extra = ()
-            if self.angle_cutoff is not None:
-                from ._bonds import bond_inputs
-
-                extra = bond_inputs(edge.cpu().numpy(), vectors, self.angle_cutoff, shifts)
-            values = self.model(numbers, edge, vectors, *extra)
-            total = _energy(values, len(numbers), self.spec).sum()
+            links = edge.cpu().numpy() if self.angle_cutoff is not None else None
+            total = self._evaluate(numbers, edge, vectors, links, shifts).sum()
             # A valid isolated-site energy can be a pure lookup.
             return total if len(vectors) else total + x.sum() * 0, x

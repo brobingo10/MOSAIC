@@ -6,8 +6,8 @@ from importlib.metadata import version
 import torch
 from torch import nn
 
-from ._trained import ReceiverLayers, default_dtype, model_source
-from ._weights import restore
+from ._trained import ReceiverLayers, default_dtype
+from ._weights import model_source, restore
 from .checkpoints import PROPHET
 
 

@@ -42,7 +42,7 @@ def _reference(backend, atoms):
         energy = partial(_native.tace_energy, net)
         depth = len(net.readout_fn.representation.interactions)
         cutoff = float(net.get_cutoff())
-    elif backend.name in ("schnet", "chgnet", "graph", "mattersim", "prophet", "tece"):
+    elif callable(getattr(backend, "reference", None)):
         energy = backend.reference
         depth, cutoff = backend.depth, backend.cutoff
         if backend.pair_cutoffs is not None:

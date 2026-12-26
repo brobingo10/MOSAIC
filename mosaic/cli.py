@@ -22,7 +22,8 @@ from . import (
     plan,
     validate,
 )
-from .backends import ENGINES, _plan_backend
+from ._registry import ENGINES, OPTION_OWNER
+from .backends import _plan_backend
 
 
 def _species_map(text):
@@ -179,14 +180,9 @@ def _model_options(a):
         a.backend = _plan_backend() if a.cmd == "plan" and a.checkpoint is None else "auto"
     if a.spec is not None:
         options["spec"] = json.loads(a.spec.read_text())
-    for key, name in (
-        ("head", "mace"),
-        ("mace_fast", "mace"),
-        ("modal", "sevennet"),
-        ("convention", "tace"),
-        ("model_key", "nequip"),
-        ("species_map", "nequip"),
-    ):
+    for key, name in OPTION_OWNER.items():
+        if key == "spec":
+            continue
         if getattr(a, key, None) is not None:
             if a.backend not in ("auto", name):
                 raise ValueError(f"--{key.replace('_', '-')} requires --backend {name}")

@@ -5,9 +5,8 @@ from importlib.metadata import version
 import torch
 from torch import Tensor, nn
 
-from ._bonds import bond_gap, bond_inputs
-from ._trained import TrainedBackend, default_dtype, model_source
-from ._weights import restore
+from ._trained import BondEnergy, default_dtype
+from ._weights import model_source, restore
 from .checkpoints import MATTERSIM
 
 
@@ -52,11 +51,10 @@ class _MatterEnergy(nn.Module):
         return self.normalizer(self.final(h).flatten(), numbers)
 
 
-class MatterSim(TrainedBackend):
+class MatterSim(BondEnergy):
     name = "mattersim"
     packages = ("mattersim", "torch-geometric", "torch-runstats")
     dependencies = ()
-    graph_only = True
     field_program = "mattersim"
 
     def __init__(
@@ -121,14 +119,6 @@ class MatterSim(TrainedBackend):
             "bond_cutoff_A": self.angle_cutoff,
             "readout": "atomic sum",
         }
-
-    def _support(self, crystal):
-        support, gap = super()._support(crystal)
-        return support, bond_gap(crystal, support, gap, self.angle_cutoff)
-
-    def _site_energies(self, types, edges, vectors, graph):
-        bonds = bond_inputs(graph.links, vectors, self.angle_cutoff)
-        return self._evaluate(types, edges, vectors, *bonds)[: graph.roots]
 
     def _evaluate(self, types, edges, vectors, *bonds):
         return _MatterEnergy(self.model)(types, edges, vectors, *bonds)

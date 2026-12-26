@@ -5,8 +5,8 @@ from importlib.metadata import version
 
 import torch
 
-from ._trained import TrainedBackend, model_source
-from ._weights import restore
+from ._trained import TrainedBackend
+from ._weights import model_source, restore
 from .checkpoints import OMAT_MEDIUM
 
 
@@ -238,6 +238,7 @@ class MACE(TrainedBackend):
     name = "mace"
     packages = ("mace-torch",)
     center_first = False
+    product_layout = "native"
 
     def __init__(
         self,
@@ -280,46 +281,8 @@ class MACE(TrainedBackend):
         self.species = {z: i for i, z in enumerate(model.atomic_numbers.tolist())}
         if len(self.species) != len(model.atomic_numbers):
             raise ValueError("duplicate MACE atomic numbers")
-        self._prepare(model)
         self.mace_fast = mace_fast
-        self._omat_state = None
-        if mace_fast or self.engine in ("auto", "product"):
-            from ._trained import state_signature
-
-            self._omat_state = state_signature(self.model)
-
-    def _strategy(self, support):
-        if self.mace_fast or self.engine in ("auto", "product"):
-            from . import _omat
-
-            reason = _omat.ineligible(self, support)
-            if reason is None:
-                return None, {
-                    "engine": "omat",
-                    "derivative_batch": None,
-                    "engine_reason": "pinned OMAT layout",
-                }
-            if self.engine in ("auto", "product"):
-                reason = _omat.polynomial_limit(self, support)
-                if reason is None:
-                    return None, {
-                        "engine": "product",
-                        "derivative_batch": None,
-                        "engine_reason": "local polynomial products",
-                    }
-                if self.engine == "product":
-                    raise ValueError(f"unsupported product engine: {reason}")
-            graph, info = super()._strategy(support)
-            info.update(mace_engine="generic", mace_fallback=reason)
-            return graph, info
-        return super()._strategy(support)
-
-    def _build_on_support(self, crystal, support, types, meta, graph):
-        if meta["engine"] in ("omat", "product"):
-            from . import _omat
-
-            return _omat.build(self, crystal, support, types, meta)
-        return super()._build_on_support(crystal, support, types, meta, graph)
+        self._prepare(model)
 
     def _step(self, attrs, heads, k, sites, state, vectors, edges, count):
         """Advance the leading receivers, carrying earlier readouts locally."""
