@@ -6,6 +6,7 @@ from importlib.metadata import version
 import numpy as np
 
 from ._support import Support, periodic_graph
+from .backends import _record_execution
 from .checkpoints import TACE_OAM_L as CHECKPOINT
 from .ifc import Crystal, IFCs
 
@@ -16,7 +17,12 @@ def plan(crystal: Crystal):
     """Structural cost indicators only. Need ASE and matscipy, no weights or torch."""
     i, j, s, gap = periodic_graph(crystal.to_ase(), CUTOFF)
     return dict(
-        Support(len(crystal), i, j, s, depth=5).cost(2304), cutoff_gap_A_capped=gap, engine="tace"
+        Support(len(crystal), i, j, s, depth=5).cost(2304),
+        cutoff_gap_A_capped=gap,
+        backend="mosaic.tace",
+        engine="tace",
+        acceleration_status="unchecked",
+        acceleration_reason="weight-free TACE estimate only. Supply a checkpoint to check eligibility.",
     )
 
 
@@ -56,10 +62,21 @@ def _load(checkpoint, device):
     return model
 
 
+class _Plan:
+    """Retain the weight-free TACE.plan(crystal) class call."""
+
+    def __get__(self, backend, owner):
+        if backend is None:
+            return plan
+        return backend._plan
+
+
 class TACE:
     """Frozen OAM-L. Use convention="legacy" to reproduce MOSAIC 0.1."""
 
     name = "tace"
+    _policy = None
+    plan = _Plan()
     sha256 = CHECKPOINT
     cutoff = CUTOFF
     depth = 5
@@ -95,9 +112,20 @@ class TACE:
         self.model = _load(checkpoint, self.device)
         self.constants = match_oeq(self) if convention == "legacy" else (0, 0.0)
 
-    @staticmethod
-    def plan(crystal: Crystal):
-        return plan(crystal)
+    def _support(self, crystal):
+        i, j, s, gap = periodic_graph(crystal.to_ase(), self.cutoff)
+        return Support(len(crystal), i, j, s, self.depth), gap
+
+    def _plan(self, crystal):
+        if self._policy is not None:
+            info = self._policy.resolve(self, crystal).describe()
+        else:
+            info = self._baseline_plan(crystal)
+        return _record_execution(self, info)
+
+    def _baseline_plan(self, crystal, prepared=None):
+        support, gap = prepared or self._support(crystal)
+        return dict(support.cost(2304), cutoff_gap_A_capped=gap, engine="tace")
 
     def _batch(self, atoms):
         import torch
@@ -126,6 +154,14 @@ class TACE:
         return Batch.from_data_list([graph]).to(self.device)
 
     def build(self, crystal: Crystal) -> IFCs:
+        if self._policy is not None:
+            fc = self._policy.resolve(self, crystal).run()
+        else:
+            fc = self._baseline_build(crystal)
+        _record_execution(self, fc.metadata)
+        return fc
+
+    def _baseline_build(self, crystal, prepared=None):
         import torch
         from tace.utils.utils import torch_default_dtype
 
@@ -133,7 +169,11 @@ class TACE:
         from ._tace.linearize import Jet
 
         atoms = crystal.to_ase()
-        i, j, s, gap = periodic_graph(atoms, CUTOFF)
+        if prepared is None:
+            i, j, s, gap = periodic_graph(atoms, CUTOFF)
+        else:
+            support, gap = prepared
+            i, j, s = support.src, support.dst, support.S
         batch = self._batch(atoms)
         src, dst = batch.edge_index.cpu().numpy()
         shifts = batch.edge_shifts.cpu().numpy()

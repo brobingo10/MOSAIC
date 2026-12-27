@@ -1,3 +1,135 @@
+# MOSAIC v0.7.0rc1 compared with v0.6.1
+
+For full builds on these inputs the largest measured gains came from
+exact invariant fields on symmetric cells. On distorted Si₈ the fused
+CUDA builds used less allocated memory and gave 1.24–2.01× speedups
+on the selected inputs. TACE on La₂IrPt traded more memory
+for speed. For local edits the anchor setup often determines whether
+reuse pays off. Each ratio applies to the stated case.
+
+See the [reproduction procedure](validation/RELEASE_070.md) and
+[37 measured rows](validation/release_070.csv) for the fixtures, raw
+medians, ranges, reserved and temporary peaks, and numerical checks.
+Each pair below lists **v0.6.1 / candidate**. Speedup divides the
+first median by the second. Times are wall milliseconds per loaded call.
+RSS is process high-water memory in MiB. GPU memory is peak allocated
+PyTorch MiB. Max ΔB is the largest absolute Cartesian IFC component
+difference in eV/Å² over all signed translations. Same-engine changes
+near parity should be treated as overhead or variability.
+
+## CPU builds
+
+| Model | Input | RC route | ms | Speedup | RSS MiB | Max ΔB |
+|---|---|---|---:|---:|---:|---:|
+| Allegro demo | sic | graph | 8.29 / 8.43 | 0.98× | 766 / 766 | 0 |
+| CHGNet | diamond | invariant | 55.18 / 23.45 | 2.35× | 700 / 691 | 1.23e-14 |
+| CHGNet | medium | invariant | 1006.40 / 133.06 | 7.56× | 919 / 738 | 2.96e-13 |
+| Graph demo | sic | graph | 4.33 / 4.10 | 1.06× | 529 / 529 | 0 |
+| NequIP-L | diamond | point | 646.74 / 326.24 | 1.98× | 1051 / 1035 | 1.89e-15 |
+| NequIP-M | diamond | point | 134.35 / 74.48 | 1.80× | 842 / 832 | 4e-15 |
+| NequIP-M | skew | cover | 195.62 / 80.41 | 2.43× | 874 / 833 | 2.78e-15 |
+| NequIP-M | near | point | 202.43 / 117.02 | 1.73× | 874 / 860 | 3.11e-15 |
+| OMAT | diamond | omat | 49.79 / 51.37 | 0.97× | 920 / 920 | 0 |
+| OMAT | skew | cover | 61.25 / 46.43 | 1.32× | 932 / 922 | 2.66e-15 |
+| MatterSim | diamond | invariant | 268.27 / 56.70 | 4.73× | 889 / 882 | 4.84e-14 |
+| Prophet-OAME-MBD | chain | grouped | 8553.13 / 8623.69 | 0.99× | 1890 / 1886 | 0 |
+| Receiver demo | sic | graph | 4.41 / 4.44 | 0.99× | 563 / 563 | 0 |
+| NequIP-S | diamond | joint | 24.13 / 17.35 | 1.39× | 776 / 775 | 3.54e-14 |
+| NequIP-S | wire (initial) | graph | 12.70 / 12.90 | 0.98× | 776 / 775 | 0 |
+| NequIP-S | si8 | joint | 97.07 / 83.99 | 1.16× | 865 / 863 | 2.75e-14 |
+| SchNet demo | diamond | joint | 16.00 / 9.89 | 1.62× | 687 / 688 | 1.11e-16 |
+| SchNet demo | skew | cover | 18.62 / 14.41 | 1.29× | 690 / 689 | 3.33e-16 |
+| SchNet demo | near | joint | 18.76 / 11.43 | 1.64× | 690 / 690 | 3.33e-16 |
+| SevenNet-0 | diamond | point | 215.72 / 78.09 | 2.76× | 845 / 728 | 3.55e-15 |
+| SevenNet-0 | si8 | edge | 19610.37 / 19893.65 | 0.99× | 1980 / 1975 | 0 |
+| TACE-L | diamond | point | 908.40 / 439.58 | 2.07× | 1743 / 1615 | 3.89e-15 |
+| TECE-RRA-1.0 | dimer | grouped | 967.16 / 955.24 | 1.01× | 3583 / 3584 | 0 |
+| NequIP-S | wire (final) | graph | 12.14 / 12.42 | 0.98× | 768 / 768 | 0 |
+
+The skew two-copy test preserves per-copy masses and includes a
+nontrivial primitive point calculation for NequIP-M. A single
+representable position step in the near case removed the period.
+NequIP-M still admitted two point operations. The larger SevenNet
+case exceeded the lifted-work estimate and retained the original
+edge derivative. OMAT retained its polynomial engine on diamond
+after checking for an exact period. The 3% slower median there came
+with no block change and overlapping timing ranges.
+
+## GPU builds
+
+| Model | Input | RC route | ms | Speedup | RSS MiB | GPU MiB | Max ΔB |
+|---|---|---|---:|---:|---:|---:|---:|
+| NequIP-M | si8 | fused | 310.26 / 186.33 | 1.67× | 1864 / 1833 | 501.5 / 289.7 | 2.49e-14 |
+| OMAT | si8 (one warmup) | fused | 95.32 / 61.80 | 1.54× | 2055 / 1956 | 315.7 / 248.6 | 1.07e-14 |
+| OMAT | si8 (three warmups) | fused | 77.12 / 62.01 | 1.24× | 2042 / 1964 | 315.7 / 248.6 | 1.24e-14 |
+| NequIP-S | si8 | fused | 33.27 / 16.57 | 2.01× | 1877 / 1809 | 97.9 / 33.8 | 2.66e-14 |
+| NequIP-S | wire (initial) | graph | 13.14 / 13.91 | 0.94× | 1877 / 1877 | 27.4 / 27.4 | 0 |
+| SevenNet-0 | si8 | fused | 610.06 / 377.62 | 1.62× | 1778 / 1750 | 1198.0 / 416.2 | 2.49e-14 |
+| TACE-L | la | fused | 456.82 / 276.86 | 1.65× | 1972 / 2025 | 816.4 / 847.6 | 4.44e-15 |
+| NequIP-S | wire (final) | graph | 13.20 / 12.98 | 1.02× | 1845 / 1811 | 27.4 / 27.4 | 0 |
+
+The first two calls in both original OMAT arms were unusually slow.
+Moving the measurement window past three warmups reduced the apparent
+gain from 1.54× to **1.24×**. Use the latter for steady state.
+Single-atom NequIP-S retained the translated graph. Short-circuiting
+the repeated model checks recovered the small GPU regression. The CPU
+median still differed by 0.28 ms. The TACE allocation increased by
+31.2 MiB, and the observed host peak increased by 53 MiB. The CUDA
+planner prices the job before allocating its derivative grid.
+
+### Spectrum consumer
+
+On NequIP-S Si₈ at 512 arbitrary q points, the NumPy and automatic
+warp paths took **14.69 / 4.60 ms** (3.19×). RSS was 1855 / 1848 MiB
+and peak device allocation was 21.0 / 25.6 MiB including a resident
+model. The largest squared and signed differences were 3.411e−13
+THz² and 1.226e−7 THz. Separate tests exercised cuSOLVER through order
+96, negative eigenvalues and small host fallbacks. This timing includes
+Fourier formation and transfers. It gives no speed claim for eigenvectors,
+a cold compile or a single q point.
+
+## Fixed-anchor edit series
+
+| Device, model | Sites | ms for three full / cached | Attach ms | First / third edit ms | Speedup with setup | RSS MiB | GPU MiB | Max ΔB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| cuda:0, OMAT | 36 | 435.6 / 453.7 | 207.2 | 183.2 / 120.9 | 0.66× | 2002 / 2073 | 245.1 / 245.8 | 2e-15 |
+| cpu, OMAT | 64 | 2048.3 / 387.0 | 43.8 | 188.4 / 94.7 | 4.75× | 1342 / 1217 | 0.0 / 0.0 | 2.22e-15 |
+| cpu, NequIP-S | 36 | 179.5 / 117.0 | 67.0 | 53.7 / 29.1 | 0.97× | 807 / 810 | 0.0 / 0.0 | 4.86e-14 |
+| cpu, SevenNet-0 | 36 | 1462.4 / 1109.4 | 464.1 | 550.4 / 278.1 | 0.93× | 905 / 941 | 0.0 / 0.0 | 6.66e-15 |
+
+Each row starts with an available unedited table. The pair of build
+times excludes attachment. The speedup column includes it. Only the CPU
+OMAT case asserted a trusted, original-engine table. Its retained
+numerical payload was about 0.85 MiB. NequIP-S, SevenNet and CUDA
+OMAT verified their accelerated anchors with a new original-engine
+build. SevenNet and GPU OMAT used aggregate masks. These results do
+not isolate architecture effects because chain lengths, attachment
+and update strategies vary. In particular, the GPU mask lost even
+before verification. Keep reuse opt-in and measure the intended edit
+sequence including setup and invalidations.
+
+## Accuracy and limits
+
+Across the 27 isolated four-arm runs there were 328 timed IFC results
+and ten timed spectra per version. The maximum raw block discrepancy
+was **2.960e−13 eV/Å²**. No nonzero 3 × 3 block was missing or added.
+Maximum discrepancies were 2.132e−14 eV in energy and 9.548e−15 eV/Å
+in force. Candidate acoustic and reciprocity residuals were at most
+8.039e−14 and 1.916e−14 eV/Å². Maximum signed squared and signed
+frequency differences were 4.010e−12 THz² and 3.419e−7 THz. A separate
+v0.6.1 reader pass reopened 48 files from the first 26 series. The
+last series also passed its final-arm readback. Three matched CPU/GPU
+controls differed by at most 6.040e−14 eV/Å².
+
+A single host, GPU and set of pinned models cannot establish universal
+speedups. Timing jobs used scheduler isolation. Shared correctness,
+negative controls and a TECE loader memory refusal are excluded from
+medians. The successful TECE row uses the dimer and a larger service
+reservation. This study checks implementation agreement. Model
+accuracy for a material requires a separate physical assessment.
+
+---
+
 # MOSAIC v0.6.0 compared with v0.5.1
 
 MOSAIC now selects a differentiation engine automatically when a model is identified by content. On the four-atom La₂IrPt cell the generalized MACE product engine took **30–252 ms on one CPU core** for MP-0 small and the two MH checkpoints. That is **12.9–17.8×** faster than the fastest tested v0.5.1 setting for each. The earlier OMAT specialization already performed well. Automatic selection preserved its performance.

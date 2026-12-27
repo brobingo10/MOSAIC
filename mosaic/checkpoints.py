@@ -350,10 +350,13 @@ def _choose(info):
     if info["format"] == "aotinductor":
         raise ValueError("compiled inference artifacts require a differentiable source model")
     if info["candidates"]:
-        raise ValueError(f"ambiguous checkpoint, choose a backend from {info['candidates']}")
+        raise ValueError(
+            f"ambiguous checkpoint, choose a backend from {info['candidates']} "
+            "using backend= or --backend"
+        )
     raise ValueError(
-        f"cannot identify {info['format']} model. Specify a backend and supply the original "
-        "architecture for bare weights, or use a supported local energy model"
+        f"cannot identify {info['format']} model. Use backend= or --backend to select a "
+        "family. For bare weights supply the original architecture with --config or --template."
     )
 
 
@@ -392,7 +395,10 @@ def _snapshot(path, backend, *, sha256=None, trust_checkpoint=False):
             info = _inspect_file(copy)
         digest = info["sha256"]
         if sha256 is not None and digest != sha256.lower():
-            raise ValueError("checkpoint SHA-256 mismatch")
+            raise ValueError(
+                "checkpoint SHA-256 mismatch. Verify the file and expected digest with "
+                "the trusted model provider before loading."
+            )
         # A serialized Python module can declare its contract on the
         # class. Such metadata is unavailable to a non-executing probe.
         automatic = backend == "auto"
@@ -403,8 +409,8 @@ def _snapshot(path, backend, *, sha256=None, trust_checkpoint=False):
         if sha256 is None and digest not in _PINS.get(backend, {}) and not trust_checkpoint:
             raise ValueError(
                 "unknown checkpoint SHA-256. Model loading can execute code. "
-                "For trusted files pass sha256= or trust_checkpoint=True "
-                "(CLI --sha256 or --trust-checkpoint)"
+                "Pass an independently trusted digest with sha256= (CLI --sha256). "
+                "Use trust_checkpoint=True (CLI --trust-checkpoint) only for files you trust."
             )
         if info["candidates"] and backend not in info["candidates"]:
             raise ValueError(f"checkpoint appears to be {info['candidates']}, not {backend}")

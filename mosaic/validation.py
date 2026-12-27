@@ -3,13 +3,14 @@
 from functools import partial
 from itertools import product
 from math import isqrt, prod
+from os import PathLike
 from pathlib import Path
 
 import numpy as np
 
 from ._comparison import TOL, compare, compare_planes, normals, reconstruct
 from .backends import _resolve
-from .ifc import Crystal, IFCs
+from .ifc import IFCs, _as_crystal
 
 
 def _reference(backend, atoms):
@@ -95,18 +96,23 @@ def validate(
 ):
     """Compare an image IFC build to FP64 derivatives of its native total energy.
 
-    Supply a Crystal, ASE Atoms, or a previously built IFCs object. Accepts a
+    Supply a Crystal, ASE Atoms, structure path, IFCs object or IFC .npz path. Accepts a
     backend name and load options or a loaded backend. The default selects a
     direct repeat for small references and skew cells for larger 3D references.
     Explicit repeats must resolve every candidate translation. With plan_only
     return the reference size before computing any derivatives. A successful
     check can save the IFCs. A disagreement raises ValueError.
     """
+    if isinstance(atoms, (str, PathLike)) and Path(atoms).suffix.lower() == ".npz":
+        atoms = IFCs.load(Path(atoms).expanduser())
+    fc = atoms if isinstance(atoms, IFCs) else None
+    crystal = fc.crystal if fc is not None else _as_crystal(atoms)
+    backend = _resolve(backend, options)
+
     from . import _native
     from ._trained import TrainedBackend
     from .tace import TACE
 
-    backend = _resolve(backend, options)
     if not isinstance(backend, (TrainedBackend, TACE)):
         raise TypeError("expected a supported local energy backend")
     if save is not None and plan_only:
@@ -114,7 +120,6 @@ def validate(
     if save is not None and Path(save).exists():
         raise FileExistsError(f"refusing to overwrite {save}")
 
-    fc = atoms if isinstance(atoms, IFCs) else None
     if fc is not None:
         info = backend.describe()
         if fc.metadata.get("sha256_kind", "file") != info["sha256_kind"]:
@@ -135,9 +140,6 @@ def validate(
                 raise ValueError(f"IFC and reference disagree on {key}")
         if "energy_eV" not in fc.metadata or fc.forces is None:
             raise ValueError("validation requires an archive with energy and forces")
-        crystal = fc.crystal
-    else:
-        crystal = atoms if isinstance(atoms, Crystal) else Crystal.from_ase(atoms)
 
     # Check element coverage and graph differentiability before the ASE walks.
     forecast = backend.plan(crystal)

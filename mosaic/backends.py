@@ -8,23 +8,27 @@ from contextlib import contextmanager, nullcontext
 from importlib import import_module
 from pathlib import Path
 
-from ._registry import ADAPTERS, BACKENDS, ENGINES, OPTION_OWNER
+from ._registry import ACCELERATION, ADAPTERS, BACKENDS, ENGINES, OPTION_OWNER
 from .checkpoints import _choose, _snapshot, _unwrap, identify
-from .ifc import Backend, Crystal
+from .ifc import Backend, IFCs, _as_crystal
 
 
 def _environment(name):
     if name != "auto":
         key = name.upper() + "_CHECKPOINT"
         if not os.getenv(key):
-            raise ValueError(f"provide a checkpoint or set {key}")
+            raise ValueError(f"provide checkpoint=PATH (CLI --checkpoint PATH) or set {key}")
         return os.environ[key]
     if os.getenv("MOSAIC_CHECKPOINT"):
         return os.environ["MOSAIC_CHECKPOINT"]
     paths = {os.getenv(b.upper() + "_CHECKPOINT") for b in BACKENDS} - {None, ""}
     if len(paths) == 1:
         return paths.pop()
-    raise ValueError("provide a model, checkpoint or set MOSAIC_CHECKPOINT for automatic loading")
+    detail = "Multiple family checkpoint paths are set. " if paths else ""
+    raise ValueError(
+        detail + "Provide checkpoint=PATH (CLI --checkpoint PATH), a live model=, "
+        "or set MOSAIC_CHECKPOINT to one file."
+    )
 
 
 def _plan_backend():
@@ -38,7 +42,10 @@ def _plan_backend():
 
 def _check_options(name, options):
     if name not in (*BACKENDS, "auto"):
-        raise ValueError(f"unknown backend {name!r}, choose from {BACKENDS} or auto")
+        raise ValueError(
+            f"unknown backend {name!r}. Run 'mosaic backends' for choices or use "
+            "checkpoint=PATH for a model file."
+        )
     if "mace_fast" in options and type(options["mace_fast"]) is not bool:
         raise ValueError("mace_fast must be a boolean")
     if options.get("engine", "auto") not in ENGINES:
@@ -58,11 +65,26 @@ def _construct(name, source, options):
         raise ValueError("TACE uses its dedicated engine")
     try:
         cls = getattr(import_module(f".{name}", __package__), ADAPTERS[name].class_name)
+        if str(options["device"]).startswith("cuda"):
+            import torch
+
+            device = torch.device(options["device"])
+            if not torch.cuda.is_available() or (
+                device.index is not None and device.index >= torch.cuda.device_count()
+            ):
+                raise ValueError(
+                    f"CUDA device {device} is unavailable. Use device='cpu' (CLI --device cpu) "
+                    "or check the visible GPUs and your PyTorch CUDA installation."
+                )
         return cls(source, **options)
-    except (ImportError, ModuleNotFoundError) as exc:
+    except ImportError as exc:
         extra = ADAPTERS[name].extra or name
+        if "safetensors" in str(exc):
+            extra += ",weights"
         raise ImportError(
-            f"{name} requires the appropriate mosaic-ifc[{extra}] environment. {exc}"
+            f"Cannot load {name} ({exc}). In a fresh Python 3.12 environment, install "
+            f"mosaic-ifc[{extra}] from the source root with python -m pip install '.[{extra}]'. "
+            "See INSTALL.md for CPU PyTorch setup."
         ) from exc
 
 
@@ -71,7 +93,7 @@ def _normalize(name, checkpoint, model):
     if isinstance(name, (Mapping, os.PathLike)) or (
         isinstance(name, str)
         and name not in (*BACKENDS, "auto")
-        and Path(name).expanduser().exists()
+        and (Path(name).expanduser().exists() or "/" in name or Path(name).suffix)
     ):
         if checkpoint is not None:
             raise ValueError("provide only one checkpoint")
@@ -154,6 +176,7 @@ def load_backend(
     name: str = "auto",
     checkpoint=None,
     *,
+    backend=None,
     model=None,
     device="cpu",
     tile=256,
@@ -161,28 +184,70 @@ def load_backend(
     config=None,
     sha256=None,
     trust_checkpoint=False,
+    engine=None,
+    acceleration="auto",
+    workspace_bytes=None,
+    host_table_limit=None,
     **options,
 ) -> Backend:
     """Identify, authorize and load a local model for repeated calculations.
 
-    With no backend name, inspect file contents or the live model and choose
-    an engine automatically. Naming a v0.5.1 backend retains its defaults
-    unless engine="auto" is requested. Bare fitted tensors require the
+    Pass a checkpoint path, live module or family name plus checkpoint=.
+    backend= is an alias for name=. Named and detected models both use
+    automatic engines by default. engine="projected" restores the previous
+    named MACE, NequIP and SevenNet choice. With no engine, explicit
+    row_batch, mace_fast=True or acceleration="off" retain the previous
+    loader defaults. Bare fitted tensors require the
     original native module as template= or a supported constructor config.
     A template is copied, never mutated. Only load files you trust.
+
+    acceleration="auto" selects qualified exact optimizations on automatic
+    engines. "off" uses the v0.6.1 policy. Specific routes are strict.
+    workspace_bytes and host_table_limit require a priced CUDA build.
     """
     name, checkpoint, model = _normalize(name, checkpoint, model)
+    if backend is not None:
+        if name != "auto":
+            raise ValueError("use either name or backend=, and pass the model with checkpoint=")
+        name = backend
+    if engine is not None:
+        options["engine"] = engine
+    if acceleration not in ACCELERATION:
+        raise ValueError(f"unknown acceleration, choose from {ACCELERATION}")
+    for key, amount in (
+        ("workspace_bytes", workspace_bytes),
+        ("host_table_limit", host_table_limit),
+    ):
+        if amount is not None and (type(amount) is not int or amount < 1):
+            raise ValueError(f"{key} must be a positive integer")
+    limited = workspace_bytes is not None or host_table_limit is not None
+    if limited and acceleration not in ("auto", "cuda"):
+        raise ValueError("workspace limits require CUDA acceleration")
     _check_options(name, options)
     if name == "auto" and "spec" in options:
         name = "graph"
     options.update(device=device, tile=tile)
-    if name == "auto":
+    # Keep the exact old opt-outs (including the named mace_fast fallback).
+    # Selecting a family alone must not bypass the automatic planner.
+    if name == "auto" or (
+        acceleration != "off" and options.get("row_batch") is None and not options.get("mace_fast")
+    ):
         options.setdefault("engine", "auto")
     with _source(name, checkpoint, model, template, config, sha256, trust_checkpoint) as (
         family,
         source,
     ):
-        return _construct(family, source, options)
+        backend = _construct(family, source, options)
+    backend.acceleration = acceleration
+    if (
+        family in ("mace", "nequip", "sevennet", "tace", "schnet", "chgnet", "mattersim")
+        or acceleration not in ("auto", "off")
+        or limited
+    ):
+        from ._accelerate.policy import configure
+
+        configure(backend, acceleration, workspace_bytes, host_table_limit)
+    return backend
 
 
 def _resolve(backend, options):
@@ -193,21 +258,101 @@ def _resolve(backend, options):
     ):
         return load_backend(backend, **options)
     if options:
-        raise ValueError("pass model options only when loading a backend")
+        raise ValueError(
+            "pass model options only when loading a backend. Set them in load_backend(...) "
+            "and reuse the returned backend without additional options."
+        )
     return backend
 
 
 def plan(atoms, backend=None, **options):
-    """Count the image supports before building IFCs. Accept a name or loaded model."""
-    crystal = atoms if isinstance(atoms, Crystal) else Crystal.from_ase(atoms)
+    """Preview the engine and support for a structure path, ASE Atoms or Crystal.
+
+    Supply a checkpoint, a name with load options, or a loaded backend.
+    Without model input or a conflicting environment variable this retains
+    the historical weight-free TACE estimate.
+    """
+    crystal = _as_crystal(atoms)
     if backend is None:
         backend = "auto" if "checkpoint" in options or "model" in options else _plan_backend()
     if isinstance(backend, str) and backend == "tace" and not options:
         # The pinned graph specification is known without importing torch.
         from .tace import plan as tace_plan
 
-        return tace_plan(crystal)
+        try:
+            return tace_plan(crystal)
+        except ImportError as exc:
+            raise ImportError(
+                "The weight-free TACE estimate requires ASE and matscipy. "
+                "Install the tace extra, or supply your model with checkpoint=PATH "
+                "(CLI --checkpoint PATH)."
+            ) from exc
     backend = _resolve(backend, options)
     if not hasattr(backend, "plan"):
         raise ValueError("this backend does not provide a support plan")
     return backend.plan(crystal)
+
+
+def _record_execution(net, info):
+    """Annotate the actual plan or build in place without a second preflight."""
+    engine = getattr(net, "engine", "auto")
+    mode = getattr(net, "acceleration", "off")
+    info.update(
+        backend=f"mosaic.{net.name}",
+        device=str(net.device),
+        engine_requested=engine,
+        acceleration=mode,
+    )
+    if mode == "off":
+        status = "off"
+    elif "acceleration_fallback" in info:
+        status = "fallback"
+    elif net._policy is not None:
+        status = "selected"
+    else:
+        status = "skipped"
+        if getattr(net, "mace_fast", False):
+            reason = "mace_fast uses the legacy OMAT selection"
+        elif getattr(net, "row_batch", None) is not None:
+            reason = "row_batch fixes derivative batching"
+        elif engine != "auto":
+            reason = f"engine={engine} fixes the derivative method"
+        elif getattr(net, "convention", "native") != "native":
+            reason = "legacy TACE precision requested"
+        else:
+            reason = f"no qualified acceleration for the {net.name} adapter"
+        info["acceleration_reason"] = reason
+    info["acceleration_status"] = status
+    return info
+
+
+def execution_summary(result):
+    """Summarize one plan, IFCs object or metadata dictionary, including old archives."""
+    data = result.metadata if isinstance(result, IFCs) else result
+    if not isinstance(data, Mapping):
+        raise TypeError("pass the result of plan(...), calculate(...) or IFCs.load(...)")
+    family = data.get("backend", "unknown")
+    engine = data.get("engine", "unrecorded")
+    if "subengine" in data:
+        engine = f"{engine} ({data['subengine']})"
+    device = data.get("device", "unrecorded")
+    reason = data.get("acceleration_fallback") or data.get("acceleration_reason")
+    status = data.get("acceleration_status", "fallback" if reason else "unrecorded")
+    if "acceleration" in data and data["acceleration"] != status:
+        status = f"{status} ({data['acceleration']})"
+    method = f"engine {engine}"
+    if "engine" not in data and "derivative" in data:
+        method = data["derivative"]
+    summary = f"{family} | device {device} | {method} | acceleration {status}"
+    if reason:
+        # Keep the original preflight codes in JSON and existing archives.
+        explanation = {
+            "no reducing point action": "no usable point symmetry reduces this calculation",
+            "weak field reduction": "too little symmetry reduction to justify the extra work",
+            "retain the native polynomial kernel": "keeping the specialized MACE polynomial engine",
+            "no qualified checkpoint for this derivative": "this model is outside the qualified acceleration set",
+        }
+        summary += f" | {explanation.get(reason, reason)}"
+    if "mace_fallback" in data:
+        summary += f" | MACE fallback ({data['mace_fallback']})"
+    return summary

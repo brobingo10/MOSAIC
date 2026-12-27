@@ -1,11 +1,24 @@
 # Using MLIP checkpoints with MOSAIC
 
-This development version builds on v0.5.1. All backends return the same [image-resolved force constants](FORMAT.md). Start with one small, fully periodic crystal containing elements from your fit. Its geometry should avoid neighbor cutoffs. Check the forces before interpreting frequencies.
+MOSAIC v0.7.0 preserves the v0.6.1 loading and authorization rules. All backends return the same [image-resolved force constants](FORMAT.md). Start with one small, fully periodic crystal containing elements from your fit. Its geometry should avoid neighbor cutoffs. Check the forces before interpreting frequencies.
+
+## Eligibility is separate from model support
+
+See the [adapter and device matrix](ACCELERATION.md#qualified-scope).
+A loadable checkpoint can use an original derivative engine even when
+it has no certified acceleration. Explicit legacy engines, batching,
+converted layouts, alternative modalities, unpinned files and unsupported
+versions retain their existing routes. A private loader snapshot, trusted
+file digest, user authorization and a supported layout still have their
+original meanings. None of the new options grants checkpoint trust.
+CUDA source is packaged locally and compiled through the CUDA runtime
+compiler only on demand. No weight or compiled kernel is distributed.
+Use separate optional environments where native dependencies conflict.
 
 ## From a file to a checked IFC table
 
 1. Inspect the file with `mosaic identify FILE`. This works with the base installation.
-2. Install the detected family's extra in a fresh environment. For example, use `python -m pip install '.[mace]'` from the source tree. Native libraries can require incompatible e3nn, ASE and NumPy versions.
+2. Install the detected family's [extra in a fresh environment](INSTALL.md#choose-a-backend). For example, use `python -m pip install '.[mace]'` from the source tree. Native libraries can require incompatible e3nn, ASE and NumPy versions.
 3. Load the model with the correct energy selection. Check the reference size with `validate --plan-only`. Save a table with `validate --save` once the native comparison passes. Reuse a loaded model across geometries.
 
 The following example uses a MACE fit produced by [the synthetic training example](validation/README.md#fits-made-from-scratch). The trust flag here is for a file you just created.
@@ -40,6 +53,8 @@ fc = mosaic.calculate(atoms, net)
 report = mosaic.validate(fc, net, save="checked.ifc.npz")
 print(fc.metadata["engine"], report["max_abs"])
 ```
+
+For `plan`, `calculate` and `validate` the structure can also be a single-frame ASE-readable filename. `validate` also accepts a saved IFC path ending in `.npz`.
 
 Use `device="cuda"` or `--device cuda` with a compatible PyTorch installation. CPU is the default. One-shot calls include `mosaic.calculate(atoms, checkpoint=source, sha256=expected)`, `mosaic.validate(atoms, model=module)` and `mosaic.plan(atoms, net)`. A live model is a native PyTorch module with fitted weights. MOSAIC copies it before freezing and promoting it. Pass a path, a mapping or a native module to `identify` or `load_backend`. These inputs also work as the second argument of `plan`, `calculate` and `validate`. A loaded backend can be reused across structures.
 
@@ -197,7 +212,7 @@ print(validate(crystal, backend)["max_abs"])
 
 ## Efficient derivatives
 
-Automatic loading chooses a strategy from the validated model and the actual periodic support. Use `plan` to see the choice before differentiating. A numerical failure is surfaced to the caller. Selection is a cost heuristic, so compare strategies on your workload. Explicit v0.5.1 backend names retain the corresponding legacy defaults. Pass `engine="auto"` or `--engine auto` to request the planner with such a name.
+Automatic loading chooses a strategy from the validated model and the actual periodic support. Use `plan` to see the choice before differentiating. A numerical failure is surfaced to the caller. Selection is a cost heuristic, so compare strategies on your workload. Named and detected models now both use automatic planning by default. For the previous named MACE, NequIP and SevenNet engine, pass `engine="projected"` or `--engine projected`. See [compatibility settings](ACCELERATION.md#changes-from-rc1-and-v061).
 
 | Engine | Work it shares |
 |---|---|

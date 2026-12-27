@@ -2,6 +2,14 @@
 
 The unit of exchange is a force-constant block for **one ordered pair of sites and one relative lattice translation**. A model adapter owns differentiation. The common solver owns phases, masses, units and diagonalization. Consumers can use the stored table without the model.
 
+MOSAIC v0.7.0 leaves the version 1 on-disk schema unchanged.
+Execution details such as `engine`, `subengine`, group order, device
+schedule, incremental provenance and fallback reasons are descriptive
+metadata. Consumers should accept extra keys and unfamiliar engine names.
+No graph, model tensor, cache, executable payload or device context is
+needed to read a table. The [response derivations](DERIVATIONS.md) give
+the signed lift, transport, spectral scaling and edit identities.
+
 ## Coordinates and derivative
 
 Rows of $A$ are direct lattice vectors in Å. Atom $i$ in integer cell $T$ has Cartesian position $x_i+TA$. The atomic basis and origin are exactly those in the supplied cell. With displacements $u$ at fixed lattice,
@@ -83,7 +91,7 @@ The solver and version 1 file layout remain unchanged. To select a trained adapt
 
 ### Adding a trained adapter or differentiation strategy
 
-- For a new native family, add a row in [the adapter table](mosaic/_registry.py) and a module named for its key. The table supplies the lazy class lookup, backend-specific option ownership and named default engine. Detection and file authorization stay separate in [checkpoints.py](mosaic/checkpoints.py). A fingerprint only suggests a family. Add digest pins only for independently verified files.
+- For a new native family, add a row in [the adapter table](mosaic/_registry.py) and a module named for its key. The table supplies the lazy class lookup, backend-specific option ownership and historical constructor engine. The [public loader](mosaic/backends.py) applies the automatic engine default. Detection and file authorization stay separate in [checkpoints.py](mosaic/checkpoints.py). A fingerprint only suggests a family. Add digest pins only for independently verified files.
 - In the adapter, use [model_source and restore](mosaic/_weights.py) for the private model or authorized snapshot. Check the native configuration and complete energy path before exposing a receiver or site energy. Provide an independent `reference(atoms)` for validation. Existing whole-graph and receiver programs can also use the [graph contract](COMPATIBILITY.md#local-pytorch-models).
 - Both `plan` and `build` call [select](mosaic/_strategy.py). Keep eligibility checks, automatic thresholds and row budgets there. A selected strategy carries the translated graph when needed. Only its serializable metadata goes into the plan and archive.
 - For another differentiation method, implement the kernel and connect it to [the dispatcher](mosaic/_engines.py). List a user-selectable name in `ENGINES`. Share [autograd primitives](mosaic/_derivatives.py) and [ordered image accumulation](mosaic/_images.py) where applicable. Check forced and automatic choices against the independent energy on the same structure. A failed derivative must propagate to the caller.

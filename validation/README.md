@@ -1,12 +1,14 @@
 # Reproducing the energy derivative tests
 
+For the v0.7.0rc1 measurements use the [paired release protocol](RELEASE_070.md), [measurements](release_070.csv) and [execution guide](../ACCELERATION.md). The earlier native controls remain available below.
+
 The [report](../REPORT.md) explains the image chain rule and the numerical controls. All commands here run from the calculator root. The v0.4.0 experiments promote the angular constants stored with each model. [Historical 0.1 results](legacy.md) use the legacy TACE convention.
 
 See the [v0.6.1 refactor comparison](REFACTOR.md) for the paired CPU and CUDA build checks, memory measurements and test coverage.
 
 ## Offline checks
 
-Install the base package from the [quick start](../README.md#try-the-solver-without-a-checkpoint). Run these commands in the checkout or extracted source distribution. No checkpoint, PyTorch, network connection or additional data directory is needed.
+Install the base package from the [quick start](../README.md#five-minute-quickstart). Run these commands in the checkout or extracted source distribution. No checkpoint, PyTorch, network connection or additional data directory is needed.
 
 ```bash
 python -m validation.verify_release
@@ -95,7 +97,7 @@ The wheel installs `mosaic` and its console entry point. The additional validati
 
 ## Fresh calculations
 
-Use separate Python environments and the backend extras from the [installation guide](../README.md#choose-a-backend-and-environment). We used Python 3.12.16, PyTorch 2.10.0 and ASE 3.29.0. MACE, SevenNet and TACE used NumPy 1.26.4 and matscipy 1.1.1. NequIP used NumPy 2.2.6 and matscipy 1.3.0. The per-case summaries list backend versions. The following commands use one CPU thread and a fresh process per case.
+Use separate Python environments and the backend extras from the [installation guide](../INSTALL.md#choose-a-backend). We used Python 3.12.16, PyTorch 2.10.0 and ASE 3.29.0. MACE, SevenNet and TACE used NumPy 1.26.4 and matscipy 1.1.1. NequIP used NumPy 2.2.6 and matscipy 1.3.0. The per-case summaries list backend versions. The following commands use one CPU thread and a fresh process per case.
 
 For each backend, start a new shell and use a different environment directory. For example, the following sets up MACE on Linux x86-64 with CPU PyTorch before installing the backend. Substitute `nequip`, `sevennet` or `tace` in both the environment name and the extra to change backends. The package requirements are recorded in [pyproject.toml](../pyproject.toml).
 

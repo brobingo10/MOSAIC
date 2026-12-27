@@ -12,6 +12,7 @@ from ._engines import differentiate
 from ._strategy import requested_engine, requires_signature, select
 from ._support import Support, periodic_graph
 from ._weights import provenance
+from .backends import _record_execution
 from .ifc import Crystal, IFCs
 
 
@@ -58,6 +59,7 @@ class TrainedBackend:
     """A local model with fixed node attributes and native one-hop receiver steps."""
 
     name: str = ""
+    _policy = None
     model: torch.nn.Module
     sha256: str
     species: dict[int, int]
@@ -129,7 +131,8 @@ class TrainedBackend:
         missing = set(map(int, crystal.numbers)) - self.species.keys()
         if missing:
             raise ValueError(
-                f"unsupported element(s) for {self.name}: atomic numbers {sorted(missing)}"
+                f"unsupported element(s) for {self.name}: atomic numbers {sorted(missing)}. "
+                "Check the structure and the model's atomic_numbers in 'mosaic describe'."
             )
         i, j, shift, gap = periodic_graph(
             crystal.to_ase(), self.cutoff, pair_cutoffs=self.pair_cutoffs
@@ -203,7 +206,14 @@ class TrainedBackend:
         )
 
     def plan(self, crystal: Crystal):
-        support, gap = self._support(crystal)
+        if self._policy is not None:
+            info = self._policy.resolve(self, crystal).describe()
+        else:
+            info = self._baseline_plan(crystal)
+        return _record_execution(self, info)
+
+    def _baseline_plan(self, crystal, prepared=None):
+        support, gap = prepared or self._support(crystal)
         strategy = select(self, support)
         return dict(
             support.cost(),
@@ -213,7 +223,15 @@ class TrainedBackend:
         )
 
     def build(self, crystal: Crystal) -> IFCs:
-        support, gap = self._support(crystal)
+        if self._policy is not None:
+            fc = self._policy.resolve(self, crystal).run()
+        else:
+            fc = self._baseline_build(crystal)
+        _record_execution(self, fc.metadata)
+        return fc
+
+    def _baseline_build(self, crystal, prepared=None):
+        support, gap = prepared or self._support(crystal)
         types = torch.tensor([self.species[z] for z in crystal.numbers], device=self.device)
         meta = dict(
             self.describe(),

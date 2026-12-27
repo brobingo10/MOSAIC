@@ -1,0 +1,221 @@
+"""Preflight and execution of full-list CUDA response kernels."""
+
+from dataclasses import dataclass
+from importlib.metadata import version
+
+import torch
+
+from mosaic import IFCs
+from mosaic import _omat as omat
+from mosaic._strategy import select
+from mosaic._support import Support
+from mosaic._trained import default_dtype
+from mosaic.checkpoints import NEQUIP, SEVENNET, TACE_OAM_L
+
+from . import _plan
+from ._angular import AngularPlan
+from ._runtime import Unavailable, current, module
+
+
+@dataclass
+class _Prepared:
+    support: Support
+    gap: float
+    operations: object
+    schedule: _plan.Schedule
+    details: dict
+
+
+def _identity(b):
+    """Called after checking the restoration token and native versions."""
+    dev = current(b.device)
+    if torch.are_deterministic_algorithms_enabled():
+        raise Unavailable("atomic FP64 accumulation has order-dependent rounding")
+    if torch.cuda.get_device_capability(dev) != (12, 0) or torch.version.cuda != "12.8":
+        raise Unavailable("unqualified GPU architecture or CUDA runtime")
+    if any(t.device != dev for t in (*b.model.parameters(), *b.model.buffers())):
+        raise Unavailable("select the restored model device")
+    family = b.name
+    if family not in ("nequip", "sevennet", "mace", "tace"):
+        raise Unavailable("unqualified CUDA adapter")
+    if family == "tace":
+        if (
+            b.sha256 != TACE_OAM_L
+            or b.convention != "native"
+            or b.depth != 5
+            or b.cutoff != 6.0
+            or b.model.get_cutoff() != 6.0
+            or b.model.get_max_neighbors() is not None
+        ):
+            raise Unavailable("native uncapped TACE-OAM-L required")
+    elif b.digest_kind != "file" or not b._intact():
+        raise Unavailable("requires the intact file-backed model")
+    elif family == "nequip":
+        if (NEQUIP.get(b.sha256), b.depth) not in (("NequIP-OAM-S", 2), ("NequIP-OAM-M", 4)):
+            raise Unavailable("unqualified NequIP layout")
+    elif family == "sevennet" and (
+        SEVENNET.get(b.sha256) != "SevenNet-0 (11Jul2024)" or b.modal is not None or b.depth != 5
+    ):
+        raise Unavailable("unqualified SevenNet layout")
+    if family in ("nequip", "sevennet") and (not b.affine or not b.center_first):
+        raise Unavailable("requires affine center-first receiver steps")
+    return dev
+
+
+@dataclass
+class Planner:
+    """A fresh CUDA plan for the actual graph and current free memory."""
+
+    backend: object
+    mode: str
+    workspace_bytes: int | None
+    host_table_limit: int | None
+
+    def _layout(self, support):
+        b = self.backend
+        dev = _identity(b)
+        p, gap = support
+        if not p.degree or not all(map(len, p.edges)):
+            raise Unavailable("isolated site")
+        if b.name == "tace":
+            rep = b.model.readout_fn.representation
+            ops = [None] + [AngularPlan(layer.rejector.tp) for layer in list(rep.interactions)[1:]]
+            original = "tace"
+        else:
+            original = select(b, p).engine
+            if b.name == "mace":
+                reason = omat.ineligible(b, p)
+                if reason is not None or original != "omat":
+                    raise Unavailable(reason or "unqualified MACE path")
+                ops = AngularPlan(b.model.interactions[1].conv_tp)
+            else:
+                from ._affine import prepare
+
+                if (
+                    self.mode == "auto"
+                    and self.workspace_bytes is None
+                    and self.host_table_limit is None
+                    and original == "graph"
+                    and b.name == "nequip"
+                    and b.depth == 2
+                ):
+                    raise Unavailable("retain the small translated graph")
+                ops = prepare(b)
+        return dev, p, gap, ops, original
+
+    def forecast(self, crystal):
+        """Inspect preferred and minimum demands without allocating a CUDA grid.
+
+        Strict accelerated-layout inquiry, even if the current budget would
+        prevent the build. CPU Support and the loaded model must still fit.
+        """
+        dev, p, gap, ops, original = self._layout(self.backend._support(crystal))
+        options = list(_plan.options(p, self.backend, ops))
+        return dict(
+            p.cost(),
+            cutoff_gap_A_capped=gap,
+            release_engine=original,
+            model_live_bytes=torch.cuda.memory_allocated(dev),
+            available_bytes=_plan.available(dev),
+            preferred=options[0][1],
+            minimum=options[-1][1],
+        )
+
+    def prepare(self, c):
+        b = self.backend
+        dev, p, gap, ops, original = self._layout(c)
+        host = _plan.host_table_bytes(p)
+        if self.host_table_limit is not None and host > self.host_table_limit:
+            raise MemoryError(
+                f"dense host IFC arrays may need {host} bytes, limit {self.host_table_limit} bytes"
+            )
+        budget = _plan.available(dev)
+        if self.workspace_bytes is not None:
+            budget = min(self.workspace_bytes, budget)
+        schedule, info = _plan.select(p, b, ops, budget)
+        module("images.cu")
+        if b.name == "tace":
+            module("gate.cu")
+        return _Prepared(
+            p,
+            gap,
+            ops,
+            schedule,
+            dict(engine="gpu-" + b.name, release_engine=original, cutoff_gap_A_capped=gap, **info),
+        )
+
+    def execute(self, crystal, q):
+        b = self.backend
+        # The only fallback boundary is above. Never retry a CUDA error, OOM,
+        # coefficient mismatch, nonfinite value, or failed differentiation.
+        p, s = q.support, q.schedule
+        info = dict(
+            b.describe(),
+            tile=b.tile,
+            device=str(b.device),
+            dtype="float64",
+            cutoff_gap_A_capped=q.gap,
+            engine=q.details["engine"],
+            gpu=q.details,
+            derivative="joint bond derivatives and fused signed image transport",
+        )
+        if b.name == "tace":
+            from tace.utils.utils import torch_default_dtype
+
+            from mosaic._accelerate import tace_jet as _tace_jet
+            from mosaic._accelerate.eligibility import preserve_tace_graph
+
+            from . import _tace
+
+            atoms = crystal.to_ase()
+            batch = preserve_tace_graph(b, crystal, p)
+            src, dst = batch.edge_index.cpu().numpy()
+            p = Support(len(crystal), src, dst, batch.edge_shifts.cpu().numpy(), b.depth)
+            with torch_default_dtype(torch.float64), torch.enable_grad():
+                jet = _tace_jet.build(b, atoms, batch, slab=s.edge_slab)
+                r, h = _tace.images(jet, p, q.operations, s.tile, s.tile, s.return_bytes)
+            force = jet.forces.cpu().numpy()
+            info.update(
+                angular="native checkpoint buffers promoted to FP64",
+                updated_buffers=b.constants[0],
+                max_buffer_delta=b.constants[1],
+                torch_default_dtype="torch.float64",
+                plan=p.cost(2304),
+            )
+            packages = ("tace", "e3nn")
+        else:
+            types = torch.tensor([b.species[z] for z in crystal.numbers], device=b.device)
+            with default_dtype(torch.float64), torch.jit.optimized_execution(False):
+                if b.name == "mace":
+                    from . import _omat
+
+                    jet = _omat.Shared(b, crystal, types, p)
+                    r, h = _omat.images(jet, p, q.operations, s.tile, s.return_bytes)
+                    info.update(mace_engine="omat", diagonal_readout=True, serial_seeds=True)
+                else:
+                    from . import _affine
+
+                    jet = _affine.tape(b, crystal, p, types, q.operations)
+                    r, h = _affine.images(jet, p, s.tile, s.angular_rows, s.return_bytes)
+            force = jet.forces
+            packages = (*b.packages, *b.dependencies)
+            info.update(plan=p.cost())
+        info.update(
+            energy_eV=jet.energy,
+            versions={k: version(k) for k in (*packages, "torch", "ase", "matscipy")},
+        )
+        return IFCs(crystal, r, h, info, force)
+
+
+def forecast(atoms, backend):
+    """Strict minimum/preferred CUDA estimates before differentiation."""
+    from mosaic._accelerate import Unsupported
+    from mosaic._accelerate.eligibility import check
+    from mosaic.ifc import Crystal
+
+    crystal = atoms if isinstance(atoms, Crystal) else Crystal.from_ase(atoms)
+    try:
+        check(backend)
+    except Unsupported as exc:
+        raise Unavailable(str(exc)) from exc
+    return Planner(backend, "cuda", None, None).forecast(crystal)

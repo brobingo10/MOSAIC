@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -54,7 +55,9 @@ class Crystal:
         z = _integer(self.numbers, "numbers")
         m = _real(self.masses, "masses")
         if cell.shape != (3, 3) or np.linalg.matrix_rank(cell) != 3:
-            raise ValueError("expected three independent lattice vectors")
+            raise ValueError(
+                "expected three independent lattice vectors. Supply a full 3D cell in Å."
+            )
         if z.ndim != 1 or not z.size or np.any((z < 1) | (z > 118)):
             raise ValueError("expected one atomic number per site")
         if pos.shape != (z.size, 3) or m.shape != z.shape or np.any(m <= 0):
@@ -68,7 +71,11 @@ class Crystal:
     @classmethod
     def from_ase(cls, atoms):
         if not all(atoms.pbc):
-            raise ValueError("MOSAIC requires periodicity in all three directions")
+            raise ValueError(
+                "MOSAIC requires periodicity in all three directions. Check the cell and "
+                "PBC flags. For a periodic crystal use extended XYZ with lattice and PBC "
+                "or an ASE Atoms with pbc=True."
+            )
         return cls(atoms.cell.array, atoms.positions, atoms.numbers, atoms.get_masses())
 
     def to_ase(self):
@@ -83,17 +90,48 @@ class Crystal:
         )
 
 
+def _as_crystal(atoms):
+    """Use the same single-frame structure contract in the CLI and Python."""
+    if isinstance(atoms, Crystal):
+        return atoms
+    if isinstance(atoms, (str, os.PathLike)):
+        source = Path(atoms).expanduser()
+        if not source.is_file():
+            raise FileNotFoundError(f"structure file {source} not found. Check the input path.")
+        try:
+            from ase.io import read
+            from ase.io.formats import UnknownFileTypeError
+        except ImportError as exc:
+            raise ImportError(
+                "Reading a structure requires ASE. Run 'mosaic backends' and install the "
+                "extra for your model. For an existing IFC archive use 'mosaic phonons'."
+            ) from exc
+        try:
+            frames = read(source, index=":2")
+        except (UnknownFileTypeError, StopIteration, IndexError, ValueError) as exc:
+            raise ValueError(
+                f"Could not read {source} as a structure. Supply one periodic ASE frame "
+                "such as extended XYZ. For an IFC archive use IFCs.load or 'mosaic phonons'."
+            ) from exc
+        if len(frames) != 1:
+            raise ValueError(f"expected one structure in {source}. Export a single periodic frame.")
+        atoms = frames[0]
+    if not hasattr(atoms, "pbc"):
+        raise TypeError("expected an ASE Atoms, mosaic.Crystal or a single-frame structure path")
+    return Crystal.from_ase(atoms)
+
+
 def _points(q):
     q = _real(q, "fractional wave vectors")
     if not q.size or q.shape[-1:] != (3,):
-        raise ValueError("expected fractional q with shape (..., 3)")
+        raise ValueError("expected fractional q with shape (..., 3), for example [0, 0.5, 0]")
     return q
 
 
 def _mesh_shape(shape):
     d = _integer(shape, "mesh")
     if d.shape != (3,) or np.any(d < 1):
-        raise ValueError("mesh needs three positive integers")
+        raise ValueError("mesh needs three positive integers, for example (8, 8, 8)")
     return tuple(map(int, d))
 
 
@@ -107,7 +145,10 @@ def path(vertices, intervals):
     """Interpolate each segment in the specified reciprocal basis, keeping both ends."""
     points = _points(vertices)
     if points.ndim != 2 or len(points) < 2 or type(intervals) is not int or intervals < 1:
-        raise ValueError("need at least two vertices and positive steps per segment")
+        raise ValueError(
+            "need at least two vertices and positive steps per segment. "
+            "In the CLI repeat --q for each vertex or omit --intervals for one point."
+        )
     parts = [np.linspace(a, b, intervals, endpoint=False) for a, b in itertools.pairwise(points)]
     return np.vstack([*parts, points[-1]])
 
@@ -324,9 +365,17 @@ class IFCs:
 
     @classmethod
     def load(cls, filename):
-        with np.load(filename, allow_pickle=False) as f:
+        """Read a pickle-free MOSAIC IFC archive without any model dependencies."""
+        hint = f"expected {FORMAT} archive. Use a .npz file from mosaic build or mosaic example."
+        try:
+            archive = np.load(filename, allow_pickle=False)
+        except (ValueError, EOFError) as exc:
+            raise ValueError(hint) from exc
+        if isinstance(archive, np.ndarray):
+            raise TypeError(hint)
+        with archive as f:
             if str(f.get("format")) != FORMAT:
-                raise ValueError(f"expected {FORMAT} archive")
+                raise ValueError(hint)
             crystal = Crystal(f["cell"], f["positions"], f["numbers"], f["masses"])
             return cls(crystal, f["R"], f["B"], json.loads(str(f["metadata"])), f.get("forces"))
 
@@ -338,10 +387,14 @@ class Backend(Protocol):
 
 
 def calculate(atoms, backend: Backend | str | Path = "auto", **options) -> IFCs:
-    """Accept an ASE Atoms object or Crystal. The backend must preserve the input gauge."""
+    """Build IFCs from a structure path, ASE Atoms or Crystal.
+
+    Pass a loaded backend, or use the same checkpoint and model options as plan().
+    The backend must preserve the input gauge.
+    """
     from .backends import _resolve
 
-    c = atoms if isinstance(atoms, Crystal) else Crystal.from_ase(atoms)
+    c = _as_crystal(atoms)
     backend = _resolve(backend, options)
     if not callable(getattr(backend, "build", None)):
         raise TypeError("expected a model or an adapter implementing build(crystal)")

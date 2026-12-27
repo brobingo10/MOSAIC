@@ -1,20 +1,23 @@
-"""Command line for building one reusable IFC table and querying it many times."""
+"""Build image-resolved force constants (IFCs) and calculate phonons from saved tables."""
 
 import argparse
 import json
 import sys
+from importlib.metadata import PackageNotFoundError, version
+from importlib.resources import files
 from pathlib import Path
 from time import perf_counter
+from zipfile import BadZipFile
 
 import numpy as np
 
 from . import (
     BACKENDS,
-    Crystal,
     IFCs,
     __version__,
     calculate,
     convert_model,
+    execution_summary,
     identify,
     load_backend,
     mesh,
@@ -22,8 +25,9 @@ from . import (
     plan,
     validate,
 )
-from ._registry import ENGINES, OPTION_OWNER
+from ._registry import ACCELERATION, ADAPTERS, ENGINES, OPTION_OWNER
 from .backends import _plan_backend
+from .ifc import _as_crystal
 
 
 def _species_map(text):
@@ -33,46 +37,125 @@ def _species_map(text):
     return data
 
 
+def _summary_option(sub):
+    sub.add_argument("--summary", action="store_true", help="compact text report (default JSON)")
+
+
 def _parser():
-    parser = argparse.ArgumentParser(prog="mosaic", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="mosaic",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""First phonons with NumPy
+  mosaic example demo.npz
+  mosaic phonons demo.npz --q 0 .375 .3125
+  mosaic phonons demo.npz --mesh 8 8 8 -o mesh.csv
+
+With your own model
+  mosaic identify MODEL
+  mosaic backends
+  mosaic plan CELL --checkpoint MODEL --sha256 TRUSTED_DIGEST --summary
+  mosaic build CELL new.npz --checkpoint MODEL --sha256 TRUSTED_DIGEST
+
+Use 'mosaic COMMAND --help' for examples and options.""",
+    )
     parser.add_argument("--version", action="version", version=__version__)
-    cmds = parser.add_subparsers(dest="cmd", required=True)
-    sub = cmds.add_parser("identify", help="inspect a checkpoint without deserializing it")
+    cmds = parser.add_subparsers(dest="cmd", required=True, metavar="COMMAND", title="commands")
+    sub = cmds.add_parser("example", help="copy a small La₂IrPt IFC archive for offline use")
+    sub.add_argument("output", type=Path, help="new .npz file, e.g. demo.npz")
+    sub = cmds.add_parser(
+        "phonons",
+        help="write fractional q and signed frequencies in THz as CSV",
+        description="Read a MOSAIC IFC archive with NumPy. Negative values denote imaginary modes.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples
+  mosaic phonons demo.npz --q 0 .375 .3125
+  mosaic phonons demo.npz --q 0 0 0 --q .5 0 0 --intervals 40 -o path.csv
+  mosaic phonons demo.npz --mesh 8 8 8 -o mesh.csv""",
+    )
+    sub.add_argument("ifc", help="saved IFC .npz")
+    which = sub.add_mutually_exclusive_group(required=True)
+    which.add_argument(
+        "--q",
+        type=float,
+        nargs=3,
+        metavar=("QX", "QY", "QZ"),
+        action="append",
+        help="fractional q, repeat for a path",
+    )
+    which.add_argument("--file", type=Path, help="whitespace-separated fractional q triples")
+    which.add_argument(
+        "--mesh",
+        type=int,
+        nargs=3,
+        metavar=("NX", "NY", "NZ"),
+        help="Gamma-centered grid dimensions",
+    )
+    sub.add_argument("--intervals", type=int, help="interpolate each segment with this many steps")
+    sub.add_argument(
+        "--batch", type=int, default=64, help="waves per eigensolver batch (default 64)"
+    )
+    sub.add_argument("-o", "--output", type=Path, help="new CSV file, otherwise stdout")
+    sub = cmds.add_parser("inspect", help="show IFC diagnostics and build provenance")
+    sub.add_argument("ifc", help="saved IFC .npz")
+    _summary_option(sub)
+    cmds.add_parser("backends", help="list model families, install extras and package versions")
+    sub = cmds.add_parser(
+        "identify",
+        help="probe a local checkpoint without loading it",
+        description="Read headers and SHA-256 only. A digest from this command cannot establish trust.",
+    )
     sub.add_argument("checkpoint", type=Path)
-    for name, msg in (
-        ("convert-model", "export a trusted native model as a portable FP64 program"),
-        ("plan", "estimate image support for a trained model"),
-        ("build", "compute FP64 image-resolved IFCs from a periodic structure"),
-        ("describe", "inspect a trusted trained model without a structure"),
-        ("validate", "check each image against derivatives of the original total energy"),
+    for name, msg, example in (
+        ("describe", "inspect the architecture of a trusted model", ""),
+        ("plan", "preview engine, device, acceleration and support size", "CELL"),
+        ("build", "build FP64 IFCs from one periodic structure", "CELL new.npz"),
+        ("validate", "compare each image against the original total energy", "CELL --plan-only"),
+        ("convert-model", "export a trusted native model as a portable FP64 program", "new.pt"),
     ):
-        sub = cmds.add_parser(name, help=msg)
-        sub.add_argument(
-            "--backend", choices=("auto", *BACKENDS), help="detect from checkpoint by default"
+        usage = " ".join(
+            p for p in ("%(prog)s", example.removesuffix(" --plan-only"), "[options]") if p
         )
-        sub.add_argument(
-            "--config", type=Path, help="native JSON constructor config for bare weights"
+        sub = cmds.add_parser(
+            name,
+            help=msg,
+            usage=usage,
+            description=msg[0].upper() + msg[1:] + ".",
+            epilog=f"  mosaic {name} {example} --checkpoint MODEL --sha256 TRUSTED_DIGEST"
+            + ("\nWithout a model, plan can only estimate TACE support." if name == "plan" else ""),
+            formatter_class=argparse.RawDescriptionHelpFormatter,
         )
-        sub.add_argument("--spec", type=Path, help="JSON graph contract for a site-energy program")
-        sub.add_argument(
-            "--template",
+        model = sub.add_argument_group("model and authorization")
+        model.add_argument(
+            "--checkpoint",
             type=Path,
-            help="native model file defining the architecture for bare weights",
+            help="model file or directory, overrides checkpoint environment variables",
         )
-        sub.add_argument("--template-sha256", help="authorize this exact template file separately")
+        model.add_argument(
+            "--backend", choices=("auto", *BACKENDS), help="family (default detect from contents)"
+        )
+        model.add_argument("--sha256", help="SHA-256 from an independently trusted source")
+        model.add_argument(
+            "--trust-checkpoint",
+            action="store_true",
+            default=None,
+            help="authorize a trusted private file without a pin (can execute code)",
+        )
+        if name in ("plan", "build", "validate"):
+            _summary_option(sub)
+            model.add_argument("--device", help="cpu (default) or a CUDA device such as cuda:0")
+            sub.add_argument(
+                "structure",
+                type=Path,
+                help="one ASE-readable periodic frame"
+                + (" or a saved IFC .npz" if name == "validate" else ""),
+            )
+        if name == "build":
+            sub.add_argument("output", type=Path, help="new IFC .npz")
         if name == "convert-model":
             sub.add_argument("output", type=Path, help="new portable TorchScript model")
-            sub.add_argument(
-                "--check", type=Path, help="also validate full IFCs on one small crystal"
-            )
-        if name != "describe":
-            sub.add_argument(
-                "--engine",
-                choices=ENGINES,
-                help="derivative strategy (automatic for detected models)",
-            )
+            sub.add_argument("--check", type=Path, help="also validate IFCs on one small crystal")
         if name == "validate":
-            sub.add_argument("structure", type=Path, help="one ASE frame or a MOSAIC IFC .npz")
             sub.add_argument("--method", choices=("auto", "direct", "skew"), default="auto")
             sub.add_argument(
                 "--repeats",
@@ -81,70 +164,85 @@ def _parser():
                 metavar=("NX", "NY", "NZ"),
                 help="direct supercell, must resolve every image",
             )
-            sub.add_argument("--plan-only", action="store_true", help="estimate the reference size")
             sub.add_argument(
-                "--save", type=Path, help="save IFCs only after a successful comparison"
+                "--plan-only", action="store_true", help="estimate reference size first"
             )
-        elif name not in ("describe", "convert-model"):
-            sub.add_argument("structure", type=Path, help="one ASE-readable periodic frame")
-        sub.add_argument(
-            "--checkpoint",
-            type=Path,
-            help="model file, overrides MOSAIC_CHECKPOINT or the backend checkpoint environment variable",
+            sub.add_argument("--save", type=Path, help="write a new IFC archive only on success")
+        selection = sub.add_argument_group("model-specific selections")
+        selection.add_argument("--head", help="MACE energy head")
+        selection.add_argument("--modal", help="SevenNet modality")
+        selection.add_argument("--model-key", help="NequIP model key in a multi-model file")
+        selection.add_argument(
+            "--species-map", type=_species_map, help='NequIP map, e.g. {"Si":"type0","C":"type1"}'
         )
-        sub.add_argument("--head", help="MACE energy head for multi-head models")
-        sub.add_argument("--modal", help="SevenNet modality for multi-fidelity models")
-        sub.add_argument("--model-key", help="NequIP model key in a multi-model file")
-        sub.add_argument(
-            "--species-map",
-            type=_species_map,
-            help='NequIP JSON map, e.g. {"Si":"type0","C":"type1"}',
-        )
-        sub.add_argument("--sha256", help="authorize loading this exact trusted model file")
-        sub.add_argument(
-            "--trust-checkpoint",
-            action="store_true",
-            default=None,
-            help="allow loading a private checkpoint without a pin (can execute code)",
-        )
-        if name == "build":
-            sub.add_argument("output", type=Path, help="new IFC .npz")
-            sub.add_argument(
+        if name in ("build", "plan"):
+            selection.add_argument(
                 "--convention",
                 choices=("native", "legacy"),
                 help="TACE precision, native (default) or legacy (MOSAIC 0.1)",
             )
-        if name in ("build", "validate", "plan"):
-            sub.add_argument("--device")
-            sub.add_argument("--tile", type=int)
-            sub.add_argument(
+        weights = sub.add_argument_group("bare weights and graph programs")
+        weights.add_argument("--config", type=Path, help="native JSON constructor config")
+        weights.add_argument(
+            "--spec", type=Path, help="JSON graph contract for a site-energy program"
+        )
+        weights.add_argument("--template", type=Path, help="native file defining the architecture")
+        weights.add_argument("--template-sha256", help="authorize the template file separately")
+        if name != "describe":
+            compute = sub.add_argument_group("advanced execution controls")
+            compute.add_argument(
+                "--engine",
+                choices=ENGINES,
+                help="default auto, use projected for the old named receiver engine",
+            )
+        if name in ("plan", "build", "validate"):
+            compute.add_argument(
+                "--acceleration",
+                choices=ACCELERATION,
+                help="auto (default), off (v0.6.1), or require a specific route",
+            )
+            compute.add_argument("--workspace-bytes", type=int, help="CUDA planning limit in bytes")
+            compute.add_argument(
+                "--host-table-limit", type=int, help="host IFC byte limit for CUDA"
+            )
+            compute.add_argument("--tile", type=int, help="image rows per tile (default 256)")
+            compute.add_argument(
                 "--mace-fast",
                 action="store_true",
                 default=None,
-                help="use the OMAT-0-medium bond response when eligible, otherwise generic MACE",
+                help="legacy OMAT-0-medium selection with generic MACE fallback",
             )
-            sub.add_argument(
+            compute.add_argument(
                 "--row-batch",
                 type=int,
-                help="sites per derivative batch, bounded by tile (on CUDA specify graph, edge or grouped)",
+                help="fix derivative batch in sites, bypassing automatic acceleration",
             )
-    sub = cmds.add_parser("convert", help="import a legacy run directory or a compact IFC stencil")
+    sub = cmds.add_parser("convert", help="import a legacy run directory or compact IFC stencil")
     sub.add_argument("source", type=Path, help="full run directory or stencil.npz")
     sub.add_argument("output", type=Path)
-    sub = cmds.add_parser("inspect", help="show IFC diagnostics and provenance as JSON")
-    sub.add_argument("ifc")
-    sub = cmds.add_parser("phonons", help="write q and sorted signed frequencies in THz as CSV")
-    sub.add_argument("ifc")
-    which = sub.add_mutually_exclusive_group(required=True)
-    which.add_argument("--q", type=float, nargs=3, action="append", help="fractional q, repeatable")
-    which.add_argument("--file", type=Path, help="whitespace-separated fractional q triples")
-    which.add_argument("--mesh", type=int, nargs=3, help="Gamma-centered grid dimensions")
-    sub.add_argument("--intervals", type=int, help="interpolate each segment with this many steps")
-    sub.add_argument(
-        "--batch", type=int, default=64, help="waves per Fourier and eigensolver batch"
-    )
-    sub.add_argument("-o", "--output", type=Path, help="new CSV file, otherwise stdout")
     return parser
+
+
+def _backends():
+    def installed(package):
+        try:
+            return version(package)
+        except PackageNotFoundError:
+            return "missing"
+
+    print(
+        f"Python {sys.version.split()[0]} | torch {installed('torch')} | "
+        f"ase {installed('ase')} | matscipy {installed('matscipy')}"
+    )
+    print(f"{'Backend':<12} {'Extra':<14} {'Package':<18} {'Version':<15} Selections")
+    for name, adapter in ADAPTERS.items():
+        extra = adapter.extra or name
+        package = adapter.package or extra
+        flags = " ".join("--" + k.replace("_", "-") for k in adapter.options)
+        print(f"{name:<12} {extra:<14} {package:<18} {installed(package):<15} {flags}".rstrip())
+    print("Allegro uses backend nequip with extra allegro. Add weights for safetensors.")
+    print("From source, use one environment per family, e.g. python -m pip install '.[chgnet]'.")
+    print("Package versions alone cannot establish eligibility. Use 'mosaic plan --help'.")
 
 
 def _phonons(a):
@@ -203,82 +301,125 @@ def _model_options(a):
         options["template"] = load_backend(
             a.backend, a.template, sha256=a.template_sha256, **selection
         ).model
-    for key in ("checkpoint", "device", "tile", "row_batch", "engine", "config"):
+    for key in (
+        "checkpoint",
+        "device",
+        "tile",
+        "row_batch",
+        "engine",
+        "config",
+        "acceleration",
+        "workspace_bytes",
+        "host_table_limit",
+    ):
         if getattr(a, key, None) is not None:
             options[key] = getattr(a, key)
     return options
 
 
-def _read(path):
-    from ase.io import read
-
-    frames = read(path, index=":")
-    if len(frames) != 1:
-        raise ValueError("expected one structure")
-    return Crystal.from_ase(frames[0])
+def _report(data, summary):
+    if not summary:
+        print(json.dumps(data, indent=2, allow_nan=False))
+        return
+    print(execution_summary(data.get("metadata", data)))
+    if "atoms" in data:
+        print(
+            f"{data['atoms']} atoms | {data['translations']} translations | "
+            f"ASR {data['asr_eV_A2']:.3g} eV/Å² | reciprocity {data['reciprocity_eV_A2']:.3g} eV/Å²"
+        )
+        if data["fmax_eV_A"] is not None:
+            print(f"Maximum force {data['fmax_eV_A']:.4g} eV/Å")
+    if "output_bytes" in data:
+        print(
+            f"{data['n']} atoms | {data['edges']} edges | "
+            f"padded IFC table {data['output_bytes']:,} bytes (excludes working memory)"
+        )
+    if "reference_atoms" in data:
+        print(
+            f"Reference cells {data['native_supercells']} | atoms per cell {data['reference_atoms']}"
+        )
+    if data.get("passed"):
+        print(
+            f"Validation passed | maximum block error {data['max_abs']['image_blocks_eV_A2']:.3g} eV/Å²"
+        )
 
 
 def _run(a):
-    if a.cmd == "identify":
-        print(json.dumps(identify(a.checkpoint), indent=2, allow_nan=False))
+    output = getattr(a, "output", None) or getattr(a, "save", None)
+    if output and output.exists():
+        raise FileExistsError(f"refusing to overwrite {output}")
+    if a.cmd == "backends":
+        return _backends()
+    if a.cmd == "example":
+        sample = files("mosaic").joinpath("data", "la.mace.ifc.npz").read_bytes()
+        with a.output.open("xb") as stream:
+            stream.write(sample)
+        print(f"Wrote La₂IrPt IFCs to {a.output}")
         return
+    if a.cmd == "identify":
+        return _report(identify(a.checkpoint), False)
     if a.cmd == "phonons":
         return _phonons(a)
     if a.cmd == "inspect":
         fc = IFCs.load(a.ifc)
-    else:
-        if a.cmd in ("build", "convert", "convert-model") and a.output.exists():
-            raise FileExistsError(f"refusing to overwrite {a.output}")
-        if a.cmd == "convert":
-            from .archive import from_stencil, from_worker20
+    elif a.cmd == "convert":
+        from .archive import from_stencil, from_worker20
 
-            fc = from_worker20(a.source) if a.source.is_dir() else from_stencil(a.source)
-        else:
-            options = _model_options(a)
-            if a.cmd == "convert-model":
-                model = load_backend(a.backend, **options)
-                report = convert_model(model, a.output, check=_read(a.check) if a.check else None)
-                print(json.dumps(report, indent=2, allow_nan=False))
-                return
-            if a.cmd == "describe":
-                model = load_backend(a.backend, **options)
-                print(json.dumps(model.describe(), indent=2, allow_nan=False))
-                return
-            if a.cmd == "validate" and a.structure.suffix == ".npz":
-                c = IFCs.load(a.structure)
-            else:
-                c = _read(a.structure)
-            if a.cmd == "plan":
-                print(json.dumps(plan(c, a.backend, **options), indent=2, allow_nan=False))
-                return
-            if a.cmd == "validate":
-                report = validate(
-                    c,
-                    a.backend,
-                    method=a.method,
-                    repeats=a.repeats,
-                    plan_only=a.plan_only,
-                    save=a.save,
-                    **options,
-                )
-                print(json.dumps(report, indent=2, allow_nan=False))
-                return
-            start = perf_counter()
+        fc = from_worker20(a.source) if a.source.is_dir() else from_stencil(a.source)
+    else:
+        options = _model_options(a)
+        if a.cmd == "convert-model":
             model = load_backend(a.backend, **options)
-            model_ready = perf_counter()
-            fc = calculate(c, model)
-            print(
-                f"Model load {model_ready - start:.3f} s, IFC construction "
-                f"{perf_counter() - model_ready:.3f} s",
-                file=sys.stderr,
+            return _report(
+                convert_model(model, a.output, check=_as_crystal(a.check) if a.check else None),
+                False,
             )
-        fc.save(a.output)
-    print(json.dumps(dict(**fc.diagnostics(), metadata=fc.metadata), indent=2, allow_nan=False))
+        if a.cmd == "describe":
+            return _report(load_backend(a.backend, **options).describe(), False)
+        if a.cmd == "plan":
+            return _report(plan(a.structure, a.backend, **options), a.summary)
+        if a.cmd == "validate":
+            report = validate(
+                a.structure,
+                a.backend,
+                method=a.method,
+                repeats=a.repeats,
+                plan_only=a.plan_only,
+                save=a.save,
+                **options,
+            )
+            return _report(report, a.summary)
+        c = _as_crystal(a.structure)
+        start = perf_counter()
+        model = load_backend(a.backend, **options)
+        model_ready = perf_counter()
+        fc = calculate(c, model)
+        print(
+            f"Model load {model_ready - start:.3f} s, IFC construction "
+            f"{perf_counter() - model_ready:.3f} s",
+            file=sys.stderr,
+        )
+    if output:
+        fc.save(output)
+    _report(dict(**fc.diagnostics(), metadata=fc.metadata), getattr(a, "summary", False))
 
 
 def main(argv=None):
     parser = _parser()
+    args = parser.parse_args(argv)
     try:
-        _run(parser.parse_args(argv))
+        _run(args)
+    except FileExistsError as exc:
+        parser.error(f"{exc}. Choose a new output path.")
+    except FileNotFoundError as exc:
+        parser.error(f"{str(exc).rstrip('.')}. Check input paths and the output directory.")
+    except MemoryError as exc:
+        parser.error(
+            f"{exc or 'insufficient memory'}. Check 'mosaic plan' and the requested memory limits."
+        )
+    except (BadZipFile, EOFError) as exc:
+        parser.error(f"Invalid or incomplete archive ({exc}). Check the file and its source.")
     except (ValueError, TypeError, KeyError, OSError, ImportError, RuntimeError) as exc:
-        parser.error(str(exc))
+        parser.error(
+            f"{exc}. See 'mosaic {args.cmd} --help'." if not str(exc).endswith(".") else str(exc)
+        )

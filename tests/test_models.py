@@ -78,7 +78,22 @@ class MaceLayers(unittest.TestCase):
                     digest = hashlib.sha256(path.read_bytes()).hexdigest()
                     with self.assertRaisesRegex(ValueError, "head"):
                         load_backend("mace", path, sha256=digest)
-                    fc = calculate(atoms, "mace", checkpoint=path, sha256=digest, head="a", tile=1)
+                    # Compare the historical mace_fast fallback to its exact projected baseline.
+                    fc = calculate(
+                        atoms,
+                        "mace",
+                        checkpoint=path,
+                        sha256=digest,
+                        head="a",
+                        tile=1,
+                        engine="projected",
+                    )
+                    automatic = calculate(
+                        atoms, "mace", checkpoint=path, sha256=digest, head="a", tile=1
+                    )
+                    self.assertEqual(automatic.metadata["engine_requested"], "auto")
+                    np.testing.assert_array_equal(automatic.R, fc.R)
+                    np.testing.assert_allclose(automatic.B, fc.B, rtol=0, atol=1e-10)
                     self.assertNotIn("mace_engine", fc.metadata)
                     for source in ({"checkpoint": path, "sha256": digest}, {"model": net}):
                         fallback = calculate(

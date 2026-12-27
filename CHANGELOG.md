@@ -1,3 +1,14 @@
+# MOSAIC v0.7.0
+
+- Enabled automatic planning for named MACE, NequIP and SevenNet loads. [Compatibility settings](ACCELERATION.md#changes-from-rc1-and-v061) cover previous defaults, explicit engines, manual batching and the MACE fast switch.
+- Added `mosaic example`, `mosaic backends`, concise execution summaries, clearer errors and consistent single-frame structure paths in Python. Retained checkpoint authorization and the v1 IFC archive.
+- Added [installation instructions](INSTALL.md), [workflow recipes](GUIDE.md), a [trained CHGNet tutorial](examples/silicon.ipynb), a script and [first-use tests](tests/test_usability.py).
+- Added exact species translation covers, certified point actions, joint local derivatives, affine sender reuse, angular compression and invariant field reduction.
+- Added CUDA scheduling, bounded return buffers, fused transport and signed image accumulation. Added a separate FP64 eigenvalue consumer.
+- Added opt-in `IFCCache` with stable identities, private anchors, explicit invalidation, bounded derivative payloads, strict admission and full-build fallback.
+- Added `acceleration`, `workspace_bytes` and `host_table_limit` to the loader and corresponding CLI controls. Use `acceleration="off"` with the same options to reproduce v0.6.1 engine selection.
+- Added [API guidance](ACCELERATION.md), [derivations](DERIVATIONS.md), regression controls, [paired benchmarks](validation/RELEASE_070.md) and [scope limits](RELEASE.md).
+
 # MOSAIC v0.6.1
 
 - Centralized adapter registration and option ownership. Separated checkpoint restoration from model preparation.

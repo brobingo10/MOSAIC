@@ -86,7 +86,7 @@ Every run used the first saved v0.6.0 table for its own device and case as refer
 
 ### Reproduction
 
-Use the model-specific [environment](../README.md#choose-a-backend-and-environment) and trusted weights. Run the same driver from outside both checkouts, setting `PYTHONPATH` to the tree under test. For example, with absolute paths and new output directories, run
+Use the model-specific [environment](../INSTALL.md#choose-a-backend) and trusted weights. Run the same driver from outside both checkouts, setting `PYTHONPATH` to the tree under test. For example, with absolute paths and new output directories, run
 
 ```bash
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1

@@ -22,3 +22,10 @@ weights/
 *.pt2
 *.safetensors
 *.pth.tar
+.ipynb_checkpoints/
+examples/executed.ipynb
+silicon-*/
+/demo.npz
+/si.ifc.npz
+/path.csv
+/mesh.csv
