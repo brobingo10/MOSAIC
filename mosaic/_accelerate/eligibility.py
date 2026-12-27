@@ -8,10 +8,15 @@ import torch
 from mosaic._linear import _unbiased
 from mosaic._registry import ADAPTERS
 from mosaic._trained import state_signature
-from mosaic.checkpoints import _PINS
 
 from . import Unsupported
 from .angular import fixed_tail, path_layout
+
+
+def _bindings(value):
+    if isinstance(value, (list, tuple)):
+        return tuple(map(_bindings, value))
+    return id(value)
 
 
 def environment(net):
@@ -23,7 +28,10 @@ def environment(net):
     mapping = getattr(net, "species_map", None) or {}
     cutoffs = None if cutoffs is None else np.asarray(cutoffs)
     return (
-        getattr(net, "sha256", None),
+        tuple(
+            _bindings(getattr(net, key, None))
+            for key in ("embed", "edges", "layers", "blocks", "readout")
+        ),
         getattr(net, "name", None),
         getattr(net, "cutoff", None),
         getattr(net, "depth", None),
@@ -139,7 +147,7 @@ def preserve_tace_graph(net, c, p):
     return batch
 
 
-# Explicit catalog. A new checkpoint trust pin is never a new derivative law.
+# Operator versions audited for these derivative laws.
 QUALIFIED = {
     "nequip": (("nequip", "0.19.2"), ("e3nn", "0.6.0")),
     "sevennet": (("sevenn", "0.13.0"), ("e3nn", "0.6.0")),
@@ -148,16 +156,6 @@ QUALIFIED = {
     "chgnet": (("chgnet", "0.4.2"),),
     "mattersim": (("mattersim", "1.1.2"),),
     "schnet": (("torch-geometric", "2.8.1"),),
-}
-MODELS = {
-    "NequIP-OAM-S",
-    "NequIP-OAM-M",
-    "NequIP-OAM-L",
-    "SevenNet-0 (11Jul2024)",
-    "CHGNet-0.3.0",
-    "MatterSim-v1.0.0-5M",
-    "MACE-OMAT-0-medium",
-    "TACE-OAM-L",
 }
 
 
@@ -184,14 +182,11 @@ def check(net):
         raise Unsupported("unqualified PyTorch version")
     if torch.is_inference_mode_enabled() or torch.is_autocast_enabled(net.device.type):
         raise Unsupported("requires ordinary FP64 differentiation")
-    if name != "schnet" and (
-        getattr(net, "digest_kind", "file") != "file" or _PINS[name].get(net.sha256) not in MODELS
-    ):
-        raise Unsupported("no qualified checkpoint for this derivative")
     if name == "schnet":
         _schnet(net)
-    if name == "sevennet" and net.modal is not None:
-        raise Unsupported("unqualified fidelity")
+    issue = getattr(net, "_operator_limit", None)
+    if issue:
+        raise Unsupported(issue)
     if name in ("nequip", "sevennet", "schnet") and not (net.affine and net.center_first):
         raise Unsupported("an affine center-first receiver is required")
     if name in ("chgnet", "mattersim") and net.field_program != name:

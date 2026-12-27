@@ -132,7 +132,6 @@ def _weights_backend(spec):
         not isinstance(spec, dict)
         or spec.get("format") != "mosaic.weights/1"
         or spec.get("backend") not in BACKENDS
-        or spec["backend"] == "tace"
     ):
         raise ValueError("invalid MOSAIC weights metadata")
     return spec["backend"]
@@ -252,15 +251,15 @@ def _inspect_file(path):
             struct.error,
         ) as exc:
             raise ValueError("invalid checkpoint header") from exc
-    known = next(((k, v[digest]) for k, v in _PINS.items() if digest in v), None)
-    if known:
-        families = {known[0]}
+    # A trust entry must never choose an adapter or resolve an ambiguous header.
+    family = next(iter(families)) if len(families) == 1 else None
+    known = _PINS.get(family, {}).get(digest)
     return {
-        "backend": next(iter(families)) if len(families) == 1 else None,
+        "backend": family,
         "candidates": sorted(families),
         "format": fmt,
         "sha256": digest,
-        "known_model": known[1] if known else None,
+        "known_model": known,
         "requires_trust": known is None,
     }
 
@@ -404,9 +403,13 @@ def _snapshot(path, backend, *, sha256=None, trust_checkpoint=False):
         automatic = backend == "auto"
         if automatic and (info["candidates"] or info["format"] != "torch-module"):
             backend = _choose(info)
-        if backend == "tace" and digest != TACE_OAM_L:
-            raise ValueError("expected the pinned TACE-OAM-L.pt checkpoint, SHA-256 mismatch")
+        if backend == "tace" and trust_checkpoint:
+            raise ValueError(
+                "TACE requires a trusted SHA-256. Use sha256= or --sha256 instead of a trust override."
+            )
         if sha256 is None and digest not in _PINS.get(backend, {}) and not trust_checkpoint:
+            if backend == "tace":
+                raise ValueError("TACE requires a trusted SHA-256. Supply sha256= or --sha256.")
             raise ValueError(
                 "unknown checkpoint SHA-256. Model loading can execute code. "
                 "Pass an independently trusted digest with sha256= (CLI --sha256). "

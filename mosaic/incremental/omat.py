@@ -1,4 +1,4 @@
-"""Pinned two-interaction MACE. Cache first jets and complete per-root answers.
+"""Two-interaction density MACE. Cache first jets and complete per-root answers.
 
 Reuse the 03 bond calculus and the untouched v0.6.1 OMAT kernels. Separate
 copies of a hidden input carry the adjoints of each consumer occurrence.
@@ -32,8 +32,9 @@ class _Local:
         self.grid = like.new_zeros((size * size, 9))
 
 
-def jet_bytes(degree):
-    return payload(degree, 513)
+def jet_bytes(net, degree):
+    # The cached state concatenates the first product and a scalar pair term.
+    return payload(degree, net.model.products[0].linear.irreps_out.dim + 1)
 
 
 @torch.enable_grad()
@@ -58,7 +59,7 @@ def _first(frame, uids):
     for i, u in enumerate(uids):
         J, H = compose(lr, attr, rows, degree, i)
         item = First.make(frame.incoming[u], value[i], J, H)
-        if item.bytes != jet_bytes(degree):
+        if item.bytes != jet_bytes(net, degree):
             raise ValueError("unrecognized OMAT dimensions")
         result[u] = item
     return result

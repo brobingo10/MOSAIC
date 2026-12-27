@@ -1,4 +1,4 @@
-"""TACE-OAM-L adapter for fixed-geometry, image-resolved energy derivatives."""
+"""Five-layer TACE adapter for fixed-geometry, image-resolved energy derivatives."""
 
 import os
 from importlib.metadata import version
@@ -36,30 +36,39 @@ def _environment():
         raise ValueError("TACE acceleration and alternative weight or density flags must be off")
 
 
-def _load(checkpoint, device):
+def _load(checkpoint, device, sha256, trust_checkpoint):
     import torch
 
-    _environment()
-    from ._weights import model_source
+    from ._tace.layout import validate
+    from ._trained import state_signature
+    from ._weights import model_source, restore
 
-    with model_source(checkpoint, "tace", sha256=None, trust_checkpoint=False) as (source, digest):
-        if digest != CHECKPOINT:
-            raise ValueError("expected the pinned TACE-OAM-L.pt checkpoint, SHA-256 mismatch")
-        params = torch.load(source.path, map_location="cpu", weights_only=True)
+    with model_source(checkpoint, "tace", sha256=sha256, trust_checkpoint=trust_checkpoint) as (
+        source,
+        digest,
+    ):
+        _environment()
+        from tace.models import TensorModel
 
-    from tace.lightning import create_model
-    from tace.utils.utils import torch_default_dtype
+        from .tece import _construct
 
-    weights = params.pop("state_dict")
-    with torch.random.fork_rng(devices=[]), torch_default_dtype(torch.float32):
-        model = create_model(**params)
-    model.load_state_dict(weights, strict=True)
-    del weights, params
-    model.requires_grad_(False).eval().double().to(device)
-    model.reset_target_property(["energy"])
-    if any(hasattr(l.rejector, "fused_tp") for l in model.readout_fn.representation.interactions):
-        raise ValueError("requires native e3nn interactions")
-    return model
+        # The native factory imports classes selected by the configuration.
+        # _construct restricts those targets before calling it. The state
+        # loader checks fitted values after restoration, including FP64 fits.
+        model = restore(source, _construct)
+        if type(model) is not TensorModel:
+            raise ValueError("expected a native TACE TensorModel")
+        model.requires_grad_(False).eval().double()
+        model.reset_target_property(["energy"])
+        validate(model)
+        if state_signature(model) is None:
+            raise ValueError("TACE requires a frozen, uninstrumented model")
+        if any(
+            t.is_floating_point() and not torch.isfinite(t).all()
+            for t in (*model.parameters(), *model.buffers())
+        ):
+            raise ValueError("nonfinite TACE parameter or buffer")
+    return model.to(device), digest
 
 
 class _Plan:
@@ -72,30 +81,39 @@ class _Plan:
 
 
 class TACE:
-    """Frozen OAM-L. Use convention="legacy" to reproduce MOSAIC 0.1."""
+    """Frozen 64-channel TACE. Use convention="legacy" to reproduce MOSAIC 0.1."""
 
     name = "tace"
     _policy = None
     plan = _Plan()
-    sha256 = CHECKPOINT
     cutoff = CUTOFF
     depth = 5
 
     def describe(self):
         return {
             "backend": "mosaic.tace",
-            "model": "TACE-OAM-L",
-            "sha256": CHECKPOINT,
-            "sha256_kind": "file",
+            "model": "TACE-OAM-L" if self.sha256 == CHECKPOINT else "TACE",
+            "sha256": self.sha256,
+            "sha256_kind": self.digest_kind,
             "checkpoint_format": "torch-checkpoint",
-            "cutoff_A": CUTOFF,
+            **self.source,
+            "cutoff_A": self.cutoff,
             "layers": self.depth,
             "convention": self.convention,
             "atomic_numbers": sorted(map(int, self.model.get_torch_element().zs)),
             "parameters": sum(p.numel() for p in self.model.parameters()),
         }
 
-    def __init__(self, checkpoint, *, device="cpu", tile=256, convention="native"):
+    def __init__(
+        self,
+        checkpoint,
+        *,
+        device="cpu",
+        tile=256,
+        convention="native",
+        sha256=None,
+        trust_checkpoint=False,
+    ):
         import torch
 
         from ._tace.linearize import match_oeq
@@ -109,10 +127,16 @@ class TACE:
             raise ValueError("convention must be native or legacy")
         self.convention = convention
         self.tile = tile
-        self.model = _load(checkpoint, self.device)
+        from ._weights import provenance
+
+        self.source, self.digest_kind = provenance(checkpoint)
+        self.model, self.sha256 = _load(checkpoint, self.device, sha256, trust_checkpoint)
+        self.cutoff = float(self.model.get_cutoff())
         self.constants = match_oeq(self) if convention == "legacy" else (0, 0.0)
 
     def _support(self, crystal):
+        if not set(crystal.numbers).issubset(self.model.get_torch_element().zs):
+            raise ValueError("unsupported element for this TACE model")
         i, j, s, gap = periodic_graph(crystal.to_ase(), self.cutoff)
         return Support(len(crystal), i, j, s, self.depth), gap
 
@@ -136,7 +160,7 @@ class TACE:
 
         elements = self.model.get_torch_element()
         if not set(atoms.numbers).issubset(elements.zs):
-            raise ValueError("unsupported element for TACE-OAM-L")
+            raise ValueError("unsupported element for this TACE model")
         with torch_default_dtype(torch.float64):
             graph = from_atoms(
                 elements,
@@ -170,7 +194,7 @@ class TACE:
 
         atoms = crystal.to_ase()
         if prepared is None:
-            i, j, s, gap = periodic_graph(atoms, CUTOFF)
+            i, j, s, gap = periodic_graph(atoms, self.cutoff)
         else:
             support, gap = prepared
             i, j, s = support.src, support.dst, support.S
@@ -207,7 +231,7 @@ class TACE:
             "derivative": "factorized local second variations",
             "updated_buffers": self.constants[0],
             "max_buffer_delta": self.constants[1],
-            "cutoff_A": CUTOFF,
+            "cutoff_A": self.cutoff,
             "cutoff_gap_A_capped": gap,
             "energy_eV": jet.energy,
             "plan": support.cost(2304),

@@ -36,7 +36,7 @@ reports the smaller calculation's `subengine`. Omit `--summary` to keep JSON.
 | Status | Interpretation |
 | --- | --- |
 | `selected` | An eligible v0.7 route was selected for this input. |
-| `fallback` | Preflight retained an ordinary engine. Read `acceleration_fallback` for the reason, such as a small graph or a checkpoint outside the qualified set. |
+| `fallback` | Preflight retained an ordinary engine. Read `acceleration_fallback` for the reason, such as a small graph or an incompatible operator. |
 | `skipped` | Fixed controls or an adapter outside this policy bypassed the check. Read `acceleration_reason`. |
 | `off` | The v0.7 policy is disabled. The earlier planner can still select a specialized engine such as `omat`. |
 | `unchecked` | A weight-free TACE estimate reports only structural support. Pass a checkpoint explicitly to plan a loaded model. |
@@ -67,6 +67,9 @@ Explicit engines still win. When no engine is given, the historical
 defaults remain for `row_batch`, `mace_fast=True` and `acceleration="off"`.
 That means projected for named legacy families and auto for detected
 models. Low-level adapter constructors retain their old defaults.
+Compatible private MACE fits can now select `omat` through `engine="auto"`
+or `mace_fast=True` even when the newer acceleration policy is off.
+Use `engine="projected"` without the fast flag to reproduce projected rows.
 The TACE native and legacy precision conventions are unchanged.
 `plan` without options retains the historical weight-free TACE shortcut
 when no competing model is set, including the case with only
@@ -92,7 +95,7 @@ and TACE convention options retain their meanings.
 | acceleration | Behavior |
 | --- | --- |
 | `auto` | Select a qualified path or retain the original engine after an eligibility miss. A preflight fallback records its reason when the policy runs. |
-| `off` | Run the v0.6.1 engine policy. |
+| `off` | Run the earlier engine policy, including layout-based MACE product selection. |
 | `cover` | Require a smaller exact translation cell and use its original full derivative. Automatic cover may also apply a qualified child route. |
 | `joint` | Require shared local geometry differentiation for an eligible affine or TACE network. |
 | `packed` | Request angular channel packing for affine message layers. |
@@ -112,7 +115,7 @@ transport or device execution error propagates without a second solve.
 ### Historical MACE and batching options
 
 For named MACE, `mace_fast=True` or `--mace-fast` requests the earlier
-pinned OMAT-0-medium bond specialization with projected fallback. Inspect
+two-stage density bond specialization with projected fallback. Inspect
 `mace_engine` and `mace_fallback` in the saved metadata. When using this
 switch on CPU a row batch applies to that fallback. The ordinary automatic
 planner can select OMAT without this flag. See [the derivation](FORMAT.md#bond-derivatives-for-mace-omat).
@@ -126,29 +129,71 @@ total memory.
 
 ## Qualified scope
 
-Use the pinned optional dependencies in `pyproject.toml`. Acceleration
-requires PyTorch 2.10.0, FP64 and the reviewed native classes and package
-versions. A new trust pin alone grants no derivative specialization.
-SchNet uses a structural check of the additive continuous-filter program.
-Newly trained models still require their own physical validation.
+MOSAIC checks the loaded model, its operators, the device and the actual
+neighbor graph. An independently trained model, a fine-tune, a live model
+and a state restored against the correct template can all qualify. You
+don't need to register a checkpoint to enable acceleration.
 
-| Adapter | Automatic CPU families, subject to graph and size checks | Full-list CUDA | Optional incremental |
+File authorization still comes first. For a private fit, supply a SHA-256
+from a trusted training record. Keep the original type mapping, head,
+modality, graph cutoffs and precision settings. Run the following commands
+from the environment for your model.
+
+```bash
+mosaic plan cell.extxyz --checkpoint fit.model --sha256 "$TRUSTED_SHA256" --summary
+mosaic build cell.extxyz fit.npz --checkpoint fit.model --sha256 "$TRUSTED_SHA256" --summary
+mosaic validate fit.npz --checkpoint fit.model --sha256 "$TRUSTED_SHA256" --plan-only
+```
+
+Use the same model options for all three commands. Check the estimated
+reference size, then omit `--plan-only` to run the independent comparison.
+For bare state dictionaries, include the [template or constructor](COMPATIBILITY.md#restoring-state-dictionaries).
+
+| Native program | CPU options | Full-list CUDA | Incremental |
 | --- | --- | --- | --- |
-| NequIP-OAM-S | cover, joint, existing tiny graph | yes | yes |
-| NequIP-OAM-M | cover, joint, packed, point | yes | no |
-| NequIP-OAM-L | cover, joint, packed, point | no | no |
-| SevenNet-0, 11 July 2024 | cover, joint, packed, point | yes | yes |
-| MACE-OMAT-0-medium | cover, existing native polynomial engine | yes | yes |
-| TACE-OAM-L native | cover, joint, point | yes | no |
-| CHGNet-0.3.0, MatterSim-v1.0.0-5M | cover, invariant | no | no |
-| Additive PyG SchNet | cover, small graph or joint | no | no |
-| TECE, Prophet, generic graph, receiver and Allegro examples, other checkpoints | original policy | original policy | full rebuild |
+| Eager NequIP with fixed node types and affine sender messages | cover, joint, packed, point | Native linear endpoints, scalar or per-type sender normalization | Yes |
+| Local SevenNet E(3) with a fixed composition and optional fixed modality | cover, joint, packed, point | Single modality with linear self-connection and unbiased endpoints | Yes |
+| Local MACE | cover, supported polynomial products or ordinary receiver | Two-stage density layout within the priced dimensions | Two-stage density layout |
+| Five-layer O(3) TACE with native precision | cover, joint, point | 64-channel density gate and quadratic ACE | No |
+| Additive CHGNet or MatterSim M3Gnet | cover, invariant | No | No |
+| Additive PyG SchNet | cover, small graph or joint | No | No |
+| TECE, Prophet, generic graph, receiver and Allegro | Original engines | No | No |
+
+Use the optional dependency versions in `pyproject.toml`. The acceleration
+policy checks PyTorch 2.10.0, the native operator versions and the frozen
+FP64 state. A compatible tiny graph can still be faster with an ordinary
+engine. The [regression fixtures](validation/GENERALIZATION.md) measure
+agreement for specific model configurations. Each new fit needs its own
+physical validation.
+
+- **Translation** requires identical directed edge multisets for every
+  translated receiver. A local MACE fit can pass this check even when its
+  product or readout needs a generic engine.
+- **Angular packing** requires independent multiplicity channels, complete
+  weighted `uvu` paths and compatible endpoints. For example, a biased
+  SevenNet endpoint can use the joint derivative. Fixed modality inputs
+  have zero tangent. Point symmetry additionally checks the stored angular
+  coefficients or verifies that all paths are scalar products or inner
+  products. Failure of this check leaves ordinary transport available.
+- **Density MACE** uses the historical engine name `omat`. It requires
+  a single head, density then residual density interactions, ZBL, two
+  native readouts, an affine energy scale and quadratic or cubic elemental products.
+  The head name, trained cutoff and hidden width can vary. Wider layouts
+  that exceed the CUDA estimate retain the ordinary product engine.
+- **TACE** requires a single fidelity, fixed elemental edge features, no
+  neighbor cap, five 64-channel layers with angular orders 0 through 5,
+  quadratic ACE, ZBL and a final energy readout. The adapter rejects other
+  layouts at load time because its baseline uses the same derivative
+  assumptions. SO(2) attention uses the separate TECE adapter.
+- **Invariant fields** require the native additive programs, local
+  normalization and the audited radial and angular encoders. A geometry
+  must also provide a usable metric symmetry.
 
 Hardware-qualified CUDA work uses the active NVIDIA device with compute
 capability 12.0 and PyTorch CUDA 12.8. Full builds require ordinary eager
 execution and allow FP64 atomics with order-dependent rounding. Geometry
 is differentiated before image lifting. Automatic selection avoids the
-small NequIP-S graph case. Device builds never stack a CPU symmetry
+small two-layer NequIP graph case. Device builds never stack a CPU symmetry
 quotient or a partial objective on the full-list kernel.
 
 ```python
@@ -225,6 +270,12 @@ require verification. This option has no effect on checkpoint loading.
 Attached anchors are fixed. A lazy attachment caches individual old
 roots. Experimental `aggregate=True` retains the last old root group
 and differentiates the affected scalar sum at each endpoint.
+
+The cache follows the loaded depth and fitted cutoffs. For density MACE,
+the first derivative payload includes the actual first product width and
+one pair-energy channel. Every edit checks the backend binding and hashes
+the live tensor contents to catch writes that bypass PyTorch version
+counters. Start a fresh cache after fitting or reloading a model.
 
 The default derivative budget is 512 MiB. It applies to retained or
 active derivative payloads and excludes full output arrays, model,

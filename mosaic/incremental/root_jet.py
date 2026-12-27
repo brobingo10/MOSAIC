@@ -1,6 +1,6 @@
 """Derivative of all translates of a subset of readout sites.
 
-Single process. Pinned CPU FP64 OMAT. Only the output sites are selected,
+Single process. CPU FP64 density MACE. Only the output sites are selected,
 never the incoming displacements.
 """
 
@@ -129,7 +129,7 @@ class RootJet:
             lr, h, e = _omat.forward(obj, k, h if not k else h[:n], self.r[:last])
             lr.layer = model.interactions[k]
             if lr.residual != bool(k) or lr.gate_input is not None or (lr.pair is None) != bool(k):
-                raise ValueError("unexpected pinned interactions")
+                raise ValueError("unexpected density interactions")
             self.layers.append(lr)
             readouts.append(e[:n0])
         first, second = self.layers

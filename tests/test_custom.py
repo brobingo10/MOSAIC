@@ -250,7 +250,7 @@ class CustomFits(unittest.TestCase):
             load_backend(name, model=native, trust_checkpoint=True)
         with self.assertRaisesRegex(ValueError, "either"):
             load_backend(name, "file", model=native)
-        with self.assertRaisesRegex(ValueError, "pinned"):
+        with self.assertRaisesRegex(ValueError, "TACE"):
             load_backend("tace", model=native)
         with self.assertRaisesRegex(TypeError, "PyTorch module"):
             load_backend(name, model=native.state_dict())

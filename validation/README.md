@@ -1,5 +1,7 @@
 # Reproducing the energy derivative tests
 
+For tests on independently trained models and fine-tuned weights, see [architecture-based dispatch](GENERALIZATION.md).
+
 For the v0.7.0rc1 measurements use the [paired release protocol](RELEASE_070.md), [measurements](release_070.csv) and [execution guide](../ACCELERATION.md). The earlier native controls remain available below.
 
 The [report](../REPORT.md) explains the image chain rule and the numerical controls. All commands here run from the calculator root. The v0.4.0 experiments promote the angular constants stored with each model. [Historical 0.1 results](legacy.md) use the legacy TACE convention.

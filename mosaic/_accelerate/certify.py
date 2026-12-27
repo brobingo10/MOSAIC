@@ -69,14 +69,17 @@ def stored_couplings(model):
             yield name, t.detach().cpu().numpy(), [[k // 2] for k in t.shape]
         elif ".symmetric_contractions." in name and ".U_matrix_" in name:
             nu = int(name.rsplit("_", 1)[1])
-            # Pinned OMAT-medium products, l=0...3 input, output 0 or 1.
-            if t.ndim == nu + 1:
-                target = []
-            elif t.ndim == nu + 2 and t.shape[0] == 3:
-                target = [[1]]
-            else:
-                raise Unsupported("unknown symmetric contraction")
-            yield name, t.detach().cpu().numpy(), target + [[0, 1, 2, 3]] * nu
+            # Product inputs have one magnetic axis per angular order.
+            # Multiplicities share the same U tensor, so infer these axes
+            # from the interaction, independently of hidden channel count.
+            parts = name.split(".")
+            k, sector = int(parts[1]), int(parts[-2])
+            layer = model.interactions[k]
+            features = layer.linear.irreps_out if k else layer.skip_tp.irreps_out
+            orders = [ir.l for _, ir in features]
+            target_l = model.products[k].linear.irreps_in[sector][1].l
+            target = [[target_l]] if target_l else []
+            yield name, t.detach().cpu().numpy(), target + [orders] * nu
 
 
 def verify(tensors, *, quarter=False):
@@ -91,13 +94,41 @@ def verify(tensors, *, quarter=False):
     return count
 
 
+def _scalar_paths(net):
+    """Scalar multiplication and inner products use no stored Wigner array.
+
+    e3nn compiles those paths to ordinary products and sums. Require a
+    scalar leg in every instruction, including the invariant output case.
+    """
+    if net.name == "nequip":
+        ops = [layer.conv.tp_scatter.tp for layer in net.layers]
+    elif net.name == "sevennet":
+        ops = [block[2].convolution for block in net.blocks]
+    else:
+        return False
+    for op in ops:
+        if not op.instructions:
+            return False
+        for path in op.instructions:
+            orders = sorted(
+                (
+                    op.irreps_in1[path.i_in1][1].l,
+                    op.irreps_in2[path.i_in2][1].l,
+                    op.irreps_out[path.i_out][1].l,
+                )
+            )
+            if orders[0] != 0 or orders[1] != orders[2]:
+                return False
+    return True
+
+
 def angular_law(net):
     # The remaining operations in these four reviewed families consist of
     # intertwiners, scalar pointwise operations, scalar gates and sums.
     if net.name not in ("mace", "tace", "nequip", "sevennet"):
         raise Unsupported("missing physical angular action")
     tensors = list(stored_couplings(net.model))
-    if not verify(tensors):
+    if not verify(tensors) and not _scalar_paths(net):
         raise Unsupported("missing stored angular coefficients")
     if all(intertwines(t, orders, quarter=True) for name, t, orders in tensors):
         return "proper_axes"

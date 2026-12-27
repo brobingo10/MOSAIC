@@ -65,8 +65,9 @@ a catalogued file or a digest from an independently trusted source.
 [Choose the extra](INSTALL.md#choose-a-backend) and
 [plan your first calculation](GUIDE.md#use-your-own-model) before building.
 
-CPU and automatic engine selection are the defaults. Naming MACE, NequIP
-or SevenNet now enables the same automatic planning as detection.
+CPU and automatic engine selection are the defaults. Compatible fine-tuned
+and independently trained models qualify by their [operators and graph](ACCELERATION.md#qualified-scope).
+Naming MACE, NequIP or SevenNet enables the same planning as detection.
 Use `--engine projected` for their previous named default.
 [Execution controls](ACCELERATION.md) explain eligibility and fallback.
 

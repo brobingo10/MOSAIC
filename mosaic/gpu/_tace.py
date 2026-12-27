@@ -1,4 +1,4 @@
-"""Pinned 64-channel TACE. One-shot joint jet, receiver tiles and skip reuse.
+"""Native 64-channel TACE. One-shot joint jet, receiver tiles and skip reuse.
 
 The gate has six specific vector widths and a fixed 384-channel scalar input.
 It is never dispatched on the basis of a generic uvu match alone.

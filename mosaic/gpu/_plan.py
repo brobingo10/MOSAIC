@@ -160,7 +160,7 @@ def options(p, b, ops):
     if is_affine:
         tile = min(tile, max(1, 4096 // n))
     cap = 64 * MIB
-    width = max(op.angular.fout for op in ops[1:]) if is_affine else 1
+    width = max((op.angular.fout for op in ops[1:]), default=1) if is_affine else 1
     rows = min(max(p.counts[-1]) * n, max(1, cap // (24 * width))) if is_affine else tile
     slab = min(128, len(p.src)) if b.name == "tace" else len(p.src)
     s = Schedule(tile, rows, slab, 32 * MIB)

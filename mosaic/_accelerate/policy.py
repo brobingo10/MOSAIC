@@ -112,12 +112,6 @@ def _cpu(net, c, support, mode):
 
     p, _ = support
     auto = mode == "auto"
-    if net.name == "mace":
-        from mosaic._omat import ineligible
-
-        reason = ineligible(net, p)
-        if reason:
-            raise Unsupported(reason)
     # Translation is a quotient of the complete objective. Re-plan the
     # primitive afresh. A strict cover uses the generic primitive calculation.
     if mode == "cover" or (
@@ -147,6 +141,12 @@ def _cpu(net, c, support, mode):
                 subengine=child.describe()["engine"],
             )
 
+    if net.name == "mace":
+        from mosaic._omat import ineligible
+
+        reason = ineligible(net, p)
+        if reason:
+            raise Unsupported(reason)
     if mode == "rows":
         from mosaic._graph import GraphLimit, Neighborhood
 

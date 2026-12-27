@@ -47,7 +47,7 @@ def _cell(a, xyz):
     )
 
 
-def _mace():
+def _mace(*, density=False, correlation=2):
     from mace import modules
 
     # Import MACE before e3nn 0.4.4 for its bundled Torch constants.
@@ -58,8 +58,12 @@ def _mace():
         num_bessel=4,
         num_polynomial_cutoff=6,
         max_ell=1,
-        interaction_cls_first=modules.RealAgnosticAttResidualInteractionBlock,
-        interaction_cls=modules.RealAgnosticResidualNonLinearInteractionBlock,
+        interaction_cls_first=modules.RealAgnosticDensityInteractionBlock
+        if density
+        else modules.RealAgnosticAttResidualInteractionBlock,
+        interaction_cls=modules.RealAgnosticDensityResidualInteractionBlock
+        if density
+        else modules.RealAgnosticResidualNonLinearInteractionBlock,
         num_interactions=2,
         num_elements=2,
         hidden_irreps=o3.Irreps("4x0e + 4x1o"),
@@ -67,19 +71,19 @@ def _mace():
         atomic_energies=np.array([0.15, -0.2]),
         avg_num_neighbors=4.0,
         atomic_numbers=[6, 14],
-        correlation=2,
+        correlation=correlation,
         gate=torch.nn.functional.silu,
         radial_MLP=[8, 8],
         atomic_inter_shift=0.03,
         atomic_inter_scale=1.5,
-        readout_cls=modules.NonLinearBiasReadoutBlock,
+        readout_cls=modules.NonLinearReadoutBlock if density else modules.NonLinearBiasReadoutBlock,
         distance_transform="Agnesi",
         pair_repulsion=True,
     )
     return net, partial(mace_energy, net), partial(torch.save, net)
 
 
-def _nequip(training_file):
+def _nequip(training_file, seed=SEED):
     from lightning import Trainer
     from nequip.train.lightning import NequIPLightningModule
     from nequip.utils import get_current_code_versions
@@ -90,7 +94,7 @@ def _nequip(training_file):
     module = NequIPLightningModule(
         model={
             "_target_": "nequip.model.NequIPGNNModel",
-            "seed": SEED,
+            "seed": seed,
             "model_dtype": "float64",
             "r_max": CUTOFF,
             "type_names": type_names,
@@ -111,7 +115,7 @@ def _nequip(training_file):
             "versions": get_current_code_versions(verbose=False),
             "data": {
                 "_target_": "nequip.data.datamodule.ASEDataModule",
-                "seed": SEED,
+                "seed": seed,
                 "train_file_path": str(training_file.resolve()),
                 "val_file_path": str(training_file.with_name("heldout.extxyz").resolve()),
                 "transforms": [

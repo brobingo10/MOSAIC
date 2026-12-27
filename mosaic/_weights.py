@@ -31,6 +31,24 @@ def _tensor_digest(state):
     return h.hexdigest()
 
 
+def _private_copy(model):
+    """Keep the trained FX graphs, including the exact stored coupling tensors.
+
+    e3nn's codegen mixin pickles FX children during deepcopy. Unpickling
+    retraces the graph and can fold a Wigner tensor into a new, stale
+    _tensor_constant before a fine-tuned state is applied. Copy these
+    children directly so state loading updates the tensors actually used.
+    """
+    result = deepcopy(model)
+    memo = {}
+    for path, layer in model.named_modules():
+        for key in getattr(layer, "__codegen__", ()):
+            graph = getattr(layer, key)
+            if isinstance(graph, torch.fx.GraphModule):
+                setattr(result.get_submodule(path), key, deepcopy(graph, memo))
+    return result
+
+
 @contextmanager
 def model_source(checkpoint, backend, *, sha256, trust_checkpoint):
     """Run native imports and constructors on a private, authorized snapshot."""
@@ -40,7 +58,7 @@ def model_source(checkpoint, backend, *, sha256, trust_checkpoint):
         if sha256 is not None or trust_checkpoint:
             raise ValueError("sha256 and trust_checkpoint apply only to files")
         with torch.random.fork_rng(devices=[]), redirect_stdout(sys.stderr):
-            module = deepcopy(checkpoint)
+            module = _private_copy(checkpoint)
             yield module, _state_digest(module)
         return
     if isinstance(checkpoint, _File):
@@ -64,7 +82,7 @@ def identify_module(source):
             raise TypeError("cannot identify the stored model")
         source.backend = _choose(identify(model=payload))
         if source.backend == "tace":
-            raise ValueError("TACE requires the pinned checkpoint")
+            raise ValueError("TACE files require a weights-only state and a native configuration")
         source.module = payload
 
 
@@ -102,8 +120,6 @@ def memory_state(state, backend, info):
         raise ValueError(
             "expected a nonempty state_dict of named tensors or use model= for a module"
         )
-    if backend == "tace":
-        raise ValueError("TACE requires the pinned checkpoint")
     if info["candidates"] and backend not in info["candidates"]:
         raise ValueError(f"state dictionary appears to be {info['candidates']}")
     data = {k: v.detach().to("cpu", copy=True) for k, v in state.items()}
@@ -244,6 +260,10 @@ def _read(source):
         if config is not None:
             return {"state_dict": state, "config": config}
         return state
+    if source.backend == "tace":
+        if fmt not in ("torch-state", "torch-checkpoint"):
+            raise ValueError("TACE requires a weights-only checkpoint with a native configuration")
+        return torch.load(source.path, map_location="cpu", weights_only=True)
     if fmt == "mace-torchscript":
         extra = {"config.json": ""}
         compiled = torch.jit.load(str(source.path), map_location="cpu", _extra_files=extra)
@@ -267,7 +287,7 @@ def _payload(data, backend, conversion):
     """Peel only unambiguous training containers, never arbitrary nested tensors."""
     if not isinstance(data, Mapping) or _state(data):
         return data, None
-    if backend == "tece" and "cfg" in data and "state_dict" in data:
+    if backend in ("tece", "tace") and "cfg" in data and "state_dict" in data:
         params = dict(data)
         data = {"state_dict": params.pop("state_dict"), "config": params}
     config = None
@@ -312,7 +332,7 @@ def unpack(source):
     if source.template is not None:
         if config is not None:
             raise ValueError("supply a template only for weights without an architecture")
-        model = deepcopy(source.template).cpu()
+        model = _private_copy(source.template).cpu()
         source.conversion["template_state_sha256"] = _state_digest(model)
         return strict_load(model, data, source)
     if not isinstance(config, Mapping) or not config:

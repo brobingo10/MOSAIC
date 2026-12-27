@@ -95,7 +95,7 @@ NumPy, ASE and e3nn pins differ between extras.
 | MatterSim M3Gnet | `mattersim` | `mattersim` | Choose the fitted file |
 | PyG SchNet | `schnet` | `schnet` | Additive periodic model |
 | Prophet | `prophet` | `prophet` | Unfused local model |
-| TACE-OAM-L | `tace` | `tace` | Mandatory pinned file |
+| Five-layer O(3) TACE | `tace` | `tace` | Catalogued file or trusted SHA-256, [layout limits](ACCELERATION.md#qualified-scope) |
 | TECE | `tace` | `tece` | Single fidelity |
 | Portable or custom local programs | `graph` | `graph` | Embedded contract or `--spec` |
 

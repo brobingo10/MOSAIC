@@ -12,8 +12,41 @@ def _length(r):
     return (r * r).sum(dim=-1, keepdim=True).sqrt() + 1.0e-9
 
 
+def check_representation(model):
+    """Receiver replay requires local, elemental edges and all five descriptors."""
+    net = model.readout_fn
+    rep = net.representation
+    if (
+        net.training
+        or model.get_target_property() != ["energy"]
+        or model.lmp
+        or net.use_alllayer
+        or rep.use_so2
+        or not rep.use_o3
+        or rep.use_dens
+        or net.embedding_property
+        or hasattr(net, "les")
+        or hasattr(net, "uie_readout")
+        or hasattr(net, "dens_noise_readouts")
+        or hasattr(rep, "uie_embedding")
+        or rep.uee_embeddings is not None
+        or rep.radial_basis.use_dydynamic_cutoff
+        or _name(rep.node_embedding) != "LinearNodeEmbedding"
+        or _name(rep.edge_embedding) != "NonLinearEdgeEmbedding"
+        or not all(_name(p) == "CgtpACE" for p in rep.products)
+        or not all(_name(i) == "CgtpInteraction" for i in rep.interactions)
+        or not all(_name(u) == "Element2EdgeUpdate" for u in rep.edge_updates)
+        or not 5
+        == rep.num_layers
+        == len(rep.interactions)
+        == len(rep.products)
+        == len(rep.edge_updates)
+    ):
+        raise ValueError("unsupported TACE representation or training state")
+
+
 class TaceLayers:
-    """Factor an energy-only TACE-OAM-L into local receiver operations.
+    """Factor an energy-only TACE model into local receiver operations.
 
     The first input is purely elemental. The last layer includes the readout and ZBL.
     """
@@ -21,33 +54,7 @@ class TaceLayers:
     def __init__(self, model, b, volume):
         self.net = net = model.model.readout_fn
         self.rep = rep = net.representation
-        if (
-            net.training
-            or model.model.get_target_property() != ["energy"]
-            or model.model.lmp
-            or net.use_alllayer
-            or rep.use_so2
-            or not rep.use_o3
-            or rep.use_dens
-            or net.embedding_property
-            or hasattr(net, "les")
-            or hasattr(net, "uie_readout")
-            or hasattr(net, "dens_noise_readouts")
-            or hasattr(rep, "uie_embedding")
-            or rep.uee_embeddings is not None
-            or rep.radial_basis.use_dydynamic_cutoff
-            or _name(rep.node_embedding) != "LinearNodeEmbedding"
-            or _name(rep.edge_embedding) != "NonLinearEdgeEmbedding"
-            or not all(_name(p) == "CgtpACE" for p in rep.products)
-            or not all(_name(i) == "CgtpInteraction" for i in rep.interactions)
-            or not all(_name(u) == "Element2EdgeUpdate" for u in rep.edge_updates)
-            or not 5
-            == rep.num_layers
-            == len(rep.interactions)
-            == len(rep.products)
-            == len(rep.edge_updates)
-        ):
-            raise ValueError("unsupported TACE representation or training state")
+        check_representation(model.model)
         # PyG exposes node_attrs() as a method as well as a tensor key.
         self.attrs = b["node_attrs"].detach()
         self.graph = graph = model.model.prepare_graph(b)

@@ -1,4 +1,4 @@
-"""Uncontracted two-jet of a pinned first MACE interaction, in bond coordinates.
+"""Uncontracted two-jet of the first MACE density interaction, in bond coordinates.
 
 Preserves the dependence of every hidden channel on independent bond variables.
 CPU FP64, bounded number of low-degree receivers per chunk.

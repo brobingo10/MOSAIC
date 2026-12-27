@@ -125,8 +125,6 @@ def _checkpoint(name, checkpoint, sha256, trust_checkpoint):
 def _source(name, checkpoint, model, template, config, sha256, trust_checkpoint):
     """Resolve the family and attach any external architecture before construction."""
     if model is not None:
-        if name == "tace":
-            raise ValueError("TACE requires the pinned checkpoint")
         if checkpoint is not None or config is not None or template is not None:
             raise ValueError("supply either model or checkpoint with its architecture")
         from torch.nn import Module
@@ -138,6 +136,8 @@ def _source(name, checkpoint, model, template, config, sha256, trust_checkpoint)
         model = _unwrap(model)
         if name == "auto":
             name = _choose(identify(model=model))
+        if name == "tace" and identify(model=model)["backend"] != "tace":
+            raise ValueError("expected a native TACE TensorModel without SO(2) attention")
         yield name, model
         return
 
@@ -154,10 +154,6 @@ def _source(name, checkpoint, model, template, config, sha256, trust_checkpoint)
     if config is not None and (not isinstance(config, dict) or not config):
         raise ValueError("config must be a nonempty constructor mapping or JSON object")
     with _checkpoint(name, checkpoint, sha256, trust_checkpoint) as file:
-        if file.backend == "tace" and (
-            config is not None or template is not None or trust_checkpoint
-        ):
-            raise ValueError("TACE requires the pinned checkpoint and its original configuration")
         file.template = template
         if config is not None:
             if file.config is not None:
@@ -276,7 +272,7 @@ def plan(atoms, backend=None, **options):
     if backend is None:
         backend = "auto" if "checkpoint" in options or "model" in options else _plan_backend()
     if isinstance(backend, str) and backend == "tace" and not options:
-        # The pinned graph specification is known without importing torch.
+        # The historical OAM-L graph estimate is available without importing torch.
         from .tace import plan as tace_plan
 
         try:
@@ -350,7 +346,6 @@ def execution_summary(result):
             "no reducing point action": "no usable point symmetry reduces this calculation",
             "weak field reduction": "too little symmetry reduction to justify the extra work",
             "retain the native polynomial kernel": "keeping the specialized MACE polynomial engine",
-            "no qualified checkpoint for this derivative": "this model is outside the qualified acceleration set",
         }
         summary += f" | {explanation.get(reason, reason)}"
     if "mace_fallback" in data:

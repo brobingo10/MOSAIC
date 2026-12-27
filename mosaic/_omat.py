@@ -10,7 +10,6 @@ from torch.nn.functional import one_hot
 
 from ._tace.angular import channel_back
 from ._tace.lifted import Accumulator, add_triangular
-from .checkpoints import OMAT_MEDIUM
 from .ifc import IFCs
 
 
@@ -27,7 +26,7 @@ def select_product(backend, support):
     else:
         reason = ineligible(backend, support)
         if reason is None:
-            return "omat", "pinned OMAT layout"
+            return "omat", "two-stage density MACE product layout"
         if backend.engine in ("auto", "product"):
             reason = polynomial_limit(backend, support)
             if reason is None:
@@ -37,42 +36,72 @@ def select_product(backend, support):
 
 def ineligible(net, support):
     """Select the fallback before differentiation. Never retry a failed fast build."""
-    if net.digest_kind != "file" or net.sha256 != OMAT_MEDIUM:
-        return "requires the pinned MACE-OMAT-0-medium file"
-    if torch.__version__.split("+")[0] != "2.10.0":
-        return "unqualified PyTorch version"
     m = net.model
     if (
-        net.head != "default"
-        or net.heads != ["default"]
+        len(net.heads) != 1
         or net.head_index != 0
+        or net.head != net.heads[0]
         or net.depth != 2
-        or net.cutoff != 6.0
+        or net.cutoff != float(m.r_max)
         or len(m.products) != 2
         or [type(layer).__name__ for layer in m.interactions]
         != ["RealAgnosticDensityInteractionBlock", "RealAgnosticDensityResidualInteractionBlock"]
         or [type(layer).__name__ for layer in m.readouts]
         != ["LinearReadoutBlock", "NonLinearReadoutBlock"]
         or not hasattr(m, "pair_repulsion")
-        or not hasattr(m, "scale_shift")
+        or _name(getattr(m, "pair_repulsion_fn", None)) != "ZBLBasis"
+        or _name(getattr(m, "scale_shift", None)) != "ScaleShiftBlock"
         or m.products[0].use_sc
         or not m.products[1].use_sc
     ):
-        return "unsupported head or interaction layout"
-    if not net._intact():
+        return "requires a single-head, two-stage density MACE layout with ZBL"
+    reason = polynomial_limit(net, support)
+    if reason:
+        return reason
+    if support is None and not net._intact():
         return "modified or instrumented model"
     for layer, product in zip(m.interactions, m.products, strict=True):
-        if any(
-            op.correlation != 3 or len(op.weights) != 2
-            for op in product.symmetric_contractions.contractions
+        if (
+            _name(getattr(layer, "density_fn", None)) != "FullyConnectedNet"
+            or _name(layer.conv_tp) != "TensorProduct"
+            or _name(layer.reshape) != "reshape_irreps"
+            or getattr(product, "use_agnostic_product", False)
+            or layer.skip_tp.irreps_in2.dim != len(net.species)
         ):
-            return "unsupported polynomial layout"
-        if any(
-            ins.connection_mode != "uvw" or not ins.has_weight for ins in layer.skip_tp.instructions
-        ):
-            return "unsupported elemental map"
-    if any(len(edges) == 0 for edges in support.edges):
-        return "empty receiver neighborhood"
+            return "requires elemental products and native density maps"
+    return None
+
+
+def _contraction_limit(layer, product, elements):
+    """Check the flattened channel and magnetic axes used by Factored."""
+    output = product.linear.irreps_in
+    contractions = product.symmetric_contractions.contractions
+    if len(output) != len(contractions) or not len(output):
+        return "expected one contraction per output sector"
+    if _name(layer) == _GATED:
+        features = layer.linear_2.irreps_out
+    elif "Residual" in _name(layer):
+        features = layer.linear.irreps_out
+    else:
+        features = layer.skip_tp.irreps_out
+    channels = output[0][0]
+    width = sum(ir.dim for _, ir in features)
+    if any(c != channels for c, _ in features):
+        return "nonuniform MACE product channels"
+    species = 1 if getattr(product, "use_agnostic_product", False) else elements
+    for op, (count, target) in zip(contractions, output, strict=True):
+        if count != channels:
+            return "nonuniform MACE output channels"
+        out = () if target.dim == 1 else (target.dim,)
+        weights = [*reversed(_weights(op)), op.weights_max]
+        for degree, weight in enumerate(weights, 1):
+            coupling = op.U_tensors(degree)
+            if coupling.shape[:-1] != out + (width,) * degree or weight.shape != (
+                species,
+                coupling.shape[-1],
+                channels,
+            ):
+                return "incompatible fitted MACE contraction or coupling shape"
     return None
 
 
@@ -93,6 +122,8 @@ _GATED = "RealAgnosticResidualNonLinearInteractionBlock"
 
 def polynomial_limit(net, support=None):
     """Admit only the native algebra implemented here, independently of the file name."""
+    if getattr(net, "_operator_limit", None):
+        return net._operator_limit
     if torch.__version__.split("+")[0] != "2.10.0":
         return "unqualified PyTorch version"
     m = net.model
@@ -137,6 +168,10 @@ def polynomial_limit(net, support=None):
             for op in product_op.contractions.children()
         ):
             return "requires quadratic or cubic symmetric contractions"
+        if not isinstance(layer, torch.jit.ScriptModule):
+            reason = _contraction_limit(layer, product, len(net.species))
+            if reason:
+                return reason
     return None
 
 

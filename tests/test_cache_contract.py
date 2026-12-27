@@ -82,6 +82,20 @@ class Endpoint(unittest.TestCase):
     def cache(self, **options):
         return IFCCache.from_ifcs(self.net, self.ref, trusted=True, max_fraction=1.0, **options)
 
+    def test_provenance_is_bound_only_after_selection(self):
+        from mosaic._accelerate.eligibility import check as eligible
+
+        net = self.net
+        original = IFCCache(net, strict=True)
+        with patch.object(net, "sha256", "0" * 64), patch.object(net, "digest_kind", "state_dict"):
+            eligible(net)
+            other = IFCCache(net, strict=True)
+            self.assertEqual(other.plan(self.a)["engine"], "incremental-" + net.name)
+            with self.assertRaisesRegex(Unsupported, "configuration changed"):
+                original.plan(self.a)
+            with self.assertRaisesRegex(ValueError, "metadata mismatch"):
+                IFCCache.from_ifcs(net, self.ref, trusted=True, strict=True)
+
     def test_existing_provenance(self):
         net, ref = self.net, self.ref
         original = IFCCache.from_ifcs(net, ref)

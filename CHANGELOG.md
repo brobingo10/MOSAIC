@@ -1,3 +1,10 @@
+# Unreleased
+
+- Base CPU, CUDA and incremental eligibility on the restored architecture, operator layouts and resources. Compatible private models can now take the same paths as the published examples.
+- Accept compatible TACE fits with an independently trusted digest and weights-only restoration. Preserve tensor values, including FP64 readouts and each layer's angular coefficients.
+- Track the actual MACE first-product width in the cache and support per-type NequIP sender normalization in CUDA transport.
+- See [compatibility limits](ACCELERATION.md#qualified-scope) and [regression checks](validation/GENERALIZATION.md).
+
 # MOSAIC v0.7.0
 
 - Enabled automatic planning for named MACE, NequIP and SevenNet loads. [Compatibility settings](ACCELERATION.md#changes-from-rc1-and-v061) cover previous defaults, explicit engines, manual batching and the MACE fast switch.

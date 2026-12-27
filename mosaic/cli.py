@@ -139,7 +139,7 @@ Use 'mosaic COMMAND --help' for examples and options.""",
             "--trust-checkpoint",
             action="store_true",
             default=None,
-            help="authorize a trusted private file without a pin (can execute code)",
+            help="authorize a trusted file without a pin (can execute code). TACE requires --sha256",
         )
         if name in ("plan", "build", "validate"):
             _summary_option(sub)
@@ -199,7 +199,7 @@ Use 'mosaic COMMAND --help' for examples and options.""",
             compute.add_argument(
                 "--acceleration",
                 choices=ACCELERATION,
-                help="auto (default), off (v0.6.1), or require a specific route",
+                help="auto (default), off (ordinary engine selection), or require a specific route",
             )
             compute.add_argument("--workspace-bytes", type=int, help="CUDA planning limit in bytes")
             compute.add_argument(
@@ -210,7 +210,7 @@ Use 'mosaic COMMAND --help' for examples and options.""",
                 "--mace-fast",
                 action="store_true",
                 default=None,
-                help="legacy OMAT-0-medium selection with generic MACE fallback",
+                help="request the two-stage density MACE engine with projected fallback",
             )
             compute.add_argument(
                 "--row-batch",
@@ -288,7 +288,7 @@ def _model_options(a):
     for key in ("sha256", "trust_checkpoint"):
         if getattr(a, key) is not None:
             if a.backend == "tace" and key == "trust_checkpoint":
-                raise ValueError("TACE requires the pinned checkpoint")
+                raise ValueError("TACE requires a trusted SHA-256. Supply --sha256 instead.")
             options[key] = getattr(a, key)
     if a.template is None and a.template_sha256:
         raise ValueError("--template-sha256 requires --template")

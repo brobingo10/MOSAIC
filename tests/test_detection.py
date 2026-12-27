@@ -78,8 +78,32 @@ class Detection(unittest.TestCase):
             self.assertTrue(src.path.name.endswith(".nequip.zip"))
             self.assertEqual(src.path.read_bytes(), expected)
         self.assertFalse(src.path.exists())
-        with self.assertRaisesRegex(ValueError, "pinned TACE"):
+        with self.assertRaisesRegex(ValueError, "TACE requires a trusted SHA-256"):
             load_backend("tace", self.file, trust_checkpoint=True)
+
+    def test_authorization_cannot_route_a_file(self):
+        from mosaic.checkpoints import _PINS
+
+        self._zip(**{"model/package_metadata.txt": b"", "model/eager_model.pkl": b""})
+        info = identify(self.file)
+        with patch.dict(_PINS["mace"], {info["sha256"]: "example"}):
+            self.assertEqual(identify(self.file), info)
+            with self.assertRaisesRegex(ValueError, "unknown checkpoint"):
+                load_backend(checkpoint=self.file)
+
+    def test_tace_authorization(self):
+        keys = ["readout_fn.atomic_numbers", "readout_fn.representation.interactions.0.alpha"]
+        self._zip(**{"data.pkl": pickle.dumps(keys)})
+        digest = identify(self.file)["sha256"]
+        for family in ("auto", "tace"):
+            with self.assertRaisesRegex(ValueError, "trusted SHA-256"):
+                load_backend(family, self.file)
+            with self.assertRaisesRegex(ValueError, "trusted SHA-256"):
+                load_backend(family, self.file, trust_checkpoint=True)
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                load_backend(family, self.file, sha256="0" * 64)
+            with _snapshot(self.file, family, sha256=digest) as authorized:
+                self.assertEqual(authorized.backend, "tace")
 
     def test_unresolved(self):
         self.file.write_bytes(b"arbitrary")
@@ -230,6 +254,40 @@ class Detection(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
 class TensorFiles(unittest.TestCase):
+    def test_tace_uses_only_restricted_state_loading(self):
+        import torch
+
+        from mosaic._weights import _read
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "fit.pt"
+            torch.save({"state_dict": {"readout_fn.atomic_numbers": torch.tensor([6])}}, path)
+            with _snapshot(path, "tace", sha256=identify(path)["sha256"]) as source:
+                with patch("torch.load", wraps=torch.load) as loader:
+                    _read(source)
+                loader.assert_called_once_with(source.path, map_location="cpu", weights_only=True)
+
+    @unittest.skipUnless(importlib.util.find_spec("tace"), "requires the TACE extra")
+    def test_constructor_targets_are_restricted(self):
+        from mosaic.tece import _construct
+
+        for cfg in (
+            {"_target_": "custom.Model"},
+            {"kwargs": {"_target_": "custom.Model"}},
+            {"wrapper": {"_target_": "custom.Wrapper"}},
+            {"model": {}},
+        ):
+            params = {
+                "cfg": cfg,
+                "statistics": {},
+                "target_property": ["energy"],
+                "embedding_property": [],
+            }
+            with self.subTest(cfg=cfg), patch("tace.lightning.create_model") as factory:
+                with self.assertRaisesRegex(ValueError, "model or wrapper"):
+                    _construct(params, {})
+                factory.assert_not_called()
+
     def test_raw_state_fingerprints(self):
         import torch
 

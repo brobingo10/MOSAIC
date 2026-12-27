@@ -20,6 +20,56 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @unittest.skipUnless(importlib.util.find_spec("mace"), "requires the MACE extra")
 class MaceLayers(unittest.TestCase):
+    def test_density_dispatch_and_signed_cover(self):
+        import torch
+        from ase import Atoms
+
+        from mosaic._accelerate import Unsupported
+        from mosaic._trained import default_dtype
+        from mosaic.checkpoints import OMAT_MEDIUM
+        from mosaic.incremental import IFCCache
+        from validation.compare_release import check
+        from validation.fit_custom import _mace
+
+        atoms = Atoms("SiC", positions=[[0, 0, 0], [1.75, 0, 0]], cell=[4, 7, 7], pbc=True)
+        with torch.random.fork_rng(devices=[]), default_dtype(torch.float64):
+            torch.manual_seed(313)
+            native = _mace(density=True, correlation=3)[0]
+            native.heads = ["custom"]
+            attention = _mace()[0]
+        fit = load_backend(model=native)
+        self.assertEqual(plan(atoms, fit)["engine"], "omat")
+        self.assertEqual(
+            plan(atoms, load_backend("mace", model=native, mace_fast=True))["engine"], "omat"
+        )
+        reference = calculate(atoms, model=native, engine="projected")
+        check(reference, calculate(atoms, fit), extended=True)
+        check(reference, calculate(atoms, model=native, acceleration="rows"), extended=True)
+        cache = IFCCache(fit, strict=True)
+        check(reference, cache.calculate(atoms))
+        self.assertEqual(cache.storage()["jet_bytes"], cache.last["jets_bound"])
+
+        # Authoritative-looking provenance must never admit the wrong operators.
+        other = load_backend(model=attention)
+        other.sha256, other.digest_kind = OMAT_MEDIUM, "file"
+        self.assertNotIn(plan(atoms, other)["engine"], ("omat", "product"))
+        with self.assertRaisesRegex(ValueError, "layout"):
+            IFCCache(other, strict=True)
+        doubled = atoms.repeat((2, 1, 1))
+        self.assertEqual(plan(doubled, other)["engine"], "cover")
+        check(
+            calculate(doubled, model=attention, engine="projected"),
+            calculate(doubled, model=attention),
+        )
+
+        # Corrupt a real angular coefficient while preserving its shape.
+        # The product can use the actual tensor, but symmetry is no longer proven.
+        coupling = native.products[0].symmetric_contractions.contractions[0].U_matrix_2
+        coupling[0, 1, 0] += 0.125
+        altered = load_backend(model=native, acceleration="rows")
+        with self.assertRaisesRegex(Unsupported, "sign action"):
+            plan(atoms, altered)
+
     def test_custom_plain_and_multihead(self):
         """Extra architectures exercise depth, residuals and readout placement."""
         import torch
@@ -100,7 +150,7 @@ class MaceLayers(unittest.TestCase):
                             atoms, "mace", **source, head="a", tile=1, mace_fast=True
                         )
                         self.assertEqual(fallback.metadata["mace_engine"], "generic")
-                        self.assertIn("pinned", fallback.metadata["mace_fallback"])
+                        self.assertIn("layout", fallback.metadata["mace_fallback"])
                         np.testing.assert_array_equal(fallback.R, fc.R)
                         np.testing.assert_array_equal(fallback.B, fc.B)
                         np.testing.assert_array_equal(fallback.forces, fc.forces)

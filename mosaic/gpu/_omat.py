@@ -1,4 +1,4 @@
-"""pinned two-layer MACE-OMAT experiment with one shared radial / angular graph.
+"""Two-layer density MACE with one shared radial / angular graph.
 
 The receiver state at the layer boundary is split into equal-value leaves.
 Its cotangent is reconstructed before collapsing the periodic reverse pass.
@@ -12,13 +12,12 @@ from torch.autograd import grad
 from torch.nn.functional import one_hot
 
 from mosaic import _omat as stock
-from mosaic.checkpoints import OMAT_MEDIUM
 
 from ._images import Grid, Images
 
 
 def layer(j, k, h):
-    """Only the two density interactions of OMAT-0 medium are supported here."""
+    """Only a density interaction followed by its residual variant is supported."""
     b = j.model
     op, product = b.interactions[k], b.products[k]
     if (
@@ -76,7 +75,7 @@ def layer(j, k, h):
 
 
 def local_hessian(lr, adj):
-    """Convert the exact cubic-product second differential only after the adjoint."""
+    """Convert the exact polynomial second differential only after the adjoint."""
     lr.az = adj[lr.z].detach()
     lr.z, lr.d = lr.z.detach(), lr.d.detach()
     hess = []
@@ -135,16 +134,11 @@ class Shared:
     @torch.enable_grad()
     def __init__(self, backend, crystal, types, support):
         b = backend.model
-        if (
-            backend.name != "mace"
-            or backend.sha256 != OMAT_MEDIUM
-            or backend.depth != 2
-            or len(b.readouts) != 2
-            or stock._name(b.readouts[0]) != "LinearReadoutBlock"
-            or not hasattr(b, "pair_repulsion")
-            or not backend._intact()
-        ):
-            raise ValueError("requires the intact pinned two-stage OMAT model")
+        if backend.name != "mace":
+            raise ValueError("expected MACE")
+        reason = stock.ineligible(backend, support)
+        if reason:
+            raise ValueError(reason)
         self.model = b
         self.n = n = len(crystal)
         self.device = dev = backend.device

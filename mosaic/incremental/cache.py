@@ -59,7 +59,7 @@ class IFCCache:
         self._unavailable = None
         self.last = {}
         try:
-            self._token = guard.eligible(backend)
+            self._token = guard.bind(backend)
         except Unsupported as e:
             if strict:
                 raise

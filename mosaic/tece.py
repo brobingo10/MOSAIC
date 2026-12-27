@@ -17,16 +17,18 @@ def _construct(params, state):
 
     required = {"cfg", "statistics", "target_property", "embedding_property"}
     if not required <= params.keys() or not isinstance(params["cfg"], dict):
-        raise ValueError("expected a complete TECE training configuration")
+        raise ValueError("expected a complete native TACE/TECE training configuration")
     cfg = params["cfg"]
     for conf in (cfg, cfg.get("kwargs", {})):
         if (
-            "model" in conf
+            not isinstance(conf, dict)
+            or not isinstance(conf.get("wrapper", {}), dict)
+            or "model" in conf
             or conf.get("_target_", "tace.models.e3nnTACE") != "tace.models.e3nnTACE"
             or conf.get("wrapper", {}).get("_target_", "tace.models.TensorModel")
             != "tace.models.TensorModel"
         ):
-            raise ValueError("unsupported TECE model or wrapper")
+            raise ValueError("unsupported TACE/TECE model or wrapper")
     with default_dtype(torch.float32):
         return create_model(**params)
 
@@ -105,7 +107,7 @@ class _TeceLayer(nn.Module):
 
 
 class TECE(ReceiverLayers):
-    """Single-fidelity TECE. The pinned TACE-OAM-L has its own dedicated adapter."""
+    """Single-fidelity TECE. Five-layer O(3) TACE has its own dedicated adapter."""
 
     name = "tece"
     packages = ("tace",)
@@ -189,7 +191,7 @@ class TECE(ReceiverLayers):
 
 
 class TaceExport(ReceiverLayers):
-    """Expose the pinned model's native receivers only for program capture."""
+    """Expose the TACE model's native receivers only for program capture."""
 
     name = "tace"
     packages = ("tace",)

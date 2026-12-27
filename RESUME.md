@@ -24,7 +24,7 @@ For TECE and Prophet, restricting receiver output to the required prefix avoided
 
 ## Unfinished compatibility work
 
-**Unpinned e3nnTACE.** Only the exact TACE-OAM-L digest uses the dedicated kernel. The local SO(2) TECE path uses the separate receiver implementation in [tece.py](mosaic/tece.py). Its embedding and receiver bodies also serve TACE-OAM-L export. Reusing them for arbitrary convolution-only TACE training configurations was left at the design stage. A separate tentative `e3nn_tace` discriminator was removed from the release before any native qualification. The older normalization, edge updates, wrapper defaults, fidelity and energy-readout conventions need independent checks. Keep the original TACE pin and precision conventions intact.
+**TACE follow-up.** The historical file restriction described at this freeze has been superseded by [native TACE layout checks](ACCELERATION.md#qualified-scope). The separate SO(2) TECE receiver remains available.
 
 **Portability.** Native-to-portable verification covers the saved programs and operator layouts listed in the guide. Trace capture for TACE, TECE and Prophet uses PyTorch 2.10.0 internals. Complete reconstruction of frozen inference programs with missing buffers or metadata remains unresolved. TorchScript class names, acceleration flags and scripted backward behavior can vary across upstream releases.
 

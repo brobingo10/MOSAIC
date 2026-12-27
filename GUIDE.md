@@ -110,7 +110,7 @@ No sum-rule repair is applied.
 | Symptom | Next step |
 | --- | --- |
 | Python cannot import the model package | Activate its environment, compare `python -m pip check` with `mosaic backends`, then use the [matching extra](INSTALL.md#choose-a-backend). |
-| Checkpoint rejected | Verify the file, digest and chosen family. Use `--trust-checkpoint` only for a file you independently trust. It cannot override a mismatch or the TACE pin. |
+| Checkpoint rejected | Verify the file, digest and chosen family. Use `--trust-checkpoint` only for a file you independently trust. A supplied digest must match. For a private TACE fit use `--sha256` and a trusted training record. |
 | Multiple checkpoint variables | Supply `--checkpoint PATH`. Naming a family selects its own variable, such as `MACE_CHECKPOINT`. |
 | Unknown architecture or bare tensors | Supply the original constructor or template. See [checkpoint formats](COMPATIBILITY.md). |
 | Plan says weight-free TACE | Provide the model file explicitly. This historical estimate checks only structural support. |

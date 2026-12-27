@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-from importlib import import_module
 from importlib.metadata import version
 from itertools import chain
 
@@ -11,17 +10,9 @@ import numpy as np
 import torch
 
 from mosaic import _omat
-from mosaic._registry import ADAPTERS
-from mosaic.checkpoints import NEQUIP, OMAT_MEDIUM, SEVENNET
 
 from . import masked, omat
 from .changes import Unsupported
-
-PINS = {
-    "mace": OMAT_MEDIUM,
-    "nequip": next(k for k, v in NEQUIP.items() if v == "NequIP-OAM-S"),
-    "sevennet": next(k for k, v in SEVENNET.items() if v == "SevenNet-0 (11Jul2024)"),
-}
 
 
 def _signature(item):
@@ -45,6 +36,7 @@ def _signature(item):
 
 
 def _attributes(net):
+    """Cache binding, including provenance. Never used to select a kernel."""
     cuts = getattr(net, "pair_cutoffs", None)
     # state_signature covers module/parameter identity and version counters.
     # These additional fields live outside the named tensor state.
@@ -112,11 +104,8 @@ def _attributes(net):
 
 def eligible(net):
     name = getattr(net, "name", None)
-    if name not in PINS:
+    if name not in ("nequip", "sevennet", "mace"):
         raise Unsupported("no qualified incremental kernel for this adapter")
-    expected = getattr(import_module("mosaic." + name), ADAPTERS[name].class_name)
-    if type(net) is not expected or net.digest_kind != "file" or net.sha256 != PINS[name]:
-        raise Unsupported("requires a qualified native file and adapter")
     from mosaic._accelerate import Unsupported as Ineligible
     from mosaic._accelerate.eligibility import check
 
@@ -127,18 +116,10 @@ def eligible(net):
     policy = net._policy
     if policy is not None and (policy.limited or policy.mode != "auto"):
         raise Unsupported("cache requires unconstrained auto or off full builds")
-    if name == "nequip" and (
-        not net.affine or not net.center_first or net.depth != 2 or net.cutoff != 4.5
-    ):
-        raise Unsupported("requires the checked two-layer NequIP-S graph")
-    if name == "sevennet" and (
-        not net.affine
-        or not net.center_first
-        or net.depth != 5
-        or net.cutoff != 5.0
-        or net.modal is not None
-    ):
-        raise Unsupported("requires the checked five-layer SevenNet-0 graph")
+    if name == "mace":
+        reason = _omat.ineligible(net, None)
+        if reason:
+            raise Unsupported(reason)
     if net.device.type not in ("cpu", "cuda") or net.engine != "auto" or net.row_batch is not None:
         raise Unsupported("requires native CPU or CUDA, engine='auto' and automatic row batching")
     if torch.is_inference_mode_enabled() or torch.is_autocast_enabled(net.device.type):
@@ -155,11 +136,15 @@ def eligible(net):
         raise Unsupported("use an explicit qualified current CUDA device index")
     if any(t.device != dev for t in (*net.model.parameters(), *net.model.buffers())):
         raise Unsupported("model device mismatch")
+
+
+def bind(net):
+    eligible(net)
     return _attributes(net)
 
 
 def ensure_current(net, token):
-    if eligible(net) != token:
+    if bind(net) != token:
         raise Unsupported("backend configuration changed since cache construction")
 
 
@@ -257,7 +242,7 @@ def _root_bytes(count):
 def _derivatives(frame, roots, centers):
     sizes = frame.plan.counts[-1]
     return sum(_root_bytes(sizes[frame.index[u]]) for u in roots) + sum(
-        omat.jet_bytes(len(frame.edges[u])) for u in centers
+        omat.jet_bytes(frame.model, len(frame.edges[u])) for u in centers
     )
 
 
@@ -311,7 +296,7 @@ def check_frame(frame, budget, aggregate=False, lazy=False):
     if aggregate:
         masked.check(frame)
     jets = (
-        sum(omat.jet_bytes(len(e)) for e in p.edges)
+        sum(omat.jet_bytes(net, len(e)) for e in p.edges)
         if not aggregate and net.name == "mace" and net.device.type == "cpu"
         else 0
     )

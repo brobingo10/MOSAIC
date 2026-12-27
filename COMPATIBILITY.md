@@ -1,16 +1,17 @@
 # Using MLIP checkpoints with MOSAIC
 
-MOSAIC v0.7.0 preserves the v0.6.1 loading and authorization rules. All backends return the same [image-resolved force constants](FORMAT.md). Start with one small, fully periodic crystal containing elements from your fit. Its geometry should avoid neighbor cutoffs. Check the forces before interpreting frequencies.
+All backends return the same [image-resolved force constants](FORMAT.md). Start with one small, fully periodic crystal containing elements from your fit. Its geometry should avoid neighbor cutoffs. Check the forces before interpreting frequencies.
 
 ## Eligibility is separate from model support
 
 See the [adapter and device matrix](ACCELERATION.md#qualified-scope).
-A loadable checkpoint can use an original derivative engine even when
-it has no certified acceleration. Explicit legacy engines, batching,
-converted layouts, alternative modalities, unpinned files and unsupported
-versions retain their existing routes. A private loader snapshot, trusted
-file digest, user authorization and a supported layout still have their
-original meanings. None of the new options grants checkpoint trust.
+A compatible fine-tune or independent training run can use the same
+engines as its parent architecture. MOSAIC first authorizes the input,
+then checks the restored operators and the graph. A catalog entry can
+authorize a file and supply its display name. The planner uses the same
+capability checks for catalogued files and private fits. Explicit engines
+and manual batching still take precedence. Keep the exact model digest
+and the reconstruction settings with your results.
 CUDA source is packaged locally and compiled through the CUDA runtime
 compiler only on demand. No weight or compiled kernel is distributed.
 Use separate optional environments where native dependencies conflict.
@@ -60,7 +61,7 @@ Use `device="cuda"` or `--device cuda` with a compatible PyTorch installation. C
 
 **File selection.** An explicit file wins. Automatic loading then checks `MOSAIC_CHECKPOINT`, then a unique file among the family variables such as `MACE_CHECKPOINT` and `CHGNET_CHECKPOINT`. Naming a backend explicitly selects its family variable. With no file, model or competing environment setting, `plan` retains the weight-free TACE estimate. `--backend auto` requests detection explicitly.
 
-**Trust.** Loading a pickle, native package or saved program can run code. The [catalog](mosaic/checkpoints.py) pins specific files. For other files supply a SHA-256 from an independently trusted source or explicitly accept the file with `trust_checkpoint=True` or `--trust-checkpoint`. A supplied digest must match even with that flag. A digest computed on an unknown download by `identify` alone establishes no trust. The same file policy applies to safetensors because reconstruction also selects native constructors. Trust configuration files, templates and Python dependencies separately. TACE always requires its original pin.
+**Trust.** Loading a pickle, native package or saved program can run code. The [catalog](mosaic/checkpoints.py) pins specific files. For other files supply a SHA-256 from an independently trusted source or explicitly accept the file with `trust_checkpoint=True` or `--trust-checkpoint`. A supplied digest must match even with that flag. A digest computed on an unknown download by `identify` alone establishes no trust. The same file policy applies to safetensors because reconstruction also selects native constructors. Trust configuration files, templates and Python dependencies separately. For **TACE files**, use the catalogued original or an independently trusted `sha256=` or `--sha256`. The trust override is disabled for TACE. PyTorch TACE files must load with `weights_only=True`. The constructor accepts the native e3nn TACE model and TensorModel wrapper. Serialized full TACE Python modules are unsupported. A trusted live module or an in-memory tensor mapping with its architecture can also be used.
 
 **What detection does.** The probe hashes the whole file. It inspects container members, metadata and pickle opcode arguments without loading a tensor, executing the pickle, importing a trained model or consulting the filename suffix. Header inspection is limited to 4 MiB per metadata read. The result includes `format`, `backend`, `candidates`, `known_model`, `sha256` and `requires_trust`. For a live module use `identify(model=module)`. A candidate is a routing hint. Multiple matches require an explicit family. A trusted full Python module may declare its graph contract on the class, which is discoverable only when loading it. Loading uses a private copy of the input, verifies its digest before deserialization and validates the actual architecture. Allow temporary storage for a file copy.
 
@@ -79,7 +80,7 @@ All energies must be deterministic, twice differentiable local sums at the geome
 | SchNet · `schnet` | PyTorch Geometric 2.8.1 `SchNet` with additive energy readout. Native model or weights and constructor. Checked on generated networks | Extends its radius graph periodically. Rejects structures exceeding the trained neighbor cap, dipole heads, mean pooling and custom graph constructors. A molecular fit needs physical justification for periodic use. |
 | Prophet · `prophet` | prophet-mlip 0.1.0 and e3nn 0.6.0. JSON header followed by PyTorch state, complete constructor plus tensors, or a live module with sorted `atomic_numbers`. Checked Prophet-OAME-MBD | Supports the unfused local blocks with ordinary weights. Counts the initial radial aggregation as a neighbor hop. No indexed weights or denoising. |
 | TECE · `tace` | Local `TensorModel` with SO(2) attention from the pinned TACE package. Live model or state with full training configuration. Checked TECE-OAM-RRA-1.0 | Backend `tece`. Single fidelity, final energy head, fixed element attributes and supported unfused interactions. |
-| TACE · `tace` | Pinned TACE-OAM-L, original FP64 kernel and precision conventions | Backend `tace`. Validation and portable export require the native convention. |
+| TACE · `tace` | Native uncapped five-layer O(3) TensorModel, including TACE-OAM-L and compatible fits | Backend `tace`. Validation and portable export require the native convention. |
 | Local PyTorch · `graph` | Live or saved Python module with a graph declaration, MOSAIC TorchScript, or a dynamic torch.export graph | See [the contract below](#local-pytorch-models). The graph extra is also the runtime for converted models. |
 
 The NequIP symbol mapping defaults to matching element names. For non-element type labels, automatic loading can read a complete unambiguous `ChemicalSpeciesToAtomTypeMapper` in a single-model package or Lightning training configuration. Otherwise pass e.g. `species_map={"C": "carbonSite", "Si": "siliconSite"}` or `--species-map '{"C":"carbonSite","Si":"siliconSite"}'`. Explicit selections take precedence. Keep the selected head, modality and type mapping with the result. A training configuration can still depend on its original packages or base model.
@@ -220,7 +221,7 @@ Automatic loading chooses a strategy from the validated model and the actual per
 | `projected` | The original projected derivatives on independent image slots, available for receiver models. |
 | `grouped` | Combines independent receivers and reuses Cartesian seeds across them. |
 | `edge` | For supported affine sender messages, evaluates geometry and mixed derivatives per edge, then projects only the site nonlinearity. |
-| `product` | Checks ScaleShiftMACE layer structure, quadratic or cubic symmetric products and readout layout. Handles supported density and gated residual interactions, multiple heads and pair repulsion. The pinned OMAT specialization reports `omat`. |
+| `product` | Checks ScaleShiftMACE layer structure, quadratic or cubic symmetric products and readout layout. Handles supported density and gated residual interactions, multiple heads and pair repulsion. The two-stage density specialization reports `omat`. |
 | `fields` | Shares primitive feature-space Jacobians and adjoint-contracted curvature across image translations. Used for large supported CHGNet, MatterSim and SchNet neighborhoods and available for declared custom field programs. |
 | TACE | Native TACE keeps its dedicated kernel. Exported TACE uses the shared receiver engines. |
 

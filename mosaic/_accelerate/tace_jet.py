@@ -160,9 +160,9 @@ def build(model, atoms, b, *, slab=128):
     require(
         slab > 0
         and model.convention == "native"
-        and model.model.get_cutoff() == 6.0
+        and model.model.get_cutoff() == model.cutoff
         and model.model.get_max_neighbors() is None,
-        "only pinned native buffers",
+        "requires native precision, an unchanged cutoff and an uncapped graph",
     )
     net, layers = periodic(model, b, atoms)
     sites(net, layers, b)

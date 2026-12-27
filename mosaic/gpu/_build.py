@@ -10,7 +10,6 @@ from mosaic import _omat as omat
 from mosaic._strategy import select
 from mosaic._support import Support
 from mosaic._trained import default_dtype
-from mosaic.checkpoints import NEQUIP, SEVENNET, TACE_OAM_L
 
 from . import _plan
 from ._angular import AngularPlan
@@ -40,23 +39,14 @@ def _identity(b):
         raise Unavailable("unqualified CUDA adapter")
     if family == "tace":
         if (
-            b.sha256 != TACE_OAM_L
-            or b.convention != "native"
+            b.convention != "native"
             or b.depth != 5
-            or b.cutoff != 6.0
-            or b.model.get_cutoff() != 6.0
+            or b.model.get_cutoff() != b.cutoff
             or b.model.get_max_neighbors() is not None
         ):
-            raise Unavailable("native uncapped TACE-OAM-L required")
-    elif b.digest_kind != "file" or not b._intact():
-        raise Unavailable("requires the intact file-backed model")
-    elif family == "nequip":
-        if (NEQUIP.get(b.sha256), b.depth) not in (("NequIP-OAM-S", 2), ("NequIP-OAM-M", 4)):
-            raise Unavailable("unqualified NequIP layout")
-    elif family == "sevennet" and (
-        SEVENNET.get(b.sha256) != "SevenNet-0 (11Jul2024)" or b.modal is not None or b.depth != 5
-    ):
-        raise Unavailable("unqualified SevenNet layout")
+            raise Unavailable("requires native uncapped five-layer TACE")
+    elif not b._intact():
+        raise Unavailable("model changed since restoration")
     if family in ("nequip", "sevennet") and (not b.affine or not b.center_first):
         raise Unavailable("requires affine center-first receiver steps")
     return dev
@@ -79,6 +69,13 @@ class Planner:
             raise Unavailable("isolated site")
         if b.name == "tace":
             rep = b.model.readout_fn.representation
+            if any(
+                layer.rejector.tp.irreps_out.dim > 16768
+                or layer.rejector.tp.weight_numel > 2688
+                or product.aces[0].irreps_out.dim > 16768
+                for layer, product in zip(rep.interactions, rep.products, strict=True)
+            ):
+                raise Unavailable("TACE paths exceed CUDA workspace model")
             ops = [None] + [AngularPlan(layer.rejector.tp) for layer in list(rep.interactions)[1:]]
             original = "tace"
         else:
@@ -87,7 +84,24 @@ class Planner:
                 reason = omat.ineligible(b, p)
                 if reason is not None or original != "omat":
                     raise Unavailable(reason or "unqualified MACE path")
-                ops = AngularPlan(b.model.interactions[1].conv_tp)
+                # _plan._omat prices these maxima. The CPU polynomial has
+                # no corresponding width restriction.
+                first, last = b.model.interactions
+                if (
+                    first.conv_tp.irreps_out.dim > 2048
+                    or last.conv_tp.irreps_out.dim > 5120
+                    or last.linear_up.irreps_in.dim > 512
+                    or last.linear_up.irreps_out.dim > 512
+                    or any(
+                        layer.linear.irreps_out.dim > 2048
+                        or sum(ir.dim for _, ir in layer.linear.irreps_out) > 16
+                        or any(c > 128 for c, _ in layer.linear.irreps_out)
+                        for layer in (first, last)
+                    )
+                    or any(product.linear.irreps_out.dim > 512 for product in b.model.products)
+                ):
+                    raise Unavailable("density MACE dimensions exceed CUDA workspace model")
+                ops = AngularPlan(last.conv_tp)
             else:
                 from ._affine import prepare
 

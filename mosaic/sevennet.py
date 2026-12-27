@@ -185,12 +185,14 @@ class SevenNet(TrainedBackend):
             and not group[2].is_parallel
             for group in self.blocks
         )
-        self._prepare(model)
-        # SevenNet keeps fixed (non-trainable) Bessel coefficients as a
-        # plain tensor in some configurations. Module.to cannot see those.
+        # Some versions keep fixed coefficients outside the tensor ledger.
+        # Move and track them with the model without adding a checkpoint key.
         basis = model.edge_embedding.basis_function
-        if not isinstance(basis.coeffs, torch.nn.Parameter):
-            basis.coeffs = basis.coeffs.to(device=self.device, dtype=torch.float64)
+        if "coeffs" in vars(basis) and isinstance(basis.coeffs, torch.Tensor):
+            coeffs = basis.coeffs
+            del basis.coeffs
+            basis.register_buffer("coeffs", coeffs, persistent=False)
+        self._prepare(model)
 
     def _message_steps(self):
         from ._portable import _SevenStep

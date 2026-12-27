@@ -59,13 +59,20 @@ class Layer:
         self.step = step
         if hasattr(step, "conv"):
             c = step.conv
-            if not _unbiased(c.linear_1, c.linear_2) or not hasattr(c, "scatter_norm_factor"):
+            self.norm = getattr(c, "avg_num_neighbors_norm", None)
+            if not _unbiased(c.linear_1, c.linear_2) or (
+                self.norm is None and not hasattr(c, "scatter_norm_factor")
+            ):
                 raise Unavailable("unsupported NequIP endpoint")
-            if getattr(c, "avg_num_neighbors_norm", None) is not None:
-                raise Unavailable("per-type norm requires a different endpoint")
-            self.scale = 1.0 if c.scatter_norm_factor is None else float(c.scatter_norm_factor)
+            scalar = getattr(c, "scatter_norm_factor", None)
+            self.scale = 1.0 if scalar is None else float(scalar)
             self.up, self.down = c.linear_1, c.linear_2
             self.skip = c.sc
+            if self.skip is not None:
+                try:
+                    ElementLinear(self.skip)
+                except ValueError as exc:
+                    raise Unavailable(str(exc)) from exc
             self.radial = c.edge_mlp
             self.pair = step.pair
             self.residual = step.resnet
@@ -95,9 +102,16 @@ class Layer:
     def _seven(self, t):
         return self.post(t / self.denominator)
 
-    def lift(self, x):
+    def lift(self, x, src=None):
         out = self.up(x)
-        return out * self.scale if self.nequip else out
+        if not self.nequip:
+            return out
+        if self.norm is None:
+            return out * self.scale
+        # NequIP normalizes the projected sender before the scatter.
+        # Bond leaves use one row per source occurrence. Image tangents
+        # have a separate direction axis behind each primitive site.
+        return out * (self.scale[src] if src is not None else self.scale[:, None, :])
 
     def local(self, x, attrs):
         if self.skip is None:
@@ -117,7 +131,7 @@ class Layer:
 
 
 def prepare(b):
-    """Caller has already checked the pinned file, signature, species and graph."""
+    """Caller has already checked the operator layout, signature, species and graph."""
     steps = b._message_steps()
     first = steps[0]
     if b.name == "nequip":
@@ -155,7 +169,11 @@ def tape(b, crystal, p, types, layers):
         old = old.detach().requires_grad_(i > 0)
         x = old[src].detach().requires_grad_(i > 0)
         w = op.radial(radial)
-        m = op.angular.tp(op.lift(x), angular, w)
+        if op.nequip and op.norm is not None:
+            op.scale = op.norm({"atom_types": types, "node_features": r.new_ones(n, 1)})[
+                "node_features"
+            ]
+        m = op.angular.tp(op.lift(x, src), angular, w)
         z = op.down(m.new_zeros((n, m.size(1))).index_add_(0, dst, m))
         skip = op.local(old, attrs)
         if skip is not None:

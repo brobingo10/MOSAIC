@@ -42,7 +42,12 @@ def state_signature(model):
             or module._backward_pre_hooks
         ):
             return None
-        modules.append((type(module), id(module)))
+        # TorchScript caches its bound method on first use. That is
+        # bookkeeping, not an instance-level replacement of the operator.
+        forward = vars(module).get("forward")
+        if isinstance(forward, torch.ScriptMethod):
+            forward = None
+        modules.append((type(module), id(module), id(forward)))
     tensors = []
     for t in chain(model.parameters(), model.buffers()):
         if (
@@ -122,6 +127,10 @@ class TrainedBackend:
             ):
                 raise ValueError(f"nonfinite checkpoint tensor {key}")
 
+        if self.name in ("nequip", "sevennet", "mace", "chgnet", "mattersim"):
+            from ._accelerate.operators import inspect_native
+
+            inspect_native(self)
         self._frozen = state_signature(self.model) if requires_signature(self) else None
 
     def _intact(self):

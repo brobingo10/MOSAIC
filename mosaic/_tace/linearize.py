@@ -1,4 +1,4 @@
-"""Second variation of the *pinned* 5-layer OAM-L graph, at one geometry.
+"""Second variation of a 5-layer TACE graph, at one geometry.
 
 There is no Taylor step size. We cache q-independent partial derivatives.
 Only tangent features, edge displacements and quadratic forms need visiting
@@ -194,7 +194,7 @@ def layer_setup(net, b, j, cg, chunk):
         check(h1, net.features[j + 1])
         y = h1
     else:
-        require(not hasattr(rep, "final_norm"), "not the pinned last block")
+        require(not hasattr(rep, "final_norm"), "unexpected final normalization")
         r_zbl = net.vectors.detach().requires_grad_()
         graph = net.graph._replace(edge_vector=r_zbl, edge_length=_length(r_zbl))
         y = net.net.readout_fn(b, graph, {"descriptors": [h1]})["node_energy"]
@@ -235,7 +235,7 @@ class Jet:
 
     def __init__(self, model, atoms, b, chunk=512):
         require(
-            model.model.get_cutoff() == 6.0 and model.model.get_max_neighbors() is None,
+            model.model.get_cutoff() == model.cutoff and model.model.get_max_neighbors() is None,
             "fixed cutoff and uncapped graph required",
         )
         net = TaceLayers(model, b, atoms.get_volume())
