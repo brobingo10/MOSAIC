@@ -3,7 +3,9 @@ message: "Please cite the version of MOSAIC you used and the underlying potentia
 type: software
 title: "MOSAIC"
 authors:
-  - name: "brobingo10"
+  - given-names: "Seung-Bin"
+    family-names: "Kwon"
+    orcid: "https://orcid.org/0009-0007-4870-3783"
 version: "0.7.1"
 date-released: 2026-12-27
 repository-code: "https://github.com/brobingo10/MOSAIC"

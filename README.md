@@ -162,6 +162,10 @@ with the original derivations, benchmark protocols and reference data.
 
 ### Citation
 
-Cite [MOSAIC v0.7.1](CITATION.cff) with the release URL or the exact Git
-commit you used. Cite the underlying potential and checkpoint separately
-and check their licenses. MOSAIC is distributed under the [MIT license](LICENSE).
+[Seung-Bin Kwon](https://orcid.org/0009-0007-4870-3783) (2026).
+[*MOSAIC* (v0.7.1)](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.1).
+[Citation metadata](CITATION.cff)
+
+For development builds, cite the exact Git commit you used. Cite the underlying
+potential and checkpoint separately and check their licenses. MOSAIC is
+distributed under the [MIT license](LICENSE).
