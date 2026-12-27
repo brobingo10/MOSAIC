@@ -9,7 +9,6 @@ from dataclasses import replace
 
 import numpy as np
 import torch
-from geometry_cases import structure
 
 from mosaic._accelerate.frames import SlotFrame
 from mosaic._accelerate.lattice import Unsupported
@@ -18,6 +17,7 @@ from mosaic._accelerate.symmetry import Group
 from mosaic._accelerate.twosided import Products, forecast, slabs
 from mosaic._images import ImageAccumulator
 from mosaic._support import Support, periodic_graph
+from tests.geometry_cases import structure
 
 
 def geometry(case="cube", law="metric"):

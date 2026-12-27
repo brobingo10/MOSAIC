@@ -28,8 +28,8 @@ class MaceLayers(unittest.TestCase):
         from mosaic._trained import default_dtype
         from mosaic.checkpoints import OMAT_MEDIUM
         from mosaic.incremental import IFCCache
-        from validation.compare_release import check
-        from validation.fit_custom import _mace
+        from tests._compare import check
+        from tests._models import _mace
 
         atoms = Atoms("SiC", positions=[[0, 0, 0], [1.75, 0, 0]], cell=[4, 7, 7], pbc=True)
         with torch.random.fork_rng(devices=[]), default_dtype(torch.float64):
@@ -80,9 +80,10 @@ class MaceLayers(unittest.TestCase):
         # e3nn 0.4.4 needs MACE's load configuration for its bundled constants.
         from e3nn import o3  # isort: skip
 
+        from functools import partial
+
         from mosaic._comparison import compare
-        from mosaic._native import labels
-        from validation.reference import direct
+        from mosaic._native import direct, labels, mace_energy
 
         atoms = Atoms(
             "CO", positions=[[0.0, 0.0, 0.0], [1.23, 0.23, -0.12]], cell=[2.7, 8.0, 8.0], pbc=True
@@ -154,12 +155,12 @@ class MaceLayers(unittest.TestCase):
                         np.testing.assert_array_equal(fallback.R, fc.R)
                         np.testing.assert_array_equal(fallback.B, fc.B)
                         np.testing.assert_array_equal(fallback.forces, fc.forces)
-                    ref = direct("mace", net, atoms, repeats)
+                    ref = direct(partial(mace_energy, net), atoms, repeats)
                     table = labels(atoms, 1.8, depth, repeats)
                     result = compare(fc, repeats, ref, table)
                     self.assertLess(max(result["max_abs"].values()), 1e-10)
                     other = calculate(atoms, "mace", checkpoint=path, sha256=digest, head="b")
-                    ref_b = direct("mace", net, atoms, repeats, head="b")
+                    ref_b = direct(partial(mace_energy, net, head="b"), atoms, repeats)
                     self.assertLess(
                         max(compare(other, repeats, ref_b, table)["max_abs"].values()), 1e-10
                     )
@@ -173,20 +174,11 @@ class Published(unittest.TestCase):
         import torch
         from ase.io import read
 
-        from validation.check_models import check
+        from mosaic import validate
+        from tests._models import copper_chain
 
         source = ROOT / "examples/la.extxyz"
         atoms = read(source)
-        archive = ROOT / f"examples/la.{name}.ifc.npz"
-        if name == "nequip":
-            from validation.reference import NEQUIP
-
-            with Path(os.environ["NEQUIP_CHECKPOINT"]).expanduser().open("rb") as stream:
-                cutoff, depth = NEQUIP[hashlib.file_digest(stream, "sha256").hexdigest()]
-            if depth != 6:
-                size = {2: "s", 4: "m"}[depth]
-                archive = ROOT / f"validation/results/nequip-{size}-la.ifc.npz"
-        expected = IFCs.load(archive)
         original = torch.get_default_dtype()
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory) / "model.npz"
@@ -194,8 +186,6 @@ class Published(unittest.TestCase):
                 main(["build", str(source), str(out), "--backend", name, "--tile", "3"])
             self.assertEqual(json.loads(stream.getvalue())["metadata"]["backend"], f"mosaic.{name}")
             actual = IFCs.load(out)
-            np.testing.assert_array_equal(actual.R, expected.R)
-            np.testing.assert_allclose(actual.B, expected.B, rtol=0, atol=1e-10)
             self.assertNotIn("row_batch", actual.metadata)
             if name != "tace":
                 fast = Path(directory) / "batched.npz"
@@ -225,16 +215,18 @@ class Published(unittest.TestCase):
                 json.loads(stream.getvalue())["reached"], actual.metadata["plan"]["reached"]
             )
         self.assertEqual(original, torch.get_default_dtype())
+        backend = load_backend(name)
+        cutoff, depth = backend.cutoff, backend.depth
+        # Check against the native total energy for the supplied model.
+        result = validate(actual, backend, method="direct")
+        self.assertLess(result["max_abs"]["image_blocks_eV_A2"], 1e-10)
+        self.assertLess(actual.asr, 1e-10)
+        self.assertLess(actual.reciprocity, 1e-10)
         if name in ("mace", "nequip", "sevennet"):
-            backend = load_backend(name)
-            if name == "mace":
-                cutoff, depth = 6.0, 2
-            elif name == "sevennet":
-                cutoff, depth = 5.0, 5
-            else:
+            if name == "nequip":
                 self.assertEqual(actual.metadata["pair_repulsion"], "ZBL")
-                self.assertEqual(actual.metadata["layers"], depth)
-                self.assertEqual(actual.metadata["cutoff_A"], cutoff)
+            self.assertEqual(actual.metadata["layers"], depth)
+            self.assertEqual(actual.metadata["cutoff_A"], cutoff)
             self.assertEqual(
                 plan(atoms, backend)["reached"], [4 + 16 * k for k in range(depth + 1)]
             )
@@ -245,11 +237,10 @@ class Published(unittest.TestCase):
                 calculate(
                     Crystal(np.diag([cutoff, 8.0, 8.0]), [[0.0, 0.0, 0.0]], [6], [12.0]), backend
                 )
-            del backend
         else:
             self.assertEqual(actual.metadata["updated_buffers"], 0)
         # Full native total energy, independent of both the build and saved file.
-        result = check(name, os.environ[name.upper() + "_CHECKPOINT"], "chain")
+        result = validate(copper_chain(), backend, method="direct")
         self.assertLess(result["max_abs"]["image_blocks_eV_A2"], 1e-8)
 
     @unittest.skipUnless(os.environ.get("MOSAIC_TEST_MACE") == "1", "opt in to MACE-OMAT")

@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "Please cite the version of MOSAIC you used and the underlying potential and checkpoint."
+type: software
+title: "MOSAIC"
+authors:
+  - name: "brobingo10"
+version: "0.7.1"
+date-released: 2026-12-27
+repository-code: "https://github.com/brobingo10/MOSAIC"
+url: "https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.1"
+license: MIT

@@ -44,7 +44,7 @@ class FirstUse(unittest.TestCase):
     def test_quickstart_and_archive_compatibility(self):
         loaded = "torch" in sys.modules
         cli("example", self.out)
-        original = (ROOT / "examples/la.mace.ifc.npz").read_bytes()
+        original = (ROOT / "mosaic/data/la.mace.ifc.npz").read_bytes()
         self.assertEqual(self.out.read_bytes(), original)
         report = json.loads(cli("inspect", self.out))
         self.assertEqual(report["atoms"], 4)

@@ -1,7 +1,6 @@
 """Ordered site product from two representative factors. Experimental FP64 path.
 
-See CARRIER.md and bounded slab construction. This
-version consumes the dual of a general unnormalised frame. Decomposition,
+This implementation consumes the dual of a general unnormalised frame. Decomposition,
 copy multiplicities and orientation matrices come from the factor action
 restricted to the receiver stabilizer, independently of the message kernel.
 """

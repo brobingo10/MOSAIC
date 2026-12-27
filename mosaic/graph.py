@@ -27,8 +27,8 @@ def receiver_model(
     (type_indices, features, center_first_edges, vectors, receiver_count).
     It returns features for the first receiver_count nodes, shape [count,C].
     A row can depend only on that center and its incoming neighbors. The
-    last step returns [count,1] site energies in eV. See COMPATIBILITY.md
-    for the additional constraints on the optional affine pre/finish split.
+    last step returns [count,1] site energies in eV. For an affine pre/finish split,
+    see the working example in examples/receiver_energy.py.
     """
     from ._portable import Program
 

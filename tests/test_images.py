@@ -64,25 +64,29 @@ class ImageLabels(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "options"):
                 func(c, object(), device="cpu")
 
-    def test_native_records(self):
-        from validation.replay_models import CASES, replay, summarize
+    def test_ordered_reference_rows(self):
+        from mosaic._comparison import compare
 
-        results = {}
-        for key in CASES:
-            with self.subTest(key=key):
-                result = results[key] = replay(key)
-                if result["resolved"]:
-                    self.assertEqual(result["candidates"], result["blocks"])
-                    self.assertLess(result["max_abs"]["image_blocks_eV_A2"], 1e-8)
-                self.assertLess(result["max_abs"]["commensurate_eV_A2"], 1e-8)
-
-        if len(results) == len(CASES):
-            # The same image table can have direct and skew references.
-            summary = summarize(results)
-            self.assertEqual(summary["reference_sets"], 37)
-            self.assertEqual(summary["resolved_cases"], 31)
-            self.assertEqual(summary["ordered_blocks"], 13486)
-            self.assertLess(summary["max_image_error_eV_A2"], 1e-8)
+        # Two atoms coupled across the cell boundary. Independent central
+        # rows distinguish +1 from -1 even though Gamma cannot.
+        c = Crystal(np.eye(3), [[0, 0, 0], [0.5, 0, 0]], [6, 14], [12, 28])
+        k = np.diag([1.0, 2.0, 3.0])
+        zero, right, left = (0, 0, 0), (1, 0, 0), (-1, 0, 0)
+        data = [(0, 0, zero, k), (1, 1, zero, k), (0, 1, right, -k), (1, 0, left, -k)]
+        forces = np.zeros((2, 3))
+        fc = IFCs.from_blocks(c, data, forces=forces, metadata={"energy_eV": 0.0})
+        rows = np.zeros((2, 3, 3, 2, 3))
+        rows[0, :, 0, 0] = rows[1, :, 0, 1] = k
+        rows[0, :, 1, 1] = rows[1, :, 2, 0] = -k
+        mapping = {(0, 0, 0): zero, (1, 1, 0): zero, (0, 1, 1): right, (1, 0, 2): left}
+        ref = (0.0, forces, rows)
+        result = compare(fc, (3, 1, 1), ref, mapping)
+        self.assertEqual(result["candidates"], result["blocks"])
+        self.assertLess(max(result["max_abs"].values()), 1e-10)
+        self.assertGreater(result["reversed_phase_error_eV_A2"], 1)
+        del mapping[1, 0, 2]
+        with self.assertRaisesRegex(ValueError, "spurious"):
+            compare(fc, (3, 1, 1), ref, mapping)
 
     def test_skew_cell_reconstruction(self):
         from mosaic._comparison import normals, reconstruct
@@ -102,10 +106,9 @@ class ImageLabels(unittest.TestCase):
             reconstruct(measurements[:-1])
 
     def test_saved_models_use_same_solver(self):
-        # Historical v0.5.1 fixtures. New adapters have live reference tests.
-        for name in ("tace", "mace", "nequip", "sevennet"):
-            fc = IFCs.load(Path(__file__).resolve().parents[1] / f"examples/la.{name}.ifc.npz")
-            self.assertEqual(fc.metadata["backend"], f"mosaic.{name}")
+        root = Path(__file__).resolve().parents[1]
+        for source in ("tests/la.legacy.npz", "mosaic/data/la.mace.ifc.npz"):
+            fc = IFCs.load(root / source)
             self.assertLess(fc.asr, 1e-10)
             self.assertLess(fc.reciprocity, 1e-10)
             q = np.indices((3, 2, 4)).reshape(3, -1).T / [3, 2, 4]

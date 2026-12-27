@@ -47,7 +47,7 @@ class SiteEnergies(unittest.TestCase):
         self.path = Path(self.tmp.name) / "weights.unknown"
 
     def test_whole_graph(self):
-        from validation.check_models import wrap_test
+        from tests._compare import wrap_test
 
         model = SiteEnergy().float().train()
         self.assertEqual(identify(model=model)["backend"], "graph")

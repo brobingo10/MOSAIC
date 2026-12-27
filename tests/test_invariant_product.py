@@ -8,13 +8,13 @@ if any(find_spec(name) is None for name in ["torch", "ase"]):
 
 import numpy as np
 import torch
-from geometry_cases import structure
 
 from mosaic._accelerate.images import InvariantRows
 from mosaic._accelerate.invariant_product import allowance, contract
 from mosaic._accelerate.symmetry import Group
 from mosaic._images import ImageAccumulator
 from mosaic._support import Support, periodic_graph
+from tests.geometry_cases import structure
 
 
 class ScalarColumns(unittest.TestCase):

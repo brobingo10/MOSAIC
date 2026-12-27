@@ -1,7 +1,3 @@
-include GUIDE.md INSTALL.md ACCELERATION.md DERIVATIONS.md
-include .gitattributes .gitignore CHANGELOG.md COMPATIBILITY.md RELEASE.md RESUME.md PERFORMANCE.md FORMAT.md REPORT.md SHA256SUMS
-include examples/*.extxyz examples/*.npz examples/*.png examples/*.csv examples/*.py examples/silicon.ipynb
-include mosaic/data/la.mace.ifc.npz
-recursive-include tests *.py
-recursive-include validation *.csv *.json *.md *.npz *.png *.py
-recursive-include mosaic *.cu
+include CITATION.cff
+include examples/*.py examples/*.extxyz examples/*.ipynb
+include tests/*.py tests/la.legacy.npz

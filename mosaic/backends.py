@@ -84,7 +84,7 @@ def _construct(name, source, options):
         raise ImportError(
             f"Cannot load {name} ({exc}). In a fresh Python 3.12 environment, install "
             f"mosaic-ifc[{extra}] from the source root with python -m pip install '.[{extra}]'. "
-            "See INSTALL.md for CPU PyTorch setup."
+            "See the README for CPU PyTorch setup."
         ) from exc
 
 

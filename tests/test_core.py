@@ -12,7 +12,7 @@ from mosaic.cli import main
 from mosaic.ifc import THZ
 
 HERE = Path(__file__).resolve().parents[1]
-EXAMPLE = HERE / "examples/la.ifc.npz"
+EXAMPLE = HERE / "tests/la.legacy.npz"
 
 
 def springs():

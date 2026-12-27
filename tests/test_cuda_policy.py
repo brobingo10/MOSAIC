@@ -15,11 +15,14 @@ import mosaic
 )
 class CudaPolicy(unittest.TestCase):
     def test_forecast_limits_tiling_and_fallback(self):
-        from mosaic.gpu import Unavailable, forecast
-        from validation.compare_release import check
-        from validation.release_bench import fixture
+        import numpy as np
+        from ase.build import bulk
 
-        c = fixture("si8")
+        from mosaic.gpu import Unavailable, forecast
+        from tests._compare import check
+
+        c = bulk("Si", "diamond", a=5.54, cubic=True)
+        c.positions += np.random.default_rng(404801).normal(0, 0.006, (8, 3))
 
         def net(**options):
             return mosaic.load_backend("nequip", engine="auto", device="cuda:0", **options)

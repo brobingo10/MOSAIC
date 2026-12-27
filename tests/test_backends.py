@@ -9,7 +9,7 @@ from mosaic import Crystal, IFCs, calculate, mesh
 from mosaic.ifc import THZ
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = ROOT / "examples/la.ifc.npz"
+EXAMPLE = ROOT / "tests/la.legacy.npz"
 
 
 def installed(*names):

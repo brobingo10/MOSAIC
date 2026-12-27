@@ -25,6 +25,8 @@ def structure(label):
             atoms.positions[1] += [0.023, -0.031, 0.013]
     elif label in (
         "diamond",
+        "skew",
+        "near",
         "tight",
         "binary",
         "wrapped",
@@ -37,6 +39,15 @@ def structure(label):
         cell = a * (1 - np.eye(3))
         pos = np.array([[0.0, 0.0, 0.0], [a / 2] * 3])
         atoms = Atoms("GaAs" if label == "binary" else "Si2", positions=pos, cell=cell, pbc=True)
+        if label in ("skew", "near"):
+            w = np.array([[1, 1, 0], [-1, 1, 0], [0, 0, 1]])
+            offsets = np.array([[-1, 0, 0], [0, 1, -1], [1, 0, 1], [0, 0, 0]]) @ w
+            offsets[[0, 2], 0] += 1
+            x = pos[[1, 0, 0, 1]] + offsets @ cell
+            if label == "near":
+                x[-1, 0] = np.nextafter(x[-1, 0], np.inf)
+            atoms = Atoms("Si4", positions=x, cell=w @ cell, pbc=True)
+            atoms[0].mass += 0.25
         if label in ("wrapped", "shear"):
             atoms.positions[1] += np.array([1, -1, 1]) @ cell
         if label == "shear":

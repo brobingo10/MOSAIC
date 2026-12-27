@@ -113,29 +113,43 @@ class MultipleRadii(Native):
 )
 class Attention(Native):
     def test_tece(self):
-        from mosaic import IFCs
-        from validation.extended_models import ROOT, structure
+        from tests._models import copper_chain
 
         b = load_backend(checkpoint=os.environ["TECE_CHECKPOINT"])
         self.assertEqual(b.name, "tece")
         self.assertEqual(identify(model=b.model)["backend"], b.name)
-        crystal = structure("chain")
+        crystal = Crystal.from_ase(copper_chain())
         self.assertEqual(b.plan(crystal)["engine"], "grouped")
         empty = Crystal(np.eye(3) * (b.cutoff + 1), [[0, 0, 0]], [14], [28])
         with self.assertRaisesRegex(ValueError, "empty support"):
             b.plan(empty)
-        self.same(IFCs.load(ROOT / "tece-chain.ifc.npz"), calculate(crystal, b))
+        chain = calculate(crystal, b)
+        self.assertGreater(len(chain.R), 1)
+        self.assertLess(chain.asr, 1e-10)
+        self.assertLess(chain.reciprocity, 1e-10)
+        # A full native Hessian on the repeated chain is memory intensive.
+        # The isolated pair checks all 36 Cartesian entries in a single cell.
+        dimer = Crystal(np.eye(3) * 16, [[0, 0, 0], [2.375, 0.25, 0.125]], [29, 29], [63.55, 63.55])
+        result = validate(dimer, b, method="direct")
+        self.assertLess(result["max_abs"]["image_blocks_eV_A2"], 2e-11)
 
 
 @unittest.skipUnless(installed("mace", "e3nn", "ase", "matscipy"), "requires MACE extra")
 class PolynomialProducts(Native):
     def test_layout_and_dispatch(self):
-        from validation.check_polynomial import architecture, check
+        from tests._compare import check
+        from tests._models import architecture
 
         for index in (0, 5, 24, 25):
             with self.subTest(index=index):
-                record = check(index, "cpu")
-                self.assertLess(record["vs_grouped"]["blocks"], 1e-10)
+                model, head = architecture(index)
+                options = {"model": model, "head": head, "tile": 7}
+                backend = load_backend(**options)
+                fc = calculate(self.crystal, backend)
+                self.assertEqual(fc.metadata["engine"], "product")
+                ref = calculate(self.crystal, engine="grouped", row_batch=4, **options)
+                self.assertLess(check(ref, fc, extended=True)["errors"]["ifc"], 1e-10)
+                self.assertTrue(validate(fc, backend)["passed"])
         net, head = architecture(1)
         backend = load_backend(net, head=head)
         self.assertEqual(backend.plan(self.crystal)["engine"], "product")
@@ -154,7 +168,7 @@ class PolynomialProducts(Native):
         from mace.tools.scripts_utils import convert_to_json_format, extract_config_mace_model
 
         from mosaic._portable import script_functions
-        from validation.check_polynomial import architecture
+        from tests._models import architecture
 
         model, head = architecture(1)
         net = load_backend(model, head=head)
@@ -434,12 +448,12 @@ class JointFeatures(Native):
 
     @unittest.skipUnless(os.getenv("MOSAIC_TEST_CHGNET") == "1", "opt in to pretrained CHGNet")
     def test_pretrained(self):
-        from validation.check_models import geometry
+        from tests._models import copper_chain
 
         b = load_backend(checkpoint=os.environ["CHGNET_CHECKPOINT"])
         self.assertEqual(b.name, "chgnet")
-        for case in ("la", "chain"):
-            self.assertTrue(validate(geometry("mace", case)[0], b)["passed"])
+        for atoms in (Path(__file__).resolve().parents[1] / "examples/la.extxyz", copper_chain()):
+            self.assertTrue(validate(atoms, b)["passed"])
 
 
 @unittest.skipUnless(installed("mattersim"), "requires MatterSim extra")
@@ -475,8 +489,8 @@ class DirectedBonds(Native):
         os.getenv("MOSAIC_TEST_MATTERSIM") == "1", "opt in to pretrained MatterSim"
     )
     def test_pretrained(self):
-        from validation.check_models import geometry
+        from tests._models import copper_chain
 
         b = load_backend(checkpoint=os.environ["MATTERSIM_CHECKPOINT"])
         self.assertEqual(b.name, "mattersim")
-        self.assertTrue(validate(geometry("mace", "chain")[0], b)["passed"])
+        self.assertTrue(validate(copper_chain(), b)["passed"])

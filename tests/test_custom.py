@@ -65,7 +65,7 @@ class CustomFits(unittest.TestCase):
     def _check(self, name):
         import torch
 
-        from validation.fit_custom import FACTORIES, SPECIES, run
+        from tests._models import FACTORIES, SPECIES, run
 
         with tempfile.TemporaryDirectory() as temp:
             dest = Path(temp) / "new"

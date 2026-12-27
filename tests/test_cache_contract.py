@@ -16,7 +16,7 @@ from ase import Atoms
 
 import mosaic
 from mosaic.incremental import IFCCache, Unsupported, terms
-from validation.compare_release import check
+from tests._compare import check
 
 
 def chain(n, spacing=3.24):

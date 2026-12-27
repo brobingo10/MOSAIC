@@ -99,7 +99,7 @@ class FastMACE(unittest.TestCase):
                 )
             self.assertEqual(json.loads(stream.getvalue())["metadata"]["mace_engine"], "omat")
             saved = IFCs.load(target)
-            old = IFCs.load(ROOT / "examples/la.mace.ifc.npz")
+            old = IFCs.load(ROOT / "mosaic/data/la.mace.ifc.npz")
             np.testing.assert_array_equal(saved.R, old.R)
             np.testing.assert_allclose(saved.B, old.B, rtol=0, atol=1e-10)
             self.assertEqual(
