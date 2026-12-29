@@ -21,7 +21,7 @@ Run `mosaic tui fc.npz` to open a saved file. The equivalent `mosaic-tui`
 command and `python -m mosaic tui` use the same environment. To select a
 different installation, use **e**, `--python` or `--mosaic`.
 
-![MOSAIC in Kitty showing the example dispersion, seven segments and three jumps](https://raw.githubusercontent.com/brobingo10/MOSAIC/v0.7.3/docs/terminal.png)
+![MOSAIC in Kitty showing the example dispersion, seven segments and three jumps](https://raw.githubusercontent.com/brobingo10/MOSAIC/v0.7.4/docs/terminal.png)
 
 Kitty can display the figure inline. Other terminals show signed frequencies
 and paths to the saved files. Press **s** to browse samples and **g** to jump to
@@ -30,7 +30,7 @@ a row. Press **p** to edit the band path and reuse the same IFC file.
 Linux x86-64 and ARM64 wheels include the executable. They require no Rust
 compiler or first-run download. Other POSIX source builds use Cargo. On
 Windows use WSL for the terminal. The Python API and CLI also work on native
-Windows. See the [terminal guide](https://github.com/brobingo10/MOSAIC/blob/v0.7.3/tui/README.md).
+Windows. See the [terminal guide](https://github.com/brobingo10/MOSAIC/blob/v0.7.4/tui/README.md).
 
 ### Installation options
 
@@ -339,7 +339,7 @@ published model, set its checkpoint and test flag, for example
 environment. Build the wheel and source archive with `python -m build`
 after installing `build`.
 
-The [v0.7.3 downloads](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.3)
+The [v0.7.4 downloads](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.4)
 include platform wheels, source, validation results and checksums. The
 [v0.7.1 research archive](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.1)
 preserves the original derivations, benchmark protocols and reference data.
@@ -347,9 +347,9 @@ preserves the original derivations, benchmark protocols and reference data.
 ### Citation
 
 [Seung-Bin Kwon](https://orcid.org/0009-0007-4870-3783) (2026).
-[*MOSAIC* (v0.7.3)](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.3).
-[Citation metadata](https://github.com/brobingo10/MOSAIC/blob/v0.7.3/CITATION.cff)
+[*MOSAIC* (v0.7.4)](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.4).
+[Citation metadata](https://github.com/brobingo10/MOSAIC/blob/v0.7.4/CITATION.cff)
 
 For development builds, cite the exact Git commit you used. Cite the underlying
 potential and checkpoint separately and check their licenses. MOSAIC is
-distributed under the [MIT license](https://github.com/brobingo10/MOSAIC/blob/v0.7.3/LICENSE).
+distributed under the [MIT license](https://github.com/brobingo10/MOSAIC/blob/v0.7.4/LICENSE).

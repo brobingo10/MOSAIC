@@ -125,6 +125,8 @@ class Detection(unittest.TestCase):
             ("nequip-torchscript", "nequip", ["type_names", "r_max", "model_dtype"]),
             ("sevennet-deploy", "sevennet", ["chemical_symbols_to_index", "cutoff", "model_type"]),
             ("mace-torchscript", "mace", ["config.json"]),
+            ("mace-torchscript", "mace", ["config.yaml"]),
+            ("mace-torchscript", "mace", ["config.yml"]),
         ):
             entries = {
                 "extra/" + k: b'{"interaction_cls":"...", "MLP_irreps":"..."}' for k in fields
@@ -132,6 +134,80 @@ class Detection(unittest.TestCase):
             self._zip(**entries, **{"constants.pkl": b""})
             info = identify(self.file)
             self.assertEqual((info["format"], info["backend"]), (fmt, family))
+
+    def test_script_metadata_is_data_only(self):
+        from mosaic import models
+
+        marker = self.file.with_name("executed")
+        with patch.dict(os.environ, MOSAIC_TEST_MARKER=str(marker)):
+            fields = {"constants.pkl": b"", "data.pkl": pickle.dumps(_Probe())}
+        loaded_torch = "torch" in sys.modules
+        metadata = b'{"interaction_cls":"Residual", "MLP_irreps":"16x0e"}'
+        self._zip(**fields, **{"extra/config.yaml": metadata})
+        (entry,) = models.discover(self.file.parent)
+        self.assertEqual((entry.family, entry.recognition), ("mace", "recognized"))
+        self.assertEqual(entry.authorization, "required")
+        self.assertIn("--head", entry.selection_flags)
+        with self.assertRaisesRegex(ValueError, "unknown checkpoint"):
+            entry.load()
+        self.assertEqual(loaded_torch, "torch" in sys.modules)
+        self.assertFalse(marker.exists())
+
+        self._zip(**fields, **{"extra/config.json": metadata, "extra/config.yaml": b"{}"})
+        (entry,) = models.discover(self.file.parent)
+        self.assertIsNone(entry.family)
+        self.assertIn("Multiple TorchScript", entry.reason)
+        with self.assertRaisesRegex(ValueError, "Multiple TorchScript"):
+            entry.load()
+
+    def test_script_rejects_misleading_or_incomplete_configs(self):
+        from mosaic import models
+        from mosaic._bundle import MAX_HEADER
+
+        fields = {"constants.pkl": b""}
+        for config in (
+            b'{"comment":"interaction_cls MLP_irreps"}',
+            b'{"interaction_cls":"A","MLP_irreps":"B","MLP_irreps":"C"}',
+            b"interaction_cls: A\nMLP_irreps: B",
+            b'{"interaction_cls":"A","MLP_irreps":"B"}' + b" " * MAX_HEADER,
+        ):
+            self._zip(**fields, **{"extra/config.json": config})
+            self.assertIsNone(identify(self.file)["backend"])
+        self._zip(**fields, **{"code/__torch__/mace/modules/models.py": b""})
+        (entry,) = models.discover(self.file.parent)
+        self.assertEqual(entry.recognition, "unrecognized")
+        self.assertIn("Re-export", entry.reason)
+        self.assertEqual(identify(self.file)["reason"], entry.reason)
+
+    def test_script_config_with_new_name_needs_corroborating_metadata(self):
+        config = json.dumps(
+            {
+                "interaction_cls": "Residual",
+                "MLP_irreps": "16x0e",
+                "num_interactions": "2",
+                "atomic_numbers": [6, 14],
+                "r_max": "3.0",
+            }
+        )
+        fields = {"constants.pkl": b"", "extra/architecture": config, "extra/revision": b"abc"}
+        self._zip(**fields)
+        self.assertIsNone(identify(self.file)["backend"])
+        fields["code/__torch__/mace/modules/models/compiled.py"] = b""
+        self._zip(**fields)
+        self.assertEqual(identify(self.file)["backend"], "mace")
+        self._zip(**fields, **{"extra/another": config})
+        self.assertIn("Multiple TorchScript", identify(self.file)["reason"])
+
+    def test_specific_script_contract_precedes_auxiliary_config(self):
+        for family, names in (
+            ("nequip", ("type_names", "r_max", "model_dtype")),
+            ("sevennet", ("chemical_symbols_to_index", "cutoff", "model_type")),
+            ("graph", ("mosaic.json",)),
+        ):
+            fields = {"extra/" + name: b"" for name in names}
+            fields["extra/config.yaml"] = b'{"interaction_cls":"A","MLP_irreps":"B"}'
+            self._zip(**fields, **{"constants.pkl": b""})
+            self.assertEqual(identify(self.file)["backend"], family)
 
     def test_multiradius_and_attention_signatures(self):
         self._zip(**{"data.pkl": pickle.dumps(["unrelated.key"])})

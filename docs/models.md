@@ -51,6 +51,25 @@ The existing bundle digest includes member names and hashes, so renaming an
 index or changing a shard or configuration can change the ID. Use one layout
 per bundle directory. Incomplete bundles have a diagnostic.
 
+### Compiled MACE models
+
+Use `mosaic identify path/to/fit.model` to inspect a single file or scan its
+folder in the terminal. A supported compiled MACE export appears as
+`mace-torchscript`. Keep the file intact. MOSAIC reads embedded JSON under
+`config.json`, `config.yaml` or `config.yml`. The latter two names come from
+older exporters that wrote JSON. Arbitrary YAML is unsupported.
+
+If the name changes, MOSAIC can also recognize a single matching JSON
+configuration in a MACE TorchScript archive's extra files. The search is
+limited to 4 MiB. If the configuration is missing or ambiguous, use the
+original checkpoint or re-export with a single embedded configuration.
+
+Loading requires the MACE runtime and authorization described below.
+Choose an energy head explicitly for a multi-head fit. MOSAIC restores
+older per-layer normalization values from the saved attributes and verifies
+the reconstructed tensors. Check the `conversion` record in `mosaic describe`
+for the metadata filename and any migrated attributes.
+
 ## Private fits and authorization
 
 **Loading can execute code.** Listing and basic inspection use headers and

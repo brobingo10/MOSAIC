@@ -45,8 +45,8 @@ impl Backend {
         // support for switching to older environments with the same CLI schema.
         let current = env!("CARGO_PKG_VERSION");
         ensure!(
-            version == current || matches!(version, "0.7.2" | "0.7.2rc2"),
-            "Expected MOSAIC {current}, 0.7.2 or 0.7.2rc2. Received {version:.64}"
+            version == current || matches!(version, "0.7.3" | "0.7.2" | "0.7.2rc2"),
+            "Expected MOSAIC {current}, 0.7.3, 0.7.2 or 0.7.2rc2. Received {version:.64}"
         );
         Ok(version.into())
     }

@@ -141,7 +141,7 @@ def _recognition(info):
             reason += " Specify --backend."
         return "weights", reason
     if not info["backend"]:
-        return "unrecognized", f"No unique family signature in {fmt} input."
+        return "unrecognized", info.get("reason") or f"No unique family signature in {fmt} input."
     if fmt == "torch-checkpoint":
         return "recognized", "Bare weights require --config or --template."
     return "recognized", None

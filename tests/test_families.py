@@ -181,12 +181,78 @@ class PolynomialProducts(Native):
         self.same(expected, calculate(self.crystal, restored))
         with script_functions():
             script = torch.jit.script(compile_e3nn(deepcopy(net.model)))
-        torch.jit.save(script, str(self.path), _extra_files={"config.json": json.dumps(config)})
-        self.assertEqual(identify(self.path)["format"], "mace-torchscript")
-        restored = load_backend(self.path, trust_checkpoint=True, head=head)
-        self.same(expected, calculate(self.crystal, restored))
+        for name in ("config.json", "architecture"):
+            with self.subTest(metadata=name):
+                torch.jit.save(script, str(self.path), _extra_files={name: json.dumps(config)})
+                self.assertEqual(identify(self.path)["format"], "mace-torchscript")
+                restored = load_backend(self.path, trust_checkpoint=True, head=head)
+                conversion = restored.describe()["conversion"]
+                self.assertEqual(conversion["script_config"], name)
+                self.assertNotIn("neighbor_attributes", conversion)
+                self.same(expected, calculate(self.crystal, restored))
         self.assertTrue(validate(self.crystal, restored)["passed"])
         self.portable(net, expected)
+
+    def test_legacy_mace_script(self):
+        import torch
+        from mace.tools.scripts_utils import convert_to_json_format, extract_config_mace_model
+
+        from tests._models import architecture
+
+        model, head = architecture(1)
+        for i, layer in enumerate(model.interactions):
+            layer.avg_num_neighbors.fill_(3.25 + i / 7)
+        config = convert_to_json_format(extract_config_mace_model(model))
+        # Recreate the old serialized layout without requiring an older MACE install.
+        # The export's attributes live outside state_dict, unlike today's buffers.
+        legacy = torch.nn.Module()
+        legacy.heads = list(model.heads)
+        for name, tensor in model.state_dict().items():
+            *parents, key = name.split(".")
+            branch = legacy
+            for part in parents:
+                if not hasattr(branch, part):
+                    branch.add_module(part, torch.nn.Module())
+                branch = getattr(branch, part)
+            if key == "avg_num_neighbors":
+                branch.avg_num_neighbors = tensor.item()
+            else:
+                branch.register_buffer(key, tensor)
+
+        def export():
+            torch.jit.save(
+                torch.jit.script(legacy),
+                str(self.path),
+                _extra_files={"config.yaml": json.dumps(config)},
+            )
+
+        config["heads"] = str(legacy.heads)
+        export()
+        restored = load_backend(self.path, trust_checkpoint=True, head=head)
+        conversion = restored.describe()["conversion"]
+        self.assertEqual(conversion["script_config"], "config.yaml")
+        self.assertEqual(len(conversion["neighbor_attributes"]), len(model.interactions))
+        for key, tensor in model.state_dict().items():
+            self.assertTrue(torch.equal(restored.model.state_dict()[key], tensor), key)
+        self.same(
+            calculate(self.crystal, model=model, head=head),
+            calculate(self.crystal, restored),
+        )
+
+        config["heads"] = legacy.heads[::-1]
+        export()
+        with self.assertRaisesRegex(ValueError, "head order"):
+            load_backend(self.path, trust_checkpoint=True, head=head)
+        config["heads"] = legacy.heads
+        first = getattr(legacy.interactions, "0")
+        first.avg_num_neighbors = float("nan")
+        export()
+        with self.assertRaisesRegex(ValueError, "normalization"):
+            load_backend(self.path, trust_checkpoint=True, head=head)
+        del first.avg_num_neighbors
+        export()
+        with self.assertRaisesRegex(ValueError, "normalization"):
+            load_backend(self.path, trust_checkpoint=True, head=head)
 
 
 @unittest.skipUnless(installed("torch_geometric", "ase", "matscipy"), "requires SchNet extra")

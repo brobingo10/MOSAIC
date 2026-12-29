@@ -1,6 +1,6 @@
 # mosaic-tui
 
-A Rust terminal interface for the installed MOSAIC 0.7.3 CLI. The TUI
+A Rust terminal interface for the installed MOSAIC 0.7.4 CLI. The TUI
 delegates model selection, calculations and figure export to MOSAIC.
 It does not install packages or fetch models.
 
@@ -115,7 +115,7 @@ session and leaves saved files on disk. It does not maintain a history database.
 ## Test
 
 From this directory, run the fixture and view tests with `cargo test --locked`.
-The optional installation test requires a standard MOSAIC 0.7.3 installation.
+The optional installation test requires a standard MOSAIC 0.7.4 installation.
 Set `MOSAIC_TEST_CSV` to a reference CSV for an exact comparison on the same stack.
 
 ```sh

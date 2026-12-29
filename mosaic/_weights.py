@@ -265,9 +265,9 @@ def _read(source):
             raise ValueError("TACE requires a weights-only checkpoint with a native configuration")
         return torch.load(source.path, map_location="cpu", weights_only=True)
     if fmt == "mace-torchscript":
-        extra = {"config.json": ""}
-        compiled = torch.jit.load(str(source.path), map_location="cpu", _extra_files=extra)
-        return {"state_dict": compiled.state_dict(), "config": json.loads(extra["config.json"])}
+        from ._mace_script import read_script
+
+        return read_script(source)
     if fmt == "sevennet-deploy":
         raise ValueError(
             "frozen SevenNet deployment cannot recover FP64 layers. Use the training checkpoint"
@@ -276,7 +276,8 @@ def _read(source):
         raise ValueError("need an eager native model or a differentiable graph contract")
     if fmt == "torchscript":
         raise ValueError(
-            "TorchScript requires the MOSAIC site energy contract or a reconstructible MACE config"
+            source.info.get("reason")
+            or "TorchScript requires the MOSAIC site energy contract or a reconstructible MACE config"
         )
     if fmt in ("zip", "unknown", "nequip-package"):
         raise ValueError(f"unsupported {fmt} container for {source.backend}")

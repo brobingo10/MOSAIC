@@ -19,6 +19,7 @@ from zipfile import BadZipFile, ZipFile
 
 from ._bundle import MAX_HEADER as _HEADER
 from ._bundle import discover
+from ._mace_script import UnsupportedScript, script_config
 from ._registry import BACKENDS
 
 # Keep the trust catalog independent of optional packages.
@@ -167,11 +168,8 @@ def _header(stream):
                     "extra/model_type",
                 } <= entries.keys():
                     return "sevennet-deploy", {"sevennet"}
-                if "extra/config.json" in entries:
-                    with archive.open(entries["extra/config.json"]) as config:
-                        info = config.read(_HEADER)
-                    if b"interaction_cls" in info and b"MLP_irreps" in info:
-                        return "mace-torchscript", {"mace"}
+                if script_config(archive) is not None:
+                    return "mace-torchscript", {"mace"}
                 return "torchscript", set()
             if "data.pkl" not in entries:
                 return "zip", set()
@@ -234,11 +232,14 @@ def _header(stream):
 
 
 def _inspect_file(path):
+    reason = None
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
         stream.seek(0)
         try:
             fmt, families = _header(stream)
+        except UnsupportedScript as exc:
+            fmt, families, reason = "torchscript", set(), str(exc)
         except (
             BadZipFile,
             ValueError,
@@ -261,6 +262,7 @@ def _inspect_file(path):
         "sha256": digest,
         "known_model": known,
         "requires_trust": known is None,
+        **({"reason": reason} if reason else {}),
     }
 
 
@@ -346,6 +348,8 @@ def identify(checkpoint=None, *, model=None):
 def _choose(info):
     if info["backend"]:
         return info["backend"]
+    if info.get("reason"):
+        raise ValueError(info["reason"])
     if info["format"] == "aotinductor":
         raise ValueError("compiled inference artifacts require a differentiable source model")
     if info["candidates"]:

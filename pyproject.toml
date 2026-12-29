@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mosaic-ifc"
-version = "0.7.3"
+version = "0.7.4"
 description = "Image-resolved harmonic force constants and phonons for periodic local potentials"
 readme = "README.md"
 license = "MIT"

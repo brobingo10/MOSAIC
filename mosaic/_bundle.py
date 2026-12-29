@@ -20,7 +20,12 @@ def _unique(pairs):
 
 def read_object(path):
     with path.open("rb") as stream:
-        data = stream.read(MAX_HEADER + 1)
+        return read_json_object(stream)
+
+
+def read_json_object(stream):
+    """Apply the same size and duplicate-key checks to loose and archived metadata."""
+    data = stream.read(MAX_HEADER + 1)
     if len(data) > MAX_HEADER:
         raise ValueError("checkpoint metadata exceeds 4 MiB")
     result = json.loads(data, object_pairs_hook=_unique)

@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.7.4 · 2026-12-30
+
+- Recognize older compiled MACE exports with JSON stored under a YAML
+  filename. Restore each layer's saved neighbor normalization and check the
+  order of energy heads. Model discovery and loading now use the same
+  configuration reader.
+
 ## 0.7.3 · 2026-12-29
 
 - Run `pip install mosaic-ifc` and `mosaic tui --example` to calculate
