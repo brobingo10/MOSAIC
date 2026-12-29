@@ -1,4 +1,4 @@
-"""MOSAIC public interface. Only NumPy is needed for stored force constants."""
+"""MOSAIC public interface for force constants and phonons."""
 
 from .backends import BACKENDS, execution_summary, load_backend, plan
 from .checkpoints import identify
@@ -6,7 +6,7 @@ from .conversion import convert_model
 from .ifc import Backend, Crystal, IFCs, calculate, mesh, path
 from .validation import validate
 
-__version__ = "0.7.2"
+__version__ = "0.7.3"
 __all__ = [
     "BACKENDS",
     "Backend",

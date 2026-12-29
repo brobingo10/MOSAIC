@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.7.3 · 2026-12-29
+
+- Run `pip install mosaic-ifc` and `mosaic tui --example` to calculate
+  a labeled dispersion and save CSV and SVG files. SeeK-path, spglib and
+  Matplotlib now install by default, including support for PDF export.
+- Existing `[bands]` and `[plots]` install commands still work. The model
+  runtimes and CUDA support remain optional.
+
 ## 0.7.2 · 2026-12-29
 
 - Open the bundled terminal with `mosaic tui` or `mosaic-tui`. Both launch

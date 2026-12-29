@@ -367,7 +367,7 @@ pub fn read_samples(
 mod tests {
     use super::*;
     #[test]
-    #[ignore = "requires MOSAIC_TEST_BIN with the bands and plots extras"]
+    #[ignore = "requires MOSAIC_TEST_BIN with automatic paths and plotting"]
     fn actual_install() {
         let bin = std::env::var_os("MOSAIC_TEST_BIN").expect("Set MOSAIC_TEST_BIN");
         let env = Backend {
@@ -379,7 +379,7 @@ mod tests {
             .tempdir()
             .unwrap();
         let io = Progress::default();
-        assert!(env.version(&io).unwrap().starts_with("0.7.2"));
+        env.version(&io).unwrap();
         let source = example(&env, &io, d.path().join("my IFC.npz")).unwrap();
         let run = Run::calculate(
             env,

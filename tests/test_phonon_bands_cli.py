@@ -1,4 +1,4 @@
-"""Saved-table band outputs, optional dependencies and command envelopes."""
+"""Saved-table band outputs, dependency diagnostics and command envelopes."""
 
 import csv
 import io
@@ -7,7 +7,6 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
@@ -60,7 +59,16 @@ class BandOutputs(unittest.TestCase):
         self.assertTrue(data["error"]["hint"])
         return data["error"]["message"]
 
-    def test_manual_csv_and_json_without_extras(self):
+    def test_default_path_and_svg(self):
+        svg = self.pdf.with_suffix(".svg")
+        result, _ = self.reply(self.fc, "-o", self.csv, "--plot", svg)
+        self.assertEqual(result["path"]["convention"], "HPKOT")
+        self.assertEqual(result["segments"], 7)
+        self.assertEqual(result["points"], 287)
+        self.assertEqual(len(self.csv.read_text(encoding="utf-8").splitlines()), 288)
+        self.assertIn("<svg", svg.read_text(encoding="utf-8"))
+
+    def test_manual_csv_and_json_without_symmetry_or_plotting(self):
         with patch.dict(sys.modules, {"seekpath": None, "matplotlib": None, "torch": None}):
             args = [self.fc, "--path", MANUAL, "--intervals", 3, "--batch", 1]
             status, out, _ = invoke("bands", *args)
@@ -81,7 +89,8 @@ class BandOutputs(unittest.TestCase):
         with patch.dict(sys.modules, {"seekpath": None, "matplotlib": None}):
             sys.modules.pop("mosaic._bands_plot", None)
             msg = self.reply(self.fc, "-o", self.csv, code="missing_dependency")
-            self.assertIn("[bands]", msg)
+            self.assertIn("SeeK-path and spglib", msg)
+            self.assertIn("'python -m pip install mosaic-ifc'", msg)
             self.assertIn("--path", msg)
             msg = self.reply(
                 self.fc,
@@ -93,7 +102,9 @@ class BandOutputs(unittest.TestCase):
                 self.pdf,
                 code="missing_dependency",
             )
-            self.assertIn("[plots]", msg)
+            self.assertIn("Matplotlib", msg)
+            self.assertIn("'python -m pip install mosaic-ifc'", msg)
+            self.assertIn("--plot", msg)
             self.assertFalse(self.csv.exists())
             self.assertFalse(self.pdf.exists())
 
@@ -139,7 +150,6 @@ class BandOutputs(unittest.TestCase):
         self.assertEqual(data.shape, (9, 15))
         np.testing.assert_allclose(data[:, :3], path(vertices, 4))
 
-    @unittest.skipUnless(find_spec("seekpath"), "requires the bands extra")
     def test_symmetry_diagnostics_off_stdout(self):
         archive = self.fc.with_name("conventional.npz")
         table(silicon(conventional=True)).save(archive)
@@ -151,7 +161,6 @@ class BandOutputs(unittest.TestCase):
         with patch("seekpath.get_path_orig_cell", side_effect=ValueError("no symmetry")):
             self.assertIn("--path", self.reply(self.fc, code="symmetry_failed"))
 
-    @unittest.skipUnless(find_spec("matplotlib"), "requires the plots extra")
     def test_short_segments_keep_tick_positions_without_overlap(self):
         from matplotlib.figure import Figure
 
@@ -164,7 +173,6 @@ class BandOutputs(unittest.TestCase):
         labels = ax.get_xticklabels()
         self.assertFalse(labels[1].get_window_extent().overlaps(labels[2].get_window_extent()))
 
-    @unittest.skipUnless(find_spec("matplotlib"), "requires the plots extra")
     def test_axes_negative_modes_and_disconnected_curves(self):
         from matplotlib.figure import Figure
 
@@ -181,7 +189,6 @@ class BandOutputs(unittest.TestCase):
             np.testing.assert_equal(line.get_xdata(), b.distances[s.start : s.stop])
             np.testing.assert_equal(line.get_ydata(), b.frequencies[s.start : s.stop, i % 6])
 
-    @unittest.skipUnless(find_spec("matplotlib"), "requires the plots extra")
     def test_vector_output_and_failed_pair(self):
         args = [self.fc, "--path", MANUAL, "--plot"]
         bad = self.pdf.with_suffix(".txt")

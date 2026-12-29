@@ -23,6 +23,9 @@ def check(env, folder, reference):
         [scripts / "mosaic-tui"],
         [scripts / "python", "-P", "-m", "mosaic", "tui"],
     ]
+    version = subprocess.check_output([scripts / "mosaic", "--version"], text=True).strip()
+    tui_version = subprocess.check_output([scripts / "mosaic-tui", "--version"], text=True)
+    assert tui_version.strip() == f"mosaic-tui {version}"
     with patch.dict(os.environ, PATH=str(folder), VIRTUAL_ENV=str(folder)):
         os.environ.pop("PYTHONPATH", None)
         for i, cmd in enumerate(commands):
@@ -32,13 +35,14 @@ def check(env, folder, reference):
             t = Session([*cmd, "--no-images", "--example", "--output-dir", out], folder, 112, 34)
             try:
                 t.wait("Enter Calculate bands")
-                assert "v0.7.2" in t.content()
+                assert f"v{version}" in t.content()
                 assert (out / "demo.npz").is_file()
-                if reference and i == 0:
+                if i == 0:
                     t.press()
-                    t.wait("Row 1 of 287")
+                    t.wait("Row 1 of 287", timeout=30)
                     assert len(table(out / "demo.csv")) == 287
-                    assert (out / "demo.csv").read_bytes() == reference.read_bytes()
+                    if reference:
+                        assert (out / "demo.csv").read_bytes() == reference.read_bytes()
                     assert "<svg" in (out / "demo.svg").read_text()
                 t.send("q")
                 t.pump(0.3)
@@ -51,7 +55,7 @@ def check(env, folder, reference):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("environment", type=Path)
-    parser.add_argument("--reference", type=Path, help="also calculate bands and compare CSV")
+    parser.add_argument("--reference", type=Path, help="also compare the CSV byte for byte")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mosaic path test ") as work:
         check(args.environment, Path(work), args.reference)

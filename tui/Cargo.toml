@@ -1,9 +1,9 @@
 [package]
 name = "mosaic-tui"
-version = "0.1.0"
+version = "0.7.3"
 edition = "2021"
 publish = false
-description = "Terminal workspace for MOSAIC 0.7.2 phonons and IFCs"
+description = "Terminal workspace for MOSAIC phonons and IFCs"
 
 [dependencies]
 anyhow = "1"

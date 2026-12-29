@@ -1,6 +1,6 @@
 """Run from the checkout with python -m examples.phonon_bands.
 
-Requires graph, bands and plots. This untrained example exercises the
+Requires the graph extra. This untrained example exercises the
 workflow only. Its silicon frequencies have no physical calibration.
 """
 

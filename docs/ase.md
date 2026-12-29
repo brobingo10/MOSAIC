@@ -2,8 +2,9 @@
 
 Use this entry point when a trusted ASE calculator already holds the potential
 you want to differentiate. Install the matching MOSAIC extra in that Python
-environment. Keep the model families in separate environments when their
-NumPy, matscipy or e3nn pins differ.
+environment, for example `python -m pip install 'mosaic-ifc[mace]'` for MACE.
+Keep the model families in separate environments when their NumPy, matscipy
+or e3nn pins differ.
 
 ```python
 import mosaic
@@ -80,7 +81,7 @@ may be unavailable.
 
 The CPU checks used Python 3.12.16, ASE 3.29.0 and PyTorch 2.10.0+cu128.
 The [CHGNet example](../examples/ase_existing_calculator.py) runs from
-the source tree after installing `python -m pip install '.[chgnet]'` in
+the source tree after running `python -m pip install 'mosaic-ifc[chgnet]'` in
 a fresh environment. Run `python examples/ase_existing_calculator.py` in
 a directory where `ase-si.ifc.npz` does not exist.
 
@@ -135,4 +136,5 @@ The existing `checkpoint_format="live"` and `sha256_kind="state_dict"`
 identify the digest of named tensors before promotion. It excludes settings
 such as head selection. Preserve the full metadata. A live tensor digest
 cannot authorize a checkpoint file. The bridge reads no paths from the
-calculator. Saved IFCs remain usable with NumPy alone.
+calculator. Analyze saved IFCs in any standard MOSAIC installation without
+the calculator or its model runtime.

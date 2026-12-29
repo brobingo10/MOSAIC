@@ -4,13 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mosaic-ifc"
-version = "0.7.2"
+version = "0.7.3"
 description = "Image-resolved harmonic force constants and phonons for periodic local potentials"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "tui/NOTICES.txt"]
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.26"]
+dependencies = [
+  "numpy>=1.26",
+  "seekpath>=2.2.2,<3",
+  "spglib>=2.5,<3",
+  "matplotlib>=3.8",
+]
 
 [project.urls]
 Repository = "https://github.com/brobingo10/MOSAIC"
@@ -18,8 +23,9 @@ Repository = "https://github.com/brobingo10/MOSAIC"
 [project.optional-dependencies]
 local = ["torch>=2.4", "ase>=3.23"]
 phonopy = ["phonopy>=4"]
-bands = ["seekpath>=2.2.2,<3", "spglib>=2.5,<3"]
-plots = ["matplotlib>=3.8"]
+# Keep previous install commands valid. Both features are included by default.
+bands = []
+plots = []
 weights = ["safetensors>=0.5,<1"]
 graph = ["torch==2.10.0", "ase==3.29.0", "matscipy==1.1.1", "numpy==1.26.4"]
 schnet = [

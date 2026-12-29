@@ -31,7 +31,7 @@ use std::{
     time::Duration,
 };
 
-/// Explore saved interatomic force constants with MOSAIC 0.7.2.
+/// Explore saved interatomic force constants with MOSAIC.
 #[derive(Parser)]
 #[command(version)]
 struct Options {

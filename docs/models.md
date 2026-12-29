@@ -1,10 +1,11 @@
 # Using a local MLIP library
 
 Put your checkpoints in a directory you choose. For a catalogued MACE-OMAT
-checkpoint, use a Python environment with the `mace` extra and a fully periodic
+checkpoint, use a separate Python environment and a fully periodic
 ASE-readable structure. CPU and automatic selection are the defaults.
 
 ```sh
+python -m pip install 'mosaic-ifc[mace]'
 export MOSAIC_MODEL_DIR="$HOME/my-potentials"
 mosaic models list
 mosaic models info mace-omat-0-medium

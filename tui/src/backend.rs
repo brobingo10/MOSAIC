@@ -41,9 +41,12 @@ impl Backend {
     pub fn version(&self, io: &Progress) -> Result<String> {
         let value = io.plain(self.command().arg("--version"))?;
         let version = value.trim();
+        // The bundled backend always matches the Cargo package version. Keep
+        // support for switching to older environments with the same CLI schema.
+        let current = env!("CARGO_PKG_VERSION");
         ensure!(
-            matches!(version, "0.7.2" | "0.7.2rc2"),
-            "Expected MOSAIC 0.7.2 or 0.7.2rc2. Received {version:.64}"
+            version == current || matches!(version, "0.7.2" | "0.7.2rc2"),
+            "Expected MOSAIC {current}, 0.7.2 or 0.7.2rc2. Received {version:.64}"
         );
         Ok(version.into())
     }

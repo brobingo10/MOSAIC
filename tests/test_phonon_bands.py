@@ -3,7 +3,6 @@
 import csv
 import io
 import unittest
-from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
@@ -142,7 +141,6 @@ class ExplicitBands(unittest.TestCase):
                 band_path(self.fc.crystal, route)
 
 
-@unittest.skipUnless(find_spec("seekpath"), "requires the bands extra")
 class AutomaticBands(unittest.TestCase):
     def test_primitive_silicon_hpkot(self):
         fc = table(silicon())

@@ -5,7 +5,7 @@ try:
     from matplotlib.figure import Figure
 except ImportError as exc:
     raise ImportError(
-        "Band plots require Matplotlib. Install 'mosaic-ifc[plots]' or omit --plot."
+        "Band plots require Matplotlib. Run 'python -m pip install mosaic-ifc' or omit --plot."
     ) from exc
 
 

@@ -57,12 +57,10 @@ def _parser(parser_class=argparse.ArgumentParser):
   mosaic tui --example
   mosaic tui fc.npz
 
-First phonons with NumPy
+Phonons from the included example
   mosaic example demo.npz
   mosaic phonons demo.npz --q 0 .375 .3125
   mosaic phonons demo.npz --mesh 8 8 8 -o mesh.csv
-
-With the bands and plots extras
   mosaic bands demo.npz --path auto -o bands.csv --plot bands.pdf
 
 With your own model

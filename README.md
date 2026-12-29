@@ -2,56 +2,56 @@
 
 Build image-resolved harmonic force constants (IFCs) from a periodic local
 energy model, then reuse the saved table for phonons at new wave vectors.
-The **mosaic-ifc** distribution provides the Python package, the **mosaic**
-command and the **mosaic-tui** terminal interface. The reader needs Python
-3.11+ and NumPy. No model, ASE, PyTorch or GPU is needed to try the example.
+The **mosaic-ifc** distribution includes the Python API, the **mosaic**
+command, an interactive terminal, automatic band paths and PDF/SVG plots.
 
 ## Install and open the terminal
 
-Try the included La₂IrPt example in a fresh environment. The `bands,plots`
-extras enable automatic labels and SVG or PDF output.
+Use Python 3.11 or newer. Try the included La₂IrPt example without a model,
+ASE, PyTorch or a GPU.
 
 ```sh
-MOSAIC_SOURCE="git+https://github.com/brobingo10/MOSAIC.git@v0.7.2"
-python3.12 -m venv reader
-. reader/bin/activate
-python -m pip install "mosaic-ifc[bands,plots] @ ${MOSAIC_SOURCE}"
+pip install mosaic-ifc
 mosaic tui --example
 ```
 
-Press **Enter** on **Calculate bands**, then **f** to find the files and
-**q** to quit. Run `mosaic tui fc.npz` to open a saved file. The equivalent
-`mosaic-tui` command and `python -m mosaic tui` use the same environment.
-Even `reader/bin/mosaic-tui` works without activation. To select a different
-installation explicitly, use **e**, `--python` or `--mosaic`.
+Press **Enter** on **Calculate bands** to save a 287-row CSV and an SVG
+plot in `./mosaic-results`. Press **f** for the file paths and **q** to quit.
+Run `mosaic tui fc.npz` to open a saved file. The equivalent `mosaic-tui`
+command and `python -m mosaic tui` use the same environment. To select a
+different installation, use **e**, `--python` or `--mosaic`.
 
-![MOSAIC in Kitty showing the example dispersion, seven segments and three jumps](docs/terminal.png)
+![MOSAIC in Kitty showing the example dispersion, seven segments and three jumps](https://raw.githubusercontent.com/brobingo10/MOSAIC/v0.7.3/docs/terminal.png)
 
 Kitty can display the figure inline. Other terminals show signed frequencies
 and paths to the saved files. Press **s** to browse samples and **g** to jump to
 a row. Press **p** to edit the band path and reuse the same IFC file.
 
-Linux x86-64 and ARM64 installs include the executable in both the Git
-checkout and the platform wheel. They require no Rust compiler or first-run
-download. Other POSIX source builds use Cargo. Native Windows has only the
-Python API and CLI. See the [terminal guide](tui/README.md).
+Linux x86-64 and ARM64 wheels include the executable. They require no Rust
+compiler or first-run download. Other POSIX source builds use Cargo. On
+Windows use WSL for the terminal. The Python API and CLI also work on native
+Windows. See the [terminal guide](https://github.com/brobingo10/MOSAIC/blob/v0.7.3/tui/README.md).
 
-For the base reader and terminal with manual paths, single q points and
-meshes, install without extras.
+### Installation options
+
+To upgrade an existing installation, run `python -m pip install --upgrade mosaic-ifc`.
+As of 0.7.3, pip installs SeeK-path, spglib and Matplotlib by default.
+Older commands using `[bands]` or `[plots]` still work.
+
+For an isolated environment, run the following in a POSIX shell.
 
 ```sh
-python -m pip install 'git+https://github.com/brobingo10/MOSAIC.git@v0.7.2'
+python3.12 -m venv reader
+. reader/bin/activate
+python -m pip install mosaic-ifc
 ```
 
-You can also install from a local checkout with
-`python -m pip install '.[bands,plots]'` or download a
-[release wheel](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.2).
-For the optional profiles below, keep `MOSAIC_SOURCE` set to the Git URL above
-or set it to a local wheel URL such as `file:///path/to/package.whl`.
+You can also run `reader/bin/mosaic-tui` without activation. To install
+from a local checkout, use `python -m pip install .` at the source root.
 
 ## First frequencies and dispersion
 
-Use new filenames on every run. These four commands work with the base install.
+Use new filenames on every run.
 
 ```sh
 mosaic example demo.npz
@@ -66,11 +66,10 @@ imaginary modes. This four-atom La₂IrPt example is unrelaxed. Inspect the
 forces with `mosaic inspect demo.npz --summary` before interpreting stability.
 The mesh has 512 points. The vertical bar in a manual path marks a jump.
 
-To export a labeled dispersion from the same table, add two extras. Choose
-a `.pdf` or `.svg` filename. No display is required.
+Export a labeled dispersion from the same table. Choose a `.pdf` or `.svg`
+filename. No display is required.
 
 ```sh
-python -m pip install "mosaic-ifc[bands,plots] @ ${MOSAIC_SOURCE}"
 mosaic bands demo.npz --path auto --device auto -o demo.csv --plot demo.pdf --json
 ```
 
@@ -102,7 +101,7 @@ The source archive also contains `examples/la.extxyz`.
 python3.12 -m venv mace-env
 . mace-env/bin/activate
 python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.10.0'
-python -m pip install "mosaic-ifc[mace,bands] @ ${MOSAIC_SOURCE}"
+python -m pip install 'mosaic-ifc[mace]'
 python -m pip check
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export MOSAIC_MODEL_DIR="$PWD/my-potentials"
@@ -112,11 +111,11 @@ python -c 'from mosaic import IFCs; IFCs.load("demo.npz").crystal.to_ase().write
 mosaic plan cell.extxyz --model mace-omat-0-medium --json
 mosaic build cell.extxyz fc.npz --model mace-omat-0-medium --json
 mosaic bands fc.npz --path auto --device cpu -o calculated.csv --json
-. reader/bin/activate
 mosaic phonons fc.npz --q 0 .375 .3125 --json
 ```
 
-Only plan and build need the model here. Inventory scans local files without
+Only plan and build need the model here. You can also run the final
+`phonons` command in the `reader` environment. Inventory scans local files without
 deserializing them. A filename or scanned digest cannot authorize loading.
 A catalog pin identifies a supported checkpoint. **Loading can execute code.**
 For a private fit use a digest from an independently trusted source. Set
@@ -150,7 +149,7 @@ fc.save("python.ifc.npz")
 
 For supported native MACE, NequIP, SevenNet and CHGNet calculators, use
 the live model attached to a fully periodic `atoms` object. Install the
-family and `bands` extras in the calculator's environment.
+matching model extra in the calculator's environment.
 
 ```python
 import mosaic
@@ -193,7 +192,7 @@ installation can pass `pip check` and still fail to import torchvision.
 python3.12 -m venv matter-env
 . matter-env/bin/activate
 python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0 torchvision==0.25.0 torchaudio==2.10.0
-python -m pip install "mosaic-ifc[mattersim] @ ${MOSAIC_SOURCE}"
+python -m pip install 'mosaic-ifc[mattersim]'
 python -m pip check
 python -c 'import torch, torchvision, torchaudio'
 ```
@@ -203,7 +202,7 @@ above if desired. Install the adapter prerequisites and the exact upstream
 package together. Do not substitute the unrelated `prophet` distribution.
 
 ```sh
-python -m pip install "mosaic-ifc[prophet] @ ${MOSAIC_SOURCE}" 'prophet-mlip @ https://github.com/kairosmaterial/prophet/archive/dcfdc0b143978652d573630f1d2a6ce09e0c610a.tar.gz#sha256=79296d5670bcdd23997cdefaa4b806fd571f2210ea2558c5d0acdcd28b30dfca'
+python -m pip install 'mosaic-ifc[prophet]' 'prophet-mlip @ https://github.com/kairosmaterial/prophet/archive/dcfdc0b143978652d573630f1d2a6ce09e0c610a.tar.gz#sha256=79296d5670bcdd23997cdefaa4b806fd571f2210ea2558c5d0acdcd28b30dfca'
 python -m pip check
 ```
 
@@ -216,7 +215,7 @@ with an available GPU.
 
 ```sh
 python -m pip install --index-url https://download.pytorch.org/whl/cu128 'torch==2.10.0'
-python -m pip install "mosaic-ifc[bands] @ ${MOSAIC_SOURCE}"
+python -m pip install mosaic-ifc
 mosaic bands demo.npz --device cuda:0 -o gpu.csv --json
 mosaic bands demo.npz --device cuda:0 --fourier cpu -o host.csv --json
 ```
@@ -260,7 +259,7 @@ In a fresh shell at the unpacked source root, run the following commands.
 python3.12 -m venv .venv-si
 . .venv-si/bin/activate
 python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.10.0'
-python -m pip install '.[chgnet,plots]' jupyterlab
+python -m pip install 'mosaic-ifc[chgnet]' jupyterlab
 python -m pip check
 python examples/silicon.py
 mosaic phonons si.ifc.npz --q .5 0 .5
@@ -340,7 +339,7 @@ published model, set its checkpoint and test flag, for example
 environment. Build the wheel and source archive with `python -m build`
 after installing `build`.
 
-The [v0.7.2 downloads](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.2)
+The [v0.7.3 downloads](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.3)
 include platform wheels, source, validation results and checksums. The
 [v0.7.1 research archive](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.1)
 preserves the original derivations, benchmark protocols and reference data.
@@ -348,9 +347,9 @@ preserves the original derivations, benchmark protocols and reference data.
 ### Citation
 
 [Seung-Bin Kwon](https://orcid.org/0009-0007-4870-3783) (2026).
-[*MOSAIC* (v0.7.2)](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.2).
-[Citation metadata](CITATION.cff)
+[*MOSAIC* (v0.7.3)](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.3).
+[Citation metadata](https://github.com/brobingo10/MOSAIC/blob/v0.7.3/CITATION.cff)
 
 For development builds, cite the exact Git commit you used. Cite the underlying
 potential and checkpoint separately and check their licenses. MOSAIC is
-distributed under the [MIT license](LICENSE).
+distributed under the [MIT license](https://github.com/brobingo10/MOSAIC/blob/v0.7.3/LICENSE).

@@ -1,11 +1,11 @@
 # Phonon dispersions from one IFC table
 
-Use the `bands` extra for automatic labels and `plots` for vector graphics.
-Run these commands in the checkout. For a wheel replace the dot with
-the wheel's path. Use `mosaic tui --example` for an interactive session.
+The default installation includes automatic paths and PDF/SVG export.
+Run `mosaic tui --example` for an interactive session or use the commands
+below to save a labeled dispersion and a mesh.
 
 ```sh
-python -m pip install '.[bands,plots]'
+pip install mosaic-ifc
 mosaic example demo.npz
 mosaic bands demo.npz --path auto -o bands.csv --plot bands.pdf
 mosaic phonons demo.npz --mesh 12 12 12 -o mesh.csv
@@ -49,9 +49,10 @@ bands = band_structure(fc, path="auto")
 bands.plot()
 ```
 
-For a runnable example without trained weights, install the `graph`, `bands`
-and `plots` dependencies and run `python -m examples.phonon_bands` at the source
-root. The [example](../examples/phonon_bands.py) builds primitive silicon with
+For a runnable example without trained weights, install the `graph` extra
+with `python -m pip install 'mosaic-ifc[graph]'` and run
+`python -m examples.phonon_bands` at the source root.
+The [example](../examples/phonon_bands.py) builds primitive silicon with
 an **untrained** site energy. Its frequencies only demonstrate the interface.
 
 ## Reuse an archive in Python
@@ -224,7 +225,7 @@ blocks. No IFC table is cached globally.
 
 If symmetry detection fails or another direction is of interest, use
 fractional vertices in the input reciprocal basis. Quote the whole path.
-The vertical bar marks a jump. This example needs only NumPy with MOSAIC.
+The vertical bar marks a jump. An explicit path skips symmetry detection.
 
 ```sh
 mosaic bands demo.npz --path 'GAMMA:0,0,0 X:.5,0,0 | Y:0,.5,-.5 GAMMA:0,0,0' --intervals 20 -o custom.csv

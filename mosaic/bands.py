@@ -113,8 +113,7 @@ def _automatic(crystal, symprec):
         from seekpath import get_path_orig_cell
     except ImportError as exc:
         raise ImportError(
-            "Automatic paths require SeeK-path and spglib. Run python -m pip install "
-            "'mosaic-ifc[bands]' "
+            "Automatic paths require SeeK-path and spglib. Run 'python -m pip install mosaic-ifc' "
             f"or use a labeled path such as {_EXAMPLE}."
         ) from exc
 

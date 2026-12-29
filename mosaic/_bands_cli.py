@@ -29,7 +29,7 @@ cells retain folded branches. Negative frequencies denote imaginary modes.""",
     sub.add_argument(
         "--path",
         default="auto",
-        help="auto (default, bands extra) or quoted LABEL:qx,qy,qz vertices in the "
+        help="auto (default) or quoted LABEL:qx,qy,qz vertices in the "
         "IFC reciprocal basis, with | between disconnected groups",
     )
     sub.add_argument(
@@ -41,7 +41,7 @@ cells retain folded branches. Negative frequencies denote imaginary modes.""",
     sub.add_argument("--intervals", type=int, default=40, help="steps per segment (default 40)")
     add_execution_options(sub)
     sub.add_argument("-o", "--output", type=Path, help="new CSV file")
-    sub.add_argument("--plot", type=Path, help="new PDF or SVG file (plots extra)")
+    sub.add_argument("--plot", type=Path, help="new PDF or SVG file")
 
 
 def add_execution_options(sub):
@@ -122,7 +122,7 @@ def _error(exc, command):
     if isinstance(exc, ImportError):
         code, hint = (
             "missing_dependency",
-            "Install the indicated dependency or choose CPU and a manual path.",
+            "Check the dependencies in this Python environment with 'python -m pip check'.",
         )
     elif isinstance(exc, DeviceUnavailable):
         code, hint = (
