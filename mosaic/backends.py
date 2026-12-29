@@ -190,15 +190,19 @@ def load_backend(
 
     Pass a checkpoint path, live module or family name plus checkpoint=.
     backend= is an alias for name=. Named and detected models both use
-    automatic engines by default. engine="projected" restores the previous
-    named MACE, NequIP and SevenNet choice. With no engine, explicit
-    row_batch, mace_fast=True or acceleration="off" retain the previous
-    loader defaults. Bare fitted tensors require the
-    original native module as template= or a supported constructor config.
+    automatic engines by default. For named MACE, NequIP and SevenNet,
+    omitting engine with acceleration="off" or a specified row_batch keeps
+    the legacy projected default. Pass engine="auto" explicitly for ordinary
+    engine selection with acceleration off. Named MACE with mace_fast=True
+    and no engine requests OMAT with projected fallback.
+
+    Bare fitted tensors require the original native module as template=
+    or a supported constructor config.
     A template is copied, never mutated. Only load files you trust.
 
     acceleration="auto" selects qualified exact optimizations on automatic
-    engines. "off" uses the v0.6.1 policy. Specific routes are strict.
+    engines. "off" disables these optimizations. Specific routes are strict.
+    Inspect execution_summary(fc) and fc.metadata["engine"] after calculate().
     workspace_bytes and host_table_limit require a priced CUDA build.
     """
     name, checkpoint, model = _normalize(name, checkpoint, model)

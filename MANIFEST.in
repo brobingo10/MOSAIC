@@ -1,3 +1,4 @@
 include CITATION.cff
+include CHANGELOG.md
 include examples/*.py examples/*.extxyz examples/*.ipynb
 include tests/*.py tests/la.legacy.npz

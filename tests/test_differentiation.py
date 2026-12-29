@@ -7,11 +7,14 @@ if any(find_spec(name) is None for name in ["torch", "ase", "e3nn"]):
     raise unittest.SkipTest("requires torch, ase, e3nn")
 
 import torch
-from e3nn import o3
 
 from mosaic._accelerate.angular import Packed, path_layout, signs
 from mosaic._accelerate.joint import joint_geometry
 from mosaic._accelerate.lattice import Unsupported
+
+# The MACE extra pins e3nn 0.4.4, whose bundled o3 constants contain slices.
+with torch.serialization.safe_globals([slice]):
+    from e3nn import o3
 
 
 class Joint(unittest.TestCase):

@@ -193,13 +193,14 @@ Use 'mosaic COMMAND --help' for examples and options.""",
             compute.add_argument(
                 "--engine",
                 choices=ENGINES,
-                help="default auto, use projected for the old named receiver engine",
+                help="default auto, or projected for named MACE, NequIP and SevenNet "
+                "with --acceleration off or --row-batch",
             )
         if name in ("plan", "build", "validate"):
             compute.add_argument(
                 "--acceleration",
                 choices=ACCELERATION,
-                help="auto (default), off (ordinary engine selection), or require a specific route",
+                help="auto (default), off (disable acceleration planning), or require a route",
             )
             compute.add_argument("--workspace-bytes", type=int, help="CUDA planning limit in bytes")
             compute.add_argument(

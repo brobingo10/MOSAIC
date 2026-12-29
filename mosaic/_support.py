@@ -18,9 +18,16 @@ def periodic_graph(atoms, cutoff, *, pair_cutoffs=None):
     if np.any(d < 1e-8):
         raise ValueError("coincident atoms or periodic images")
     limit = cutoff if pair_cutoffs is None else pair_cutoffs[atoms.numbers[i], atoms.numbers[j]]
-    gap = float(np.min(np.abs(d - limit), initial=0.5))
+    gaps = np.abs(d - limit)
+    gap = float(np.min(gaps, initial=0.5))
     if gap <= 1e-8:
-        raise ValueError("neighbor at the cutoff, fixed-graph Hessian is ambiguous")
+        k = np.argmin(gaps)
+        boundary = cutoff if pair_cutoffs is None else limit[k]
+        raise ValueError(
+            "neighbor at the cutoff, fixed-graph Hessian is ambiguous "
+            f"(zero-based atoms {i[k]} -> {j[k]}, image shift={tuple(map(int, s[k]))}, "
+            f"distance={d[k]} Å, cutoff={boundary} Å, absolute gap={gap} Å)"
+        )
     inside = d < limit
     return i[inside], j[inside], s[inside], gap
 

@@ -38,6 +38,45 @@ def _crystal():
     )
 
 
+@unittest.skipUnless(
+    importlib.util.find_spec("ase") and importlib.util.find_spec("matscipy"),
+    "requires ASE and matscipy",
+)
+class Cutoff(unittest.TestCase):
+    def test_boundary_and_nearby_images(self):
+        from ase import Atoms
+
+        from mosaic._support import periodic_graph
+
+        atoms = Atoms("SiC", positions=[[0, 0, 0], [8, 0, 0]], cell=[10] * 3, pbc=True)
+        # Only the C -> Si direction has the shorter cutoff.
+        limits = np.full((119, 119), 3.0)
+        limits[6, 14] = 2.0
+        for cutoff, pairs in [(2.0, None), (3.0, limits)]:
+            for delta in [0.0, -5e-9, 5e-9, -2e-8, 2e-8]:
+                with self.subTest(cutoff=cutoff, delta=delta):
+                    atoms.positions[1, 0] = 8.0 - delta
+                    distance = 10.0 - atoms.positions[1, 0]
+                    if abs(delta) <= 1e-8:
+                        with self.assertRaisesRegex(ValueError, "fixed-graph") as caught:
+                            periodic_graph(atoms, cutoff, pair_cutoffs=pairs)
+                        message = str(caught.exception)
+                        forward = "atoms 0 -> 1, image shift=(-1, 0, 0)"
+                        reverse = "atoms 1 -> 0, image shift=(1, 0, 0)"
+                        self.assertTrue(
+                            reverse in message or (pairs is None and forward in message)
+                        )
+                        self.assertIn(f"distance={distance} Å, cutoff=2.0 Å", message)
+                        self.assertIn(f"absolute gap={abs(distance - 2.0)} Å", message)
+                    else:
+                        i, j, _, gap = periodic_graph(atoms, cutoff, pair_cutoffs=pairs)
+                        self.assertAlmostEqual(gap, abs(delta), places=14)
+                        edges = {(0, 1), (1, 0)} if delta < 0 else set()
+                        if pairs is not None:
+                            edges.add((0, 1))
+                        self.assertEqual(set(zip(i, j)), edges)
+
+
 @unittest.skipUnless(GRAPH, "requires graph extra")
 class SiteEnergies(unittest.TestCase):
     def setUp(self):
