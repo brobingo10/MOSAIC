@@ -1,0 +1,1 @@
+{"schema": "mosaic.cli/1", "command": "phonons", "ok": false, "result": null, "error": {"code": "missing_dependency", "message": "Install CUDA-enabled PyTorch to use CUDA (No module named 'torch').", "hint": "Install the indicated dependency or choose CPU and a manual path."}}

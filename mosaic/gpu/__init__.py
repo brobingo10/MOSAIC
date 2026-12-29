@@ -1,5 +1,6 @@
 """Optional CUDA planning and checked FP64 spectrum operations."""
 
+from ._fourier import PreparedSpectrum
 from ._runtime import Unavailable
 from ._spectrum import Spectrum, frequencies
 
@@ -11,4 +12,4 @@ def forecast(atoms, backend):
     return estimate(atoms, backend)
 
 
-__all__ = ["Spectrum", "Unavailable", "forecast", "frequencies"]
+__all__ = ["PreparedSpectrum", "Spectrum", "Unavailable", "forecast", "frequencies"]

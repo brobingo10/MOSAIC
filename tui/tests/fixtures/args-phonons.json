@@ -1,0 +1,1 @@
+{"schema": "mosaic.cli/1", "command": "phonons", "ok": false, "result": null, "error": {"code": "invalid_arguments", "message": "argument --q: invalid float value: '--json'", "hint": "See 'mosaic phonons --help' for options and examples."}}

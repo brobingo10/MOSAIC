@@ -1,0 +1,1 @@
+{"schema": "mosaic.cli/1", "command": "phonons", "ok": false, "result": null, "error": {"code": "device_unavailable", "message": "NVIDIA CUDA unavailable. Check PyTorch, the driver and CUDA visibility.", "hint": "Check CUDA visibility and solver limits or use --device cpu."}}

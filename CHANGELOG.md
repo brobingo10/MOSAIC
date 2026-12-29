@@ -1,6 +1,30 @@
 # Release notes
 
-## 0.7.2 (unreleased)
+## 0.7.2 · 2026-12-29
+
+- Open the bundled terminal with `mosaic tui` or `mosaic-tui`. Both launch
+  MOSAIC in the environment containing the command. Linux x86-64 and ARM64
+  installs include a prebuilt executable.
+- Install `mosaic-ifc` for the NumPy reader. Run `mosaic example demo.npz`
+  offline. Add `bands,plots` for automatic labeled CSV, PDF and SVG paths.
+  Manual paths keep the original reciprocal basis and all signed modes.
+- Discover local models with `models list` and `models info`. Discovery
+  grants no permission to load. Plan and build distinguish predicted and
+  actual engines, selections and fallback reasons.
+- Build unconstrained IFCs from supported live ASE calculators using
+  `mosaic.from_ase`. Live state and checkpoint file digests are distinct.
+- Request `--json` on the four model commands, `bands` or `phonons` for
+  one `mosaic.cli/1` response. Existing text and CSV interfaces remain.
+- Reuse a saved table with CPU (default), automatic selection or explicit
+  CUDA. `PreparedSpectrum` supports repeated device calls. Mesh FFTs remain
+  on CPU. Very soft frequencies can differ across FP64 solvers.
+- The MatterSim profile aligns torch, torchvision and torchaudio versions.
+  Install the matching CPU builds together when using CPU-only PyTorch.
+- The `tace` extra pins the indexed TACE 0.2.0 package. The `prophet` extra
+  supplies runtime prerequisites and requires a separate pinned source
+  install. See the README. The IFC file format is unchanged.
+
+### Spectrum and cutoff fixes
 
 `Spectrum.values()` now puts nearly equal eigenvalues in exact order when
 cuSOLVER returns them a few FP64 steps apart in reverse order. The repair

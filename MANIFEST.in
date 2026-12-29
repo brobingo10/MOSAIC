@@ -1,4 +1,10 @@
 include CITATION.cff
 include CHANGELOG.md
+include docs/models.md docs/phonons.md docs/ase.md docs/terminal.png
+include examples/models_*.json
 include examples/*.py examples/*.extxyz examples/*.ipynb
 include tests/*.py tests/la.legacy.npz
+include tui/Cargo.toml tui/Cargo.lock tui/README.md tui/prepare.py tui/NOTICES.txt
+recursive-include tui/src *.rs
+recursive-include tui/tests *.py *.json
+recursive-include tui/prebuilt mosaic-tui SHA256SUMS

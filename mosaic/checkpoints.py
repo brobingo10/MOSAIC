@@ -372,6 +372,22 @@ class _File:
     automatic: bool = False
 
 
+@dataclass(frozen=True)
+class _Selection:
+    """Identity observed during discovery. Never an authorization pin."""
+
+    path: Path
+    digest: str
+
+
+class _CheckpointError(ValueError):
+    """Machine-readable snapshot errors, also handled as ordinary value errors."""
+
+    def __init__(self, code, message):
+        self.code = code
+        super().__init__(message)
+
+
 @contextmanager
 def _snapshot(path, backend, *, sha256=None, trust_checkpoint=False):
     """Detect, authorize and deserialize the same private copy, irrespective of suffix."""
@@ -385,7 +401,7 @@ def _snapshot(path, backend, *, sha256=None, trust_checkpoint=False):
         raise ValueError("expected 64 hexadecimal characters for SHA-256")
     with TemporaryDirectory() as tmp:
         copy = Path(tmp) / "model"
-        source = Path(path).expanduser()
+        source = path.path if isinstance(path, _Selection) else Path(path).expanduser()
         bundle = discover(source)
         if bundle:
             info = bundle.snapshot(copy).inspect()
@@ -393,10 +409,16 @@ def _snapshot(path, backend, *, sha256=None, trust_checkpoint=False):
             shutil.copyfile(source, copy)
             info = _inspect_file(copy)
         digest = info["sha256"]
+        if isinstance(path, _Selection) and digest != path.digest:
+            raise _CheckpointError(
+                "model_changed",
+                "selected model changed since discovery. Run 'mosaic models list' again.",
+            )
         if sha256 is not None and digest != sha256.lower():
-            raise ValueError(
+            raise _CheckpointError(
+                "digest_mismatch",
                 "checkpoint SHA-256 mismatch. Verify the file and expected digest with "
-                "the trusted model provider before loading."
+                "the trusted model provider before loading.",
             )
         # A serialized Python module can declare its contract on the
         # class. Such metadata is unavailable to a non-executing probe.
@@ -404,16 +426,21 @@ def _snapshot(path, backend, *, sha256=None, trust_checkpoint=False):
         if automatic and (info["candidates"] or info["format"] != "torch-module"):
             backend = _choose(info)
         if backend == "tace" and trust_checkpoint:
-            raise ValueError(
-                "TACE requires a trusted SHA-256. Use sha256= or --sha256 instead of a trust override."
+            raise _CheckpointError(
+                "authorization_required",
+                "TACE requires a trusted SHA-256. Use sha256= or --sha256 instead of a trust override.",
             )
         if sha256 is None and digest not in _PINS.get(backend, {}) and not trust_checkpoint:
             if backend == "tace":
-                raise ValueError("TACE requires a trusted SHA-256. Supply sha256= or --sha256.")
-            raise ValueError(
+                raise _CheckpointError(
+                    "authorization_required",
+                    "TACE requires a trusted SHA-256. Supply sha256= or --sha256.",
+                )
+            raise _CheckpointError(
+                "authorization_required",
                 "unknown checkpoint SHA-256. Model loading can execute code. "
                 "Pass an independently trusted digest with sha256= (CLI --sha256). "
-                "Use trust_checkpoint=True (CLI --trust-checkpoint) only for files you trust."
+                "Use trust_checkpoint=True (CLI --trust-checkpoint) only for files you trust.",
             )
         if info["candidates"] and backend not in info["candidates"]:
             raise ValueError(f"checkpoint appears to be {info['candidates']}, not {backend}")

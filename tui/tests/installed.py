@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Check the installed launchers from outside the environment, with a conflicting PATH."""
+
+import argparse
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+from smoke import Session, table
+
+
+def check(env, folder, reference):
+    scripts = env.absolute() / "bin"
+    fake = folder / "mosaic"
+    fake.write_text("#!/bin/sh\necho wrong >> picked-wrong-environment\nexit 68\n")
+    fake.chmod(0o755)
+    # The native program must start the intended module even in a user's data directory.
+    (folder / "mosaic.py").write_text("raise RuntimeError('wrong module in working directory')\n")
+    commands = [
+        [scripts / "mosaic", "tui"],
+        [scripts / "mosaic-tui"],
+        [scripts / "python", "-P", "-m", "mosaic", "tui"],
+    ]
+    with patch.dict(os.environ, PATH=str(folder), VIRTUAL_ENV=str(folder)):
+        os.environ.pop("PYTHONPATH", None)
+        for i, cmd in enumerate(commands):
+            out = folder / f"saved {i}"
+            help_text = subprocess.check_output([*cmd, "--help"], cwd=folder, text=True)
+            assert "--example" in help_text and "--python" in help_text
+            t = Session([*cmd, "--no-images", "--example", "--output-dir", out], folder, 112, 34)
+            try:
+                t.wait("Enter Calculate bands")
+                assert "v0.7.2" in t.content()
+                assert (out / "demo.npz").is_file()
+                if reference and i == 0:
+                    t.press()
+                    t.wait("Row 1 of 287")
+                    assert len(table(out / "demo.csv")) == 287
+                    assert (out / "demo.csv").read_bytes() == reference.read_bytes()
+                    assert "<svg" in (out / "demo.svg").read_text()
+                t.send("q")
+                t.pump(0.3)
+            finally:
+                t.close()
+            print("Passed", *cmd)
+    assert not (folder / "picked-wrong-environment").exists()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("environment", type=Path)
+    parser.add_argument("--reference", type=Path, help="also calculate bands and compare CSV")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="mosaic path test ") as work:
+        check(args.environment, Path(work), args.reference)

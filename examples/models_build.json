@@ -1,0 +1,47 @@
+{
+  "schema": "mosaic.cli/1",
+  "command": "build",
+  "ok": true,
+  "result": {
+    "model_id": "mace-omat-0-medium",
+    "sha256": "d4b14be9afa294eebdbe31a0280b26a0fa29715771e978cbfd3ca24e0d90307a",
+    "sha256_kind": "file",
+    "backend": "mosaic.mace",
+    "variant": {
+      "head": "default"
+    },
+    "device": "cpu",
+    "acceleration_requested": "auto",
+    "engine_setting": "auto",
+    "eligibility": "eligible",
+    "planned_engine": null,
+    "actual_engine": "omat",
+    "execution_kind": "cpu",
+    "row_engine": null,
+    "subengine": null,
+    "release_engine": null,
+    "engine_reason": "two-stage density MACE product layout",
+    "acceleration_status": "fallback",
+    "acceleration_reason": null,
+    "fallback_reason": "retain the native polynomial kernel",
+    "mace_fallback": null,
+    "memory": {
+      "output_bytes": 86400
+    },
+    "atoms": 4,
+    "edges": 16,
+    "cutoff_gap_A_capped": 0.12245487409485367,
+    "device_requested": "cpu",
+    "engine_requested": null,
+    "model_dir": "/example/models",
+    "output": "la.npz",
+    "diagnostics": {
+      "atoms": 4,
+      "translations": 31,
+      "asr_eV_A2": 3.774758283725532e-15,
+      "reciprocity_eV_A2": 0.0,
+      "fmax_eV_A": 0.409120429098669
+    }
+  },
+  "error": null
+}

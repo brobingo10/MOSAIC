@@ -10,6 +10,10 @@ from ._plan import MIB, available
 from ._runtime import Unavailable, current, module
 
 
+class WorkspaceError(MemoryError):
+    """Explicit buffers could not be admitted before starting the calculation."""
+
+
 def _positive(value, name):
     if type(value) is not int or value < 1:
         raise ValueError(f"{name} must be a positive integer")
@@ -38,6 +42,10 @@ def _checked(w):
                 raise ArithmeticError(f"unsorted eigenvalues in row {i}")
         row.sort(kind="stable")
     return w
+
+
+def _host_batch(fc, n):
+    return max(1, (64 * MIB) // (32 * len(fc.R) + 48 * n * n + 16 * n))
 
 
 def _cpu(h, factor):
@@ -85,7 +93,7 @@ class Spectrum:
             self.solver.close()
             self.solver = None
 
-    def _gpu(self, n, count, batch):
+    def _gpu(self, n, count, batch, table=None):
         lib = self.mode == "library" or (self.mode != "warp" and n > 32)
         if n > 256 or (not lib and n > 32):
             raise Unavailable("matrix order exceeds solver limit")
@@ -99,14 +107,23 @@ class Spectrum:
             raise Unavailable("unqualified automatic spectrum configuration")
         if self.solver is not None and device != self.solver.device:
             raise Unavailable("one device per solver context")
+        if table is not None and table.buffer_bytes(1) + _bytes(n, 1, lib, 0) > self.budget:
+            raise WorkspaceError(
+                f"CUDA Fourier table and one solve exceed {self.budget} bytes. "
+                "Increase workspace_bytes or use fourier='cpu'."
+            )
         module("spectrum.cu")
         if lib and self.solver is None:
             self.solver = Solver(device)
-        limit = min(available(device), self.budget)
+        # available() already excludes resident allocations. The user budget
+        # includes the table even when retained across requests.
+        resident = table.resident if table is not None else 0
+        limit = min(available(device) + resident, self.budget)
         size = min(batch, (2**31 - 256) // (n * n), 2**19)
         # Plan before upload. Reserve the maximum of full and tail workspaces.
         while size:
-            if _bytes(n, size, lib, 0) <= limit:
+            extra = table.buffer_bytes(size) if table is not None else 0
+            if _bytes(n, size, lib, 0) + extra <= limit:
                 chunks = {size, count % size} - {0}
                 if lib:
                     costs = [self.solver.query(k, n) for k in chunks]
@@ -114,7 +131,7 @@ class Spectrum:
                     cpu = max(y for _, y in costs)
                 else:
                     gpu = cpu = 0
-                predicted = _bytes(n, size, lib, gpu)
+                predicted = _bytes(n, size, lib, gpu) + extra
                 if predicted <= limit and cpu <= 128 * MIB:
                     return {
                         "engine": "cusolver" if lib else "warp",
@@ -128,7 +145,10 @@ class Spectrum:
                         "budget_bytes": limit,
                     }
             size //= 2
-        raise MemoryError(f"no GPU spectrum batch admitted for width {n} under {limit} bytes")
+        raise WorkspaceError(
+            f"no CUDA batch fits for order {n} under {limit} bytes. "
+            "Increase workspace_bytes, use CPU Fourier assembly or select cpu."
+        )
 
     def _choose(self, n, count, batch):
         if self.closed:
@@ -142,7 +162,7 @@ class Spectrum:
         else:
             try:
                 return self._gpu(n, count, batch)
-            except (Unavailable, MemoryError) as exc:
+            except (Unavailable, WorkspaceError) as exc:
                 if self.mode != "auto":
                     raise
                 reason = str(exc)
@@ -160,6 +180,11 @@ class Spectrum:
     def _run(self, factor, count, batch, source):
         n = len(factor)
         plan = self._choose(n, count, min(_positive(batch, "batch"), count))
+        return self._execute(plan, factor, source)
+
+    def _execute(self, plan, factor, source, *, fill=None):
+        """Solve checked private matrices, supplied on the host or filled in place."""
+        n, count = plan["width"], plan["count"]
         engine, b = plan["engine"], plan["batch"]
         result = np.empty((count, n), dtype=np.float64)
         if engine != "numpy":
@@ -176,16 +201,19 @@ class Spectrum:
         for first in range(0, count, b):
             size = min(b, count - first)
             sl = slice(first, first + size)
-            h = source(sl)
             if engine == "numpy":
-                result[sl] = _cpu(h, factor)
+                result[sl] = _cpu(source(sl), factor)
                 continue
-            # Factorization is destructive only on this private copy. Support
-            # negative NumPy strides and read-only public arrays.
-            if not h.flags.c_contiguous or not h.flags.writeable:
-                h = h.copy(order="C")
             a, w = matrix[:size], values[:size]
-            a.copy_(torch.from_numpy(h))
+            if fill is None:
+                # Factorization is destructive only on this private copy.
+                h = source(sl)
+                if not h.flags.c_contiguous or not h.flags.writeable:
+                    h = h.copy(order="C")
+                a.copy_(torch.from_numpy(h))
+                del h
+            else:
+                fill(sl, a)
             bad.zero_()
             kernel.launch(
                 "scalecheck",
@@ -236,7 +264,7 @@ class Spectrum:
         n = len(factor)
         # Limit transient host phase and matrix batches as well. Output and
         # the original table are host-resident and are outside this allowance.
-        host = max(1, (64 * MIB) // (32 * len(fc.R) + 48 * n * n + 16 * n))
+        host = _host_batch(fc, n)
         count = len(points)
         vals = self._run(
             factor,

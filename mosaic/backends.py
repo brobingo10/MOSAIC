@@ -81,10 +81,15 @@ def _construct(name, source, options):
         extra = ADAPTERS[name].extra or name
         if "safetensors" in str(exc):
             extra += ",weights"
+        manual = (
+            " The prophet extra also needs the pinned prophet-mlip source in the README."
+            if name == "prophet"
+            else ""
+        )
         raise ImportError(
             f"Cannot load {name} ({exc}). In a fresh Python 3.12 environment, install "
-            f"mosaic-ifc[{extra}] from the source root with python -m pip install '.[{extra}]'. "
-            "See the README for CPU PyTorch setup."
+            f"'mosaic-ifc[{extra}]' or run python -m pip install '.[{extra}]' at the source root. "
+            f"See the README for CPU PyTorch setup.{manual}"
         ) from exc
 
 

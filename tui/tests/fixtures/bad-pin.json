@@ -1,0 +1,1 @@
+{"schema": "mosaic.cli/1", "command": "plan", "ok": false, "result": null, "error": {"code": "digest_mismatch", "message": "checkpoint SHA-256 mismatch. Verify the file and expected digest with the trusted model provider before loading.", "hint": "Verify the file with the trusted model provider."}}

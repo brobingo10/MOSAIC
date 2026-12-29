@@ -1,0 +1,1 @@
+{"schema": "mosaic.cli/1", "command": "phonons", "ok": false, "result": null, "error": {"code": "invalid_archive", "message": "Invalid IFC archive malformed.npz (File is not a zip file). Check the file.", "hint": "Use an archive from 'mosaic example' or 'mosaic build'."}}

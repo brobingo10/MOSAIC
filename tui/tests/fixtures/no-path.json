@@ -1,0 +1,1 @@
+{"schema": "mosaic.cli/1", "command": "bands", "ok": false, "result": null, "error": {"code": "missing_dependency", "message": "Automatic paths require SeeK-path and spglib. Run python -m pip install 'mosaic-ifc[bands]' or use a labeled path such as --path 'GAMMA:0,0,0 X:.5,0,0'.", "hint": "Install the indicated dependency or choose CPU and a manual path."}}

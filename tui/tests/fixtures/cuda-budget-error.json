@@ -1,0 +1,1 @@
+{"schema": "mosaic.cli/1", "command": "bands", "ok": false, "result": null, "error": {"code": "memory_error", "message": "CUDA Fourier table and one solve exceed 1 bytes. Increase workspace_bytes or use fourier='cpu'.", "hint": "Check --workspace-bytes and --batch or use --device cpu."}}

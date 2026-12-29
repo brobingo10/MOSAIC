@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+from contextlib import ExitStack
 from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
@@ -15,19 +16,25 @@ from . import (
     BACKENDS,
     IFCs,
     __version__,
+    _bands_cli,
+    _cli_json,
+    _model_cli,
     calculate,
     convert_model,
     execution_summary,
     identify,
     load_backend,
     mesh,
+    models,
     path,
     plan,
     validate,
 )
 from ._registry import ACCELERATION, ADAPTERS, ENGINES, OPTION_OWNER
 from .backends import _plan_backend
+from .checkpoints import _CheckpointError
 from .ifc import _as_crystal
+from .phonons import _cpu_execution, _options, evaluate
 
 
 def _species_map(text):
@@ -41,17 +48,26 @@ def _summary_option(sub):
     sub.add_argument("--summary", action="store_true", help="compact text report (default JSON)")
 
 
-def _parser():
-    parser = argparse.ArgumentParser(
+def _parser(parser_class=argparse.ArgumentParser):
+    parser = parser_class(
         prog="mosaic",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""First phonons with NumPy
+        epilog="""Interactive terminal
+  mosaic tui --example
+  mosaic tui fc.npz
+
+First phonons with NumPy
   mosaic example demo.npz
   mosaic phonons demo.npz --q 0 .375 .3125
   mosaic phonons demo.npz --mesh 8 8 8 -o mesh.csv
 
+With the bands and plots extras
+  mosaic bands demo.npz --path auto -o bands.csv --plot bands.pdf
+
 With your own model
+  mosaic models list
+  mosaic plan CELL --model mace-omat-0-medium --summary
   mosaic identify MODEL
   mosaic backends
   mosaic plan CELL --checkpoint MODEL --sha256 TRUSTED_DIGEST --summary
@@ -61,11 +77,13 @@ Use 'mosaic COMMAND --help' for examples and options.""",
     )
     parser.add_argument("--version", action="version", version=__version__)
     cmds = parser.add_subparsers(dest="cmd", required=True, metavar="COMMAND", title="commands")
+    cmds.add_parser("tui", help="open the interactive terminal in this environment")
     sub = cmds.add_parser("example", help="copy a small La₂IrPt IFC archive for offline use")
     sub.add_argument("output", type=Path, help="new .npz file, e.g. demo.npz")
     sub = cmds.add_parser(
         "phonons",
         help="write fractional q and signed frequencies in THz as CSV",
+        allow_abbrev=False,
         description="Read a MOSAIC IFC archive with NumPy. Negative values denote imaginary modes.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples
@@ -92,10 +110,9 @@ Use 'mosaic COMMAND --help' for examples and options.""",
         help="Gamma-centered grid dimensions",
     )
     sub.add_argument("--intervals", type=int, help="interpolate each segment with this many steps")
-    sub.add_argument(
-        "--batch", type=int, default=64, help="waves per eigensolver batch (default 64)"
-    )
+    _bands_cli.add_execution_options(sub)
     sub.add_argument("-o", "--output", type=Path, help="new CSV file, otherwise stdout")
+    _bands_cli.add_parser(cmds)
     sub = cmds.add_parser("inspect", help="show IFC diagnostics and build provenance")
     sub.add_argument("ifc", help="saved IFC .npz")
     _summary_option(sub)
@@ -106,6 +123,7 @@ Use 'mosaic COMMAND --help' for examples and options.""",
         description="Read headers and SHA-256 only. A digest from this command cannot establish trust.",
     )
     sub.add_argument("checkpoint", type=Path)
+    _model_cli.register(cmds)
     for name, msg, example in (
         ("describe", "inspect the architecture of a trusted model", ""),
         ("plan", "preview engine, device, acceleration and support size", "CELL"),
@@ -119,6 +137,7 @@ Use 'mosaic COMMAND --help' for examples and options.""",
         sub = cmds.add_parser(
             name,
             help=msg,
+            allow_abbrev=name not in ("plan", "build"),
             usage=usage,
             description=msg[0].upper() + msg[1:] + ".",
             epilog=f"  mosaic {name} {example} --checkpoint MODEL --sha256 TRUSTED_DIGEST"
@@ -126,8 +145,15 @@ Use 'mosaic COMMAND --help' for examples and options.""",
             formatter_class=argparse.RawDescriptionHelpFormatter,
         )
         model = sub.add_argument_group("model and authorization")
-        model.add_argument(
+        selector = model.add_mutually_exclusive_group()
+        if name != "convert-model":
+            selector.add_argument(
+                "--model", action=_model_cli.Selector, help="ID from mosaic models list"
+            )
+            model.add_argument("--model-dir", type=Path, help="library for --model")
+        selector.add_argument(
             "--checkpoint",
+            action=_model_cli.Selector,
             type=Path,
             help="model file or directory, overrides checkpoint environment variables",
         )
@@ -176,6 +202,7 @@ Use 'mosaic COMMAND --help' for examples and options.""",
             "--species-map", type=_species_map, help='NequIP map, e.g. {"Si":"type0","C":"type1"}'
         )
         if name in ("build", "plan"):
+            _cli_json.json_option(sub)
             selection.add_argument(
                 "--convention",
                 choices=("native", "legacy"),
@@ -242,38 +269,66 @@ def _backends():
         flags = " ".join("--" + k.replace("_", "-") for k in adapter.options)
         print(f"{name:<12} {extra:<14} {package:<18} {installed(package):<15} {flags}".rstrip())
     print("Allegro uses backend nequip with extra allegro. Add weights for safetensors.")
-    print("From source, use one environment per family, e.g. python -m pip install '.[chgnet]'.")
+    print("Use one environment per family, e.g. python -m pip install 'mosaic-ifc[chgnet]'.")
+    print("The prophet extra also requires the separate pinned prophet-mlip source (README).")
     print("Package versions alone cannot establish eligibility. Use 'mosaic plan --help'.")
 
 
 def _phonons(a):
     if a.mesh and a.intervals is not None:
         raise ValueError("--intervals requires --q or --file")
+    _options(a.device, a.batch, a.workspace_bytes, a.fourier)
+    if a.mesh and a.device not in ("cpu", "auto"):
+        raise ValueError("--mesh uses a CPU FFT. Select cpu or use --q or --file for CUDA.")
     q = mesh(a.mesh) if a.mesh else np.loadtxt(a.file, ndmin=2) if a.file else np.asarray(a.q)
     if a.intervals is not None:
         q = path(q, a.intervals)
-    fc = IFCs.load(a.ifc)
-    freq = (
-        fc.mesh_frequencies(a.mesh, batch=a.batch) if a.mesh else fc.frequencies(q, batch=a.batch)
-    )
-    header = "qx,qy,qz," + ",".join(f"nu_{i + 1}_THz" for i in range(freq.shape[1]))
-    stream = a.output.open("x") if a.output else sys.stdout
-    try:
-        np.savetxt(
-            stream,
-            np.column_stack((q, freq)),
-            delimiter=",",
-            header=header,
-            comments="",
-            fmt="%.17g",
-        )
-    finally:
-        if a.output:
-            stream.close()
+    fc = _bands_cli.load_archive(a.ifc)
+    if a.mesh:
+        size = min(a.batch or 64, a.mesh[1] * a.mesh[2])
+        freq = fc.mesh_frequencies(a.mesh, batch=size)
+        reason = "mesh uses the CPU FFT" if a.device == "auto" else None
+        execution = _cpu_execution(a.device, size, reason, fourier="numpy_fft")
+    else:
+        result = evaluate(fc, q, **_bands_cli.execution_options(a))
+        freq, execution = result.frequencies, result.execution
+    if a.output or not a.json:
+        header = "qx,qy,qz," + ",".join(f"nu_{i + 1}_THz" for i in range(freq.shape[1]))
+        with ExitStack() as cleanup, ExitStack() as streams:
+            stream = sys.stdout
+            if a.output:
+                stream = streams.enter_context(a.output.open("x"))
+                cleanup.callback(a.output.unlink, missing_ok=True)
+            np.savetxt(
+                stream,
+                np.column_stack((q, freq)),
+                delimiter=",",
+                header=header,
+                comments="",
+                fmt="%.17g",
+            )
+            streams.close()
+            cleanup.pop_all()
+    if a.json:
+        return {
+            "ifc": a.ifc,
+            "csv": str(a.output) if a.output else None,
+            "points": len(freq),
+            "modes": freq.shape[1],
+            "frequency_min": float(freq.min()),
+            "frequency_max": float(freq.max()),
+            "units": {"q": "fractional (IFC reciprocal basis)", "frequency": "THz"},
+            "execution": execution,
+        }
 
 
 def _model_options(a):
     options = {}
+    if getattr(a, "model", None) is not None:
+        a.entry = models.resolve(a.model, model_dir=a.model_dir)
+        a.checkpoint = a.entry._checkpoint(a.backend)
+    elif getattr(a, "model_dir", None) is not None:
+        raise ValueError("--model-dir requires --model ID. Use --checkpoint for a direct path.")
     if a.backend is None:
         # Keep the original weight-free TACE planning shortcut.
         a.backend = _plan_backend() if a.cmd == "plan" and a.checkpoint is None else "auto"
@@ -289,7 +344,10 @@ def _model_options(a):
     for key in ("sha256", "trust_checkpoint"):
         if getattr(a, key) is not None:
             if a.backend == "tace" and key == "trust_checkpoint":
-                raise ValueError("TACE requires a trusted SHA-256. Supply --sha256 instead.")
+                raise _CheckpointError(
+                    "authorization_required",
+                    "TACE requires a trusted SHA-256. Supply --sha256 instead.",
+                )
             options[key] = getattr(a, key)
     if a.template is None and a.template_sha256:
         raise ValueError("--template-sha256 requires --template")
@@ -351,6 +409,8 @@ def _run(a):
         raise FileExistsError(f"refusing to overwrite {output}")
     if a.cmd == "backends":
         return _backends()
+    if a.cmd == "models":
+        return _model_cli.inventory(a)
     if a.cmd == "example":
         sample = files("mosaic").joinpath("data", "la.mace.ifc.npz").read_bytes()
         with a.output.open("xb") as stream:
@@ -361,6 +421,8 @@ def _run(a):
         return _report(identify(a.checkpoint), False)
     if a.cmd == "phonons":
         return _phonons(a)
+    if a.cmd == "bands":
+        return _bands_cli.run(a)
     if a.cmd == "inspect":
         fc = IFCs.load(a.ifc)
     elif a.cmd == "convert":
@@ -376,9 +438,21 @@ def _run(a):
                 False,
             )
         if a.cmd == "describe":
-            return _report(load_backend(a.backend, **options).describe(), False)
+            description = load_backend(a.backend, **options).describe()
+            if a.model is not None:
+                description["model_id"] = a.entry.model_id
+            return _report(description, False)
         if a.cmd == "plan":
-            return _report(plan(a.structure, a.backend, **options), a.summary)
+            if (a.json or a.model is not None) and not (a.backend == "tace" and not options):
+                c = _as_crystal(a.structure)
+                forecast = models.plan(c, load_backend(a.backend, **options))
+            else:
+                forecast = plan(a.structure, a.backend, **options)
+            if a.json:
+                return _model_cli.report(a, forecast)
+            if a.model is not None:
+                _model_cli.show_selection(a, forecast)
+            return _report(forecast, a.summary)
         if a.cmd == "validate":
             report = validate(
                 a.structure,
@@ -395,6 +469,9 @@ def _run(a):
         model = load_backend(a.backend, **options)
         model_ready = perf_counter()
         fc = calculate(c, model)
+        if a.model is not None:
+            fc.metadata["model_id"] = a.entry.model_id
+            _model_cli.show_selection(a, fc)
         print(
             f"Model load {model_ready - start:.3f} s, IFC construction "
             f"{perf_counter() - model_ready:.3f} s",
@@ -402,10 +479,26 @@ def _run(a):
         )
     if output:
         fc.save(output)
+    if a.cmd == "build" and a.json:
+        return _model_cli.report(a, fc)
     _report(dict(**fc.diagnostics(), metadata=fc.metadata), getattr(a, "summary", False))
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["tui"]:
+        # The native CLI owns its flags, help and positional file argument.
+        from ._tui import main as launch_tui
+
+        return launch_tui(argv[1:])
+    options = argv[: argv.index("--")] if "--" in argv else argv
+    if (
+        options
+        and options[0] in ("models", "plan", "build", "bands", "phonons")
+        and any(arg == "--json" or arg.startswith("--json=") for arg in options)
+    ):
+        domain = _bands_cli if argv[0] in ("bands", "phonons") else _model_cli
+        return _cli_json.respond(argv, _parser(_cli_json.JsonParser), _run, domain._error)
     parser = _parser()
     args = parser.parse_args(argv)
     try:
@@ -420,7 +513,15 @@ def main(argv=None):
         )
     except (BadZipFile, EOFError) as exc:
         parser.error(f"Invalid or incomplete archive ({exc}). Check the file and its source.")
-    except (ValueError, TypeError, KeyError, OSError, ImportError, RuntimeError) as exc:
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        OSError,
+        ImportError,
+        RuntimeError,
+        ArithmeticError,
+    ) as exc:
         parser.error(
             f"{exc}. See 'mosaic {args.cmd} --help'." if not str(exc).endswith(".") else str(exc)
         )

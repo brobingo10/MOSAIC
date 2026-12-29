@@ -1,0 +1,1 @@
+{"schema": "mosaic.cli/1", "command": "phonons", "ok": false, "result": null, "error": {"code": "output_exists", "message": "refusing to overwrite keep.csv", "hint": "Choose new and distinct CSV and plot paths."}}

@@ -303,16 +303,32 @@ class IFCs:
         h *= u[None, :]
         return h
 
-    def frequencies(self, q, *, batch=64):
-        """All 3n signed frequencies in THz, including the acoustic modes at Gamma."""
-        q = _points(q)
-        if type(batch) is not int or batch < 1:
-            raise ValueError("batch must be a positive integer")
+    def frequencies(self, q, *, batch=None, device="cpu", gauge="cell", workspace_bytes=None):
+        """Signed THz for all 3n modes. Use mosaic.phonons.evaluate for execution details."""
+        from .phonons import evaluate
+
+        return evaluate(
+            self, q, batch=batch, device=device, gauge=gauge, workspace_bytes=workspace_bytes
+        ).frequencies
+
+    def _numpy_frequencies(self, q, batch, gauge):
         points = q.reshape(-1, 3)
-        out = np.empty((len(points), self.B.shape[1]))
+        n = self.B.shape[1]
+        out = np.empty((len(points), n))
+        # Keep large Fourier products efficient while bounding the temporary
+        # arrays used by allclose and the Hermitian mean. Only d is modified.
+        tile = max(1, (4 << 20) // (16 * n * n))
         for i in range(0, len(points), batch):
             sl = slice(i, i + batch)
-            out[sl] = _signed(np.linalg.eigvalsh(_hermitian(self.dynamical_matrix(points[sl]))))
+            d = self.dynamical_matrix(points[sl], gauge=gauge)
+            if len(d) <= tile:
+                d = _hermitian(d)
+            else:
+                for j in range(0, len(d), tile):
+                    part = slice(j, j + tile)
+                    d[part] = _hermitian(d[part])
+            out[sl] = _signed(np.linalg.eigvalsh(d))
+            del d
         return out.reshape(*q.shape[:-1], -1)
 
     def mesh_frequencies(self, shape, *, batch=64):

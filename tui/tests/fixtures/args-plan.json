@@ -1,0 +1,1 @@
+{"schema": "mosaic.cli/1", "command": "plan", "ok": false, "result": null, "error": {"code": "invalid_argument", "message": "argument --device: expected one argument", "hint": "See 'mosaic plan --help'."}}

@@ -1,0 +1,11 @@
+{
+  "schema": "mosaic.cli/1",
+  "command": "plan",
+  "ok": false,
+  "result": null,
+  "error": {
+    "code": "ineligible",
+    "message": "CUDA device required. Select device='cuda' (CLI --device cuda) or remove CUDA-specific settings for CPU.",
+    "hint": "Review the request or use --acceleration auto to allow fallback."
+  }
+}
