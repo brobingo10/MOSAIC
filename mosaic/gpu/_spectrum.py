@@ -24,13 +24,24 @@ def _factor(masses):
 
 
 def _checked(w):
-    if not np.isfinite(w).all() or not (np.diff(w, axis=-1) >= 0).all():
-        raise ArithmeticError("nonfinite or unsorted eigenvalues")
+    """Check the private output and stably order only rows with roundoff inversions."""
+    if not np.isfinite(w).all():
+        raise ArithmeticError("nonfinite eigenvalues")
+    for i in np.flatnonzero((w[:, 1:] < w[:, :-1]).any(axis=1)):
+        row = w[i]
+        # Compare with the running peak so many tiny drops cannot hide a
+        # large reversal. A distant, much larger mode must not set the scale.
+        peak = np.maximum.accumulate(row)
+        tolerance = 8 * np.finfo(np.float64).eps * np.maximum(1.0, np.abs(peak))
+        with np.errstate(over="ignore"):  # Opposite finite extremes give an infinite gap.
+            if np.any(peak - row > tolerance):
+                raise ArithmeticError(f"unsorted eigenvalues in row {i}")
+        row.sort(kind="stable")
     return w
 
 
 def _cpu(h, factor):
-    return _checked(np.linalg.eigvalsh(_hermitian(h * factor[:, None] * factor[None, :])))
+    return np.linalg.eigvalsh(_hermitian(h * factor[:, None] * factor[None, :]))
 
 
 def _bytes(n, batch, lib, scratch):
@@ -193,12 +204,17 @@ class Spectrum:
             else:
                 self.solver.solve(a, w, gpu, host, flags)
             torch.from_numpy(result[sl]).copy_(w)
-        _checked(result)
+        result = _checked(result)
         self.last = dict(plan, calls=(count + b - 1) // b)
         return result
 
     def values(self, h, masses, *, batch=2**19):
-        """Return all ordered squared frequencies (THz²) for a host stack."""
+        """Return all ordered squared frequencies (THz²) for a host stack.
+
+        A solver value may fall below its row's running maximum p by at most
+        8 * eps64 * max(1, abs(p)) in THz². Such rows are stably sorted,
+        preserving individual values and signs. Larger drops raise ArithmeticError.
+        """
         factor = _factor(masses)
         h = np.asarray(h)
         if (

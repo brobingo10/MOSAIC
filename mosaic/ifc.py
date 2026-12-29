@@ -156,7 +156,7 @@ def path(vertices, intervals):
 def _signed(eigenvalues):
     if not np.isfinite(eigenvalues).all():
         raise ValueError("nonfinite phonon eigenvalues")
-    return np.sign(eigenvalues) * np.sqrt(np.abs(eigenvalues))
+    return np.copysign(np.sqrt(np.abs(eigenvalues)), eigenvalues)
 
 
 def _hermitian(d):

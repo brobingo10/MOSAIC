@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from mosaic import Crystal, IFCs, calculate, load_backend, plan
+from mosaic import Crystal, IFCs, calculate, execution_summary, load_backend, plan
 from mosaic.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +20,40 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @unittest.skipUnless(importlib.util.find_spec("mace"), "requires the MACE extra")
 class MaceLayers(unittest.TestCase):
+    def test_named_engine_selection(self):
+        import torch
+        from ase import Atoms
+
+        from mosaic._accelerate import Unsupported
+        from mosaic._trained import default_dtype
+        from tests._models import _mace
+
+        atoms = Atoms("SiC", positions=[[0, 0, 0], [1.75, 0, 0]], cell=[4, 7, 7], pbc=True)
+        with torch.random.fork_rng(devices=[]), default_dtype(torch.float64):
+            torch.manual_seed(313)
+            native = _mace(density=True, correlation=3)[0]
+
+        for options, expected in [
+            ({}, "omat"),
+            ({"engine": "auto"}, "omat"),
+            ({"acceleration": "off"}, "projected"),
+            ({"engine": "auto", "acceleration": "off"}, "omat"),
+            ({"engine": "product"}, "omat"),
+            ({"engine": "product", "acceleration": "off"}, "omat"),
+            ({"engine": "projected", "acceleration": "off"}, "projected"),
+        ]:
+            with self.subTest(options=options):
+                net = load_backend("mace", model=native, **options)
+                fc = calculate(atoms, net)
+                self.assertEqual(fc.metadata["engine"], expected)
+                self.assertIn(f"engine {expected}", execution_summary(fc))
+                self.assertEqual(execution_summary(fc), execution_summary(plan(atoms, net)))
+                if not options:
+                    self.assertTrue(fc.metadata["acceleration_fallback"])
+                    self.assertIn("fallback", execution_summary(fc))
+        with self.assertRaisesRegex(Unsupported, "CUDA device required"):
+            plan(atoms, load_backend("mace", model=native, acceleration="cuda"))
+
     def test_density_dispatch_and_signed_cover(self):
         import torch
         from ase import Atoms

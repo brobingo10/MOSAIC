@@ -6,12 +6,12 @@ periodic crystals. It retains each pair's lattice translation, so you can
 evaluate new wave vectors, paths and meshes from one saved table.
 
 [Silicon notebook](examples/silicon.ipynb) · [Model setup](#use-your-own-model) ·
-[Releases](https://github.com/brobingo10/MOSAIC/releases) · [Citation](#citation)
+[Release notes](CHANGELOG.md) · [Citation](#citation)
 
 ## Five-minute quickstart
 
-Download and unpack the [v0.7.1 source archive](https://github.com/brobingo10/MOSAIC/releases/download/v0.7.1/mosaic_ifc-0.7.1.tar.gz)
-or use a checkout. Run these commands from the directory containing
+Use this checkout or unpack a [source release](https://github.com/brobingo10/MOSAIC/releases).
+Run these commands from the directory containing
 `pyproject.toml`. Python 3.11+ and NumPy are enough for saved IFCs.
 The examples use Python 3.12 and a POSIX shell.
 
@@ -24,8 +24,8 @@ mosaic example demo.npz
 mosaic phonons demo.npz --q 0 .375 .3125
 ```
 
-Expect version `0.7.1` and a CSV row with three fractional reciprocal
-coordinates and **12 frequencies** from about −0.4144 to 6.1914 THz.
+This candidate prints version `0.7.2rc1`. The CSV row contains three fractional
+reciprocal coordinates and **12 frequencies** from about −0.4144 to 6.1914 THz.
 Negative frequencies denote imaginary modes. The four-atom La₂IrPt
 example is unrelaxed. Check forces before interpreting stability.
 
@@ -111,7 +111,9 @@ import mosaic
 model = mosaic.load_backend(checkpoint=os.environ["MODEL"], sha256=os.environ["TRUSTED_SHA256"])
 print(mosaic.execution_summary(mosaic.plan("cell.extxyz", model)))
 fc = mosaic.calculate("cell.extxyz", model)
-print(mosaic.execution_summary(fc), fc.diagnostics())
+print(mosaic.execution_summary(fc))
+print(fc.metadata["engine"])
+print(fc.diagnostics())
 fc.save("python.ifc.npz")
 ```
 
@@ -124,13 +126,43 @@ reason. Omit `--summary` for JSON. See `mosaic build --help` for overrides.
 
 - `--device cuda:0` selects the first visible GPU. The specialized full-list
   kernels require compute capability 12.0 and PyTorch 2.10.0 with CUDA 12.8.
-  Use `--acceleration cuda` to require that path.
-- `--acceleration off` keeps ordinary engine selection, including eligible
-  two-stage density MACE products. Use `--engine projected` for explicit
-  projected rows on MACE, NequIP or SevenNet.
+  Use `--acceleration cuda` to require that path. An ineligible request
+  fails. Automatic selection can choose another engine and reports the
+  reason in the summary and `fc.metadata["acceleration_fallback"]`.
+- `--acceleration off` disables the acceleration planner. Use
+  `--engine auto --acceleration off` for ordinary engine selection,
+  including eligible two-stage density MACE products.
 - For small edits to a fixed model, [IFCCache](mosaic/incremental/cache.py)
   supports eligible MACE, NequIP and SevenNet layouts. Keep atom identities
   consistent. Archived IFCs retain the model digest and execution metadata.
+
+### Which engine ran?
+
+When you name MACE, NequIP or SevenNet in `mosaic.load_backend`, omitting
+`engine` with `acceleration="off"` preserves the legacy `projected` default.
+Passing `engine="auto"` explicitly still lets the ordinary planner choose.
+When MOSAIC detects the family from the checkpoint, the default stays
+`auto` even with acceleration off. A specified `row_batch` also retains
+the named loader's legacy default. For named MACE, `mace_fast=True` with
+no engine tries OMAT with projected fallback.
+
+For example, these calls used `mosaic.load_backend("mace", **options)` with
+the MACE-OMAT checkpoint, expanded silicon and `device="cuda:0"`. The
+engine can vary with the model, structure and device.
+
+| `engine` | `acceleration` | Observed engine |
+| --- | --- | --- |
+| omitted or `"auto"` | `"auto"` | `gpu-mace` |
+| omitted | `"off"` | `projected` |
+| `"auto"` | `"off"` | `omat` |
+| `"product"` | `"auto"` or `"off"` | `omat` |
+| `"projected"` | `"off"` | `projected` |
+
+On CPU, automatic selection for MACE-OMAT used `omat`. On CUDA,
+NequIP-S on La₂IrPt selected `graph` with `row_engine="copies"` in
+automatic mode and `gpu-nequip` with `acceleration="cuda"`.
+
+### Validate a model
 
 Check a new fit against independent derivatives of the native energy.
 Inspect the reference size first because this can cost more than a build.
@@ -156,7 +188,7 @@ published model, set its checkpoint and test flag, for example
 environment. Build the wheel and source archive with `python -m build`
 after installing `build`.
 
-The [release downloads](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.1)
+The [v0.7.1 release downloads](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.1)
 include checksums, verification results and a separate research archive
 with the original derivations, benchmark protocols and reference data.
 

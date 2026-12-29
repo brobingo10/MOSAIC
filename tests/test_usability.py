@@ -182,6 +182,11 @@ class Defaults(unittest.TestCase):
                     off = mosaic.load_backend(source, **auth, acceleration="off")
                     self.assertEqual(off.engine, "auto")
                     self.assertIsNone(off._policy)
+                    explicit = mosaic.load_backend(
+                        family, source, **auth, engine="auto", acceleration="off"
+                    )
+                    self.assertEqual(explicit.engine, "auto")
+                    self.assertIsNone(explicit._policy)
 
 
 @unittest.skipUnless(
