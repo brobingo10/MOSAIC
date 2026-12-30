@@ -30,7 +30,7 @@ a row. Press **p** to edit the band path and reuse the same IFC file.
 Linux x86-64 and ARM64 wheels include the executable. They require no Rust
 compiler or first-run download. Other POSIX source builds use Cargo. On
 Windows use WSL for the terminal. The Python API and CLI also work on native
-Windows. See the [terminal guide](https://github.com/brobingo10/MOSAIC/blob/v0.7.4/tui/README.md).
+Windows. See the [terminal guide](tui/README.md).
 
 ### Installation options
 
@@ -132,6 +132,17 @@ mosaic inspect private.npz --summary
 Use the environment for your fit and repeat selection flags on every
 command. Bare weights need a matching architecture via `--config` or
 a separately authorized `--template`. Add `weights` for safetensors.
+In 0.7.5, check `architecture` and `reason` in `mosaic identify` or press
+**i** on a model in the terminal. **Required** means the file lacks a
+usable constructor. The build settings show which inputs you can supply.
+**Unsupported** identifies a format or energy head that needs a different
+export. See [local model formats and recovery](docs/models.md#what-the-header-can-tell-you).
+
+Older native MACE fits can load on CPU even if nested e3nn programs were
+saved on CUDA. MOSAIC preserves each saved neighbor average. Selected
+unfrozen NequIP 0.5 and 0.6 scripts load with the current NequIP extra.
+Use the matching deployment as the template for legacy NequIP tensors.
+
 In Python, reuse the loaded backend unchanged.
 
 ```python
@@ -335,11 +346,14 @@ Numerical agreement alone cannot establish the physical accuracy of a fit.
 From the source root run `python -m unittest discover -s tests -v`.
 Tests for unavailable extras or external checkpoints skip. To include a
 published model, set its checkpoint and test flag, for example
-`MACE_CHECKPOINT` and `MOSAIC_TEST_MACE=1`. Run the suite in that model's
-environment. Build the wheel and source archive with `python -m build`
+`MACE_CHECKPOINT` and `MOSAIC_TEST_MACE=1`. For the legacy NequIP round
+trip, set `MOSAIC_TEST_LEGACY_NEQUIP` to a trusted 0.5 or 0.6 deployment
+with H and O and `MOSAIC_TEST_LEGACY_NEQUIP_SHA256` to its independently
+verified digest. Run the suite in that model's environment.
+Build the wheel and source archive with `python -m build`
 after installing `build`.
 
-The [v0.7.4 downloads](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.4)
+The previous [v0.7.4 downloads](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.4)
 include platform wheels, source, validation results and checksums. The
 [v0.7.1 research archive](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.1)
 preserves the original derivations, benchmark protocols and reference data.
@@ -347,9 +361,9 @@ preserves the original derivations, benchmark protocols and reference data.
 ### Citation
 
 [Seung-Bin Kwon](https://orcid.org/0009-0007-4870-3783) (2026).
-[*MOSAIC* (v0.7.4)](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.4).
-[Citation metadata](https://github.com/brobingo10/MOSAIC/blob/v0.7.4/CITATION.cff)
+[*MOSAIC* (v0.7.5)](https://github.com/brobingo10/MOSAIC).
+[Citation metadata](CITATION.cff)
 
 For development builds, cite the exact Git commit you used. Cite the underlying
 potential and checkpoint separately and check their licenses. MOSAIC is
-distributed under the [MIT license](https://github.com/brobingo10/MOSAIC/blob/v0.7.4/LICENSE).
+distributed under the [MIT license](LICENSE).

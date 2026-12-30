@@ -6,8 +6,8 @@ authors:
   - given-names: "Seung-Bin"
     family-names: "Kwon"
     orcid: "https://orcid.org/0009-0007-4870-3783"
-version: "0.7.4"
+version: "0.7.5"
 date-released: 2026-12-30
 repository-code: "https://github.com/brobingo10/MOSAIC"
-url: "https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.4"
+url: "https://github.com/brobingo10/MOSAIC"
 license: MIT

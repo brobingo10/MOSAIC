@@ -8,8 +8,9 @@ from contextlib import contextmanager, nullcontext
 from importlib import import_module
 from pathlib import Path
 
+from ._bundle import read_object
 from ._registry import ACCELERATION, ADAPTERS, BACKENDS, ENGINES, OPTION_OWNER
-from .checkpoints import _choose, _snapshot, _unwrap, identify
+from .checkpoints import _CheckpointError, _choose, _legacy_weights, _snapshot, _unwrap, identify
 from .ifc import Backend, IFCs, _as_crystal
 
 
@@ -155,10 +156,19 @@ def _source(name, checkpoint, model, template, config, sha256, trust_checkpoint)
         if name == "auto":
             name = _choose(identify(model=template))
     if config is not None and not isinstance(config, dict):
-        config = json.loads(Path(config).expanduser().read_text())
+        config = read_object(Path(config).expanduser())
     if config is not None and (not isinstance(config, dict) or not config):
         raise ValueError("config must be a nonempty constructor mapping or JSON object")
     with _checkpoint(name, checkpoint, sha256, trust_checkpoint) as file:
+        # Authorization and identity checks take precedence. For a known
+        # incomplete fit, give the same remedy even without the ML runtime.
+        if file.info.get("architecture") == "unsupported":
+            raise _CheckpointError("unsupported_format", file.info["reason"])
+        if file.info.get("architecture") == "required" and (
+            (config is None and template is None and file.config is None)
+            or (_legacy_weights(file.info) and not hasattr(template, "_mosaic_legacy"))
+        ):
+            raise _CheckpointError("architecture_required", file.info["reason"])
         file.template = template
         if config is not None:
             if file.config is not None:

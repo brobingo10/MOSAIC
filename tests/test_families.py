@@ -302,6 +302,23 @@ class ContinuousFilters(Native):
             self.assertEqual(b.describe()["conversion"]["removed_prefix"], "module.")
             self.same(expected, calculate(self.crystal, b))
         self.portable(b, expected)
+        lightning = {
+            "pytorch-lightning_version": "2.4.0",
+            "hyper_parameters": {"learning_rate": 1e-3, "model_kwargs": config},
+            "state_dict": weights,
+        }
+        torch.save(lightning, self.path)
+        self.assertEqual(identify(self.path)["format"], "lightning")
+        self.assertEqual(identify(lightning)["architecture"], "embedded")
+        fitted = load_backend(self.path, trust_checkpoint=True)
+        self.assertEqual(fitted.describe()["conversion"]["trainer_config"], "model_kwargs")
+        self.same(expected, calculate(self.crystal, fitted))
+        del lightning["hyper_parameters"]["model_kwargs"]
+        torch.save(lightning, self.path)
+        self.assertEqual(identify(self.path)["architecture"], "required")
+        self.same(
+            expected, calculate(self.crystal, self.path, config=config, trust_checkpoint=True)
+        )
         torch.save(weights, self.path)
         self.same(
             expected, calculate(self.crystal, self.path, config=config, trust_checkpoint=True)

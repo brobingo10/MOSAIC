@@ -47,6 +47,8 @@ class ModelEntry:
     reason: str | None = None
     family: str | None = None
     format: str | None = None
+    architecture: str | None = None
+    metadata: dict = field(default_factory=dict)
     sha256: str | None = None
     sha256_kind: str | None = None
     candidates: tuple[str, ...] = ()
@@ -131,19 +133,21 @@ def _recognition(info):
     if len(info["candidates"]) > 1:
         return "ambiguous", "Choose --backend from " + ", ".join(info["candidates"])
     fmt = info["format"]
-    if fmt == "sevennet-deploy":
-        return "recognized", "Frozen deployment. Use the SevenNet training checkpoint."
+    if info.get("architecture") == "unsupported":
+        return "recognized", info["reason"]
+    if info.get("architecture") == "required":
+        return "weights", info["reason"]
     if fmt == "aotinductor":
         return "unrecognized", "Compiled artifact. Supply a differentiable source model."
     if fmt in ("torch-state", "safetensors") or info.get("sha256_kind") == "bundle":
+        if info.get("architecture") == "embedded" and info["backend"]:
+            return "weights", None
         reason = "Weights. Supply --config or --template if the architecture is absent."
         if not info["backend"]:
             reason += " Specify --backend."
         return "weights", reason
     if not info["backend"]:
         return "unrecognized", info.get("reason") or f"No unique family signature in {fmt} input."
-    if fmt == "torch-checkpoint":
-        return "recognized", "Bare weights require --config or --template."
     return "recognized", None
 
 
@@ -151,12 +155,21 @@ def _entry(path, info, installed):
     family, fmt, digest = info["backend"], info["format"], info["sha256"]
     recognition, reason = _recognition(info)
     auth = "sha256_required" if family == "tace" else "required"
+    runtime = {}
+    if info.get("architecture") != "unsupported":
+        runtime = _runtime(family, fmt, installed)
+        if info.get("architecture") == "required":
+            if not checkpoints._legacy_weights(info):
+                runtime["selection_flags"] += ("--config",)
+            runtime["selection_flags"] += ("--template", "--template-sha256")
     return ModelEntry(
         model_id=_model_id(family, digest),
         display_name=info["known_model"] or path.name,
         paths=(path,),
         family=family,
         format=fmt,
+        architecture=info.get("architecture"),
+        metadata=info.get("metadata", {}),
         sha256=digest,
         sha256_kind=info.get("sha256_kind", "file"),
         candidates=tuple(info["candidates"]),
@@ -164,7 +177,7 @@ def _entry(path, info, installed):
         reason=reason,
         authorization="catalogued" if info["known_model"] else auth,
         members=tuple(sorted(info.get("members", ()))),
-        **_runtime(family, fmt, installed),
+        **runtime,
     )
 
 
@@ -211,7 +224,8 @@ def _loose_files(root, folder, files, installed):
             if (
                 name in _bundle._SINGLE
                 and not info["known_model"]
-                and info["format"] in ("torch-state", "torch-checkpoint", "safetensors")
+                and info["format"]
+                in ("torch-state", "torch-checkpoint", "safetensors", "nequip-legacy-state")
             ):
                 single = True
             else:

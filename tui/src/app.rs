@@ -854,9 +854,32 @@ impl App {
                 CsvOnly,
             )
         } else if matches!(code, "digest_mismatch" | "authorization_required")
+            && lower.contains("--template-sha256")
+        {
+            (msg, Variant(models::TEMPLATE_PIN))
+        } else if matches!(code, "digest_mismatch" | "authorization_required")
             || lower.contains("trusted sha-256")
         {
             (msg, Pin)
+        } else if code == "architecture_required" {
+            let edit = if self
+                .selection
+                .as_ref()
+                .is_some_and(|s| s.supports(models::CONFIG))
+            {
+                Variant(models::CONFIG)
+            } else if self
+                .selection
+                .as_ref()
+                .is_some_and(|s| s.supports(models::TEMPLATE))
+            {
+                Variant(models::TEMPLATE)
+            } else {
+                ModelInfo
+            };
+            (msg, edit)
+        } else if code == "unsupported_format" {
+            (msg, ModelInfo)
         } else if matches!(code, "model_not_found" | "model_changed")
             || lower.contains("model changed")
         {
@@ -1007,6 +1030,26 @@ impl App {
                 let m = self.selection.as_mut().unwrap();
                 let old = m.clone();
                 match a {
+                    Variant(i @ (models::CONFIG | models::TEMPLATE)) => {
+                        if !v.is_empty() {
+                            ensure!(
+                                Path::new(v).is_file(),
+                                "Choose an existing architecture file."
+                            );
+                        }
+                        if i == models::TEMPLATE && m.choices[i] != v {
+                            m.choices[models::TEMPLATE_PIN].clear();
+                        }
+                        m.choices[i] = v.into();
+                    }
+                    Variant(models::TEMPLATE_PIN) => {
+                        ensure!(
+                            v.is_empty()
+                                || (v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())),
+                            "Use the template provider’s 64 hexadecimal digits."
+                        );
+                        m.choices[models::TEMPLATE_PIN] = v.into();
+                    }
                     Variant(i) => m.choices[i] = v.into(),
                     Pin => {
                         ensure!(
@@ -1087,11 +1130,31 @@ impl App {
             .model()
             .context("No matching model. Change the filter or folder.")?
             .clone();
+        if model["architecture"] == "unsupported"
+            || (model["architecture"] == "required"
+                && model["selection_flags"]
+                    .as_array()
+                    .is_none_or(|flags| !flags.iter().any(|v| v == "--template")))
+        {
+            self.panel(
+                "Model export required",
+                model["reason"]
+                    .as_str()
+                    .unwrap_or("Choose a supported model export."),
+                vec![ModelInfo, Back],
+                true,
+            );
+            return Ok(());
+        }
         if model["runtime"] == "missing" {
+            let detail = model["reason"]
+                .as_str()
+                .map(|s| format!("\n\n{s}"))
+                .unwrap_or_default();
             self.panel(
                 "Model runtime missing",
                 format!(
-                    "This model needs {}. Choose an environment that has it.",
+                    "This model needs {}. Choose an environment that has it.{detail}",
                     list(&model, "missing_dependencies")
                 ),
                 vec![Environment, ModelInfo, Back],
@@ -1353,6 +1416,20 @@ impl App {
                 let s = self.selection.clone().unwrap();
                 if s.private() && s.pin.is_empty() {
                     self.begin_edit(Pin);
+                    return Ok(());
+                }
+                if s.model["architecture"] == "required"
+                    && s.choices[models::CONFIG].is_empty()
+                    && s.choices[models::TEMPLATE].is_empty()
+                {
+                    if s.supports(models::CONFIG) {
+                        self.show(Configure, Variant(models::CONFIG));
+                        self.notice =
+                            "Choose the original JSON config or a matching template.".into();
+                    } else {
+                        self.show(Configure, Variant(models::TEMPLATE));
+                        self.notice = "Choose the matching unfrozen deployment.".into();
+                    }
                     return Ok(());
                 }
                 self.start(PlanBuild, "Checking build settings", move |env, io| {
@@ -1891,6 +1968,87 @@ mod tests {
             assert_eq!(a.current(), action);
             assert!(a.work.is_none());
         }
+    }
+    #[test]
+    fn architecture_settings_fit_and_do_not_load() {
+        for (family, flags, field) in [
+            (
+                "mace",
+                json!(["--head", "--config", "--template", "--template-sha256"]),
+                models::CONFIG,
+            ),
+            (
+                "nequip",
+                json!([
+                    "--model-key",
+                    "--species-map",
+                    "--template",
+                    "--template-sha256"
+                ]),
+                models::TEMPLATE,
+            ),
+        ] {
+            let mut a = dummy();
+            a.cell = Some("Si.extxyz".into());
+            a.folder = Some("local fits".into());
+            a.entries = vec![json!({
+                "runtime":"installed","architecture":"required","recognition":"weights",
+                "display_name":"user fit", "family":family, "model_id":"test", "authorization":"required",
+                "sha256":"a".repeat(64), "selection_flags":flags
+            })];
+            a.show(Models, Model);
+            assert!(render(&a, 80, 24).0.contains("Architecture"));
+            a.activate(Model);
+            a.selection.as_mut().unwrap().pin = "a".repeat(64);
+            a.activate(PlanBuild);
+            assert_eq!(a.focus, Variant(field));
+            assert!(a.work.is_none());
+            for (w, h) in [(76, 23), (80, 24), (102, 30), (112, 34)] {
+                let view = render(&a, w, h).0;
+                assert_eq!(view.contains("JSON config"), family == "mace");
+                for label in [
+                    "Template",
+                    "Build device",
+                    "Acceleration",
+                    "IFC file",
+                    "Trusted pin",
+                ] {
+                    assert!(view.contains(label), "{label} missing in {w} x {h}\n{view}");
+                }
+            }
+            a.apply(
+                Variant(models::TEMPLATE),
+                concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
+            )
+            .unwrap();
+            for (w, h) in [(76, 23), (80, 24), (102, 30), (112, 34)] {
+                let view = render(&a, w, h).0;
+                assert!(
+                    view.contains("Template pin")
+                        && !view.contains("JSON config")
+                        && view.contains("IFC file")
+                        && view.contains("Loading a model can run code"),
+                    "{view}"
+                );
+            }
+            a.apply(Variant(models::TEMPLATE_PIN), &"a".repeat(64))
+                .unwrap();
+            a.apply(Variant(models::TEMPLATE), "").unwrap();
+            assert!(a.selection.as_ref().unwrap().choices[models::TEMPLATE_PIN].is_empty());
+            assert!(a.work.is_none());
+        }
+    }
+
+    #[test]
+    fn unsupported_format_explains_export_before_missing_packages() {
+        let mut a = dummy();
+        a.entries = vec![json!({"runtime":"missing","architecture":"unsupported",
+            "reason":"Requires a differentiable energy export","family":"nequip"})];
+        a.show(Models, Model);
+        a.activate(Model);
+        assert_eq!(a.current(), ModelInfo);
+        assert!(a.panels[0].body.contains("differentiable energy"));
+        assert!(a.work.is_none() && a.selection.is_none());
     }
     #[test]
     fn models_and_pin_prompt_do_not_load() {

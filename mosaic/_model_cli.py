@@ -52,6 +52,8 @@ def inventory(args):
             print(f"  {path.relative_to(root)}")
         if e.reason:
             print(f"  {e.reason}")
+        if e.architecture:
+            print(f"  Architecture {e.architecture}")
         if e.missing_dependencies:
             print(f"  Missing {', '.join(e.missing_dependencies)}. Use extra {','.join(e.extras)}.")
             if "prophet-mlip" in e.missing_dependencies:
@@ -134,7 +136,14 @@ def _error(exc, command):
             "model_changed": "Scan again and verify the selected file.",
             "digest_mismatch": "Verify the file with the trusted model provider.",
             "authorization_required": "Supply an independently trusted --sha256.",
+            "architecture_required": "Obtain the matching architecture from the model provider.",
+            "unsupported_format": "Ask the provider for a supported differentiable export.",
         }[code]
+        if "--template-sha256" in str(exc) and code in (
+            "authorization_required",
+            "digest_mismatch",
+        ):
+            hint = "Obtain --template-sha256 separately from the template provider."
     elif not isinstance(exc, (argparse.ArgumentError, ValueError, TypeError)):
         code = "execution_error"
     return {"code": code, "message": str(exc) or type(exc).__name__, "hint": hint}

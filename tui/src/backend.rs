@@ -27,6 +27,16 @@ pub struct Backend {
     pub python: bool,
 }
 
+// Older environments with the same CLI schema remain usable. The selected
+// Python installation supplies the model formats and settings it supports.
+const COMPATIBLE: &[&str] = &[
+    env!("CARGO_PKG_VERSION"),
+    "0.7.4",
+    "0.7.3",
+    "0.7.2",
+    "0.7.2rc2",
+];
+
 impl Backend {
     pub fn command(&self) -> Command {
         let mut cmd = Command::new(&self.program);
@@ -41,12 +51,10 @@ impl Backend {
     pub fn version(&self, io: &Progress) -> Result<String> {
         let value = io.plain(self.command().arg("--version"))?;
         let version = value.trim();
-        // The bundled backend always matches the Cargo package version. Keep
-        // support for switching to older environments with the same CLI schema.
-        let current = env!("CARGO_PKG_VERSION");
         ensure!(
-            version == current || matches!(version, "0.7.3" | "0.7.2" | "0.7.2rc2"),
-            "Expected MOSAIC {current}, 0.7.3, 0.7.2 or 0.7.2rc2. Received {version:.64}"
+            COMPATIBLE.contains(&version),
+            "Expected one of these MOSAIC versions ({}). Received {version:.64}",
+            COMPATIBLE.join(", ")
         );
         Ok(version.into())
     }
@@ -381,6 +389,14 @@ impl Staging {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn keeps_previous_cli_environments_available() {
+        for version in ["0.7.5", "0.7.4", "0.7.3", "0.7.2", "0.7.2rc2"] {
+            assert!(COMPATIBLE.contains(&version));
+        }
+        assert!(!COMPATIBLE.contains(&"0.7.1"));
+    }
+
     #[test]
     fn release_contract() {
         for file in fs::read_dir("tests/fixtures").unwrap() {

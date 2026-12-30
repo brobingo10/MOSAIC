@@ -10,7 +10,7 @@ use crate::{
         Screen::*,
     },
     backend::clean,
-    models::{list, text, VARIANTS},
+    models::{list, text, CONFIG, TEMPLATE, TEMPLATE_PIN, VARIANTS},
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -588,6 +588,11 @@ impl Canvas<'_, '_> {
             GoTo => "One-based data row in the completed CSV",
             Filter => "Filter locally as you type. Clear to show all rows.",
             Stem => "Base name for the CSV and optional figure",
+            Variant(CONFIG) => "Original constructor JSON. Clear to switch to a template.",
+            Variant(TEMPLATE) => "Matching native model or unfrozen deployment.",
+            Variant(TEMPLATE_PIN) => {
+                "Independent template SHA-256. Leave blank for catalog entries."
+            }
             Variant(_) => "Leave blank for the model default.",
             _ => "Type to replace the selection. Use ← → to edit the existing text.",
         };

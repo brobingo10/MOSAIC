@@ -51,6 +51,86 @@ The existing bundle digest includes member names and hashes, so renaming an
 index or changing a shard or configuration can change the ID. Use one layout
 per bundle directory. Incomplete bundles have a diagnostic.
 
+### What the header can tell you
+
+Use `mosaic identify PATH` for a file or bundle, `mosaic models info ID`
+for an inventory entry, or press **i** on the selection in the terminal.
+In Python use `mosaic.identify(path)` or `mosaic.models.discover(folder)`.
+The probe reports a backend only when it has one candidate. Choosing a
+family explicitly cannot override conflicting evidence or supply missing
+parameters.
+
+| Architecture | Meaning and next step |
+| --- | --- |
+| `embedded` | A recognized container carries a model or constructor. Check the actual graph and fitted tensors by planning with a trusted file. |
+| `required` | The parameters lack a usable architecture. Read `reason` and supply the original constructor or matching template as indicated. |
+| `unsupported` | MOSAIC recognizes the family but cannot use this export. Obtain a supported local energy model. |
+| `unknown` or absent | The probe has insufficient evidence. Check the source format and the reported candidates. |
+
+The probe reads archive member names, scalar extras, bounded JSON and
+pickle opcodes. It tracks dictionary boundaries to inspect model keys
+separately from unrelated optimizer and scheduler data. It never resolves
+pickle globals or calls reducers. Torch headers and JSON have a 4 MiB
+inspection budget. Nested NPZ inspection accepts at most 64 MiB of
+expanded container data and reads directory names without loading arrays.
+Unusual serializers, incomplete headers, ambiguous signatures and missing
+metadata may require a new export. A file extension, directory name or
+catalog digest never supplies an adapter.
+
+Supported training wrappers include `model`, `state_dict`, `model_state_dict`,
+`model_state`, `network_state_dict` and `weights`. The loader accepts one
+unambiguous payload and a matching `config`, `model_config`, `model_args`
+or `model_kwargs`. For Lightning `state_dict` files, explicit `model_config`,
+`model_args` or `model_kwargs` under `hyper_parameters` or `hparams` can
+provide the constructor. Keep these fields separate from trainer options.
+It handles uniform `module.`, `_orig_mod.`, `model.` and `net.` prefixes.
+The reconstructed state must match the native model's keys, shapes and
+values. TACE and TECE have their own `cfg` layout.
+
+### Legacy NequIP and Allegro
+
+| Detected format | Action |
+| --- | --- |
+| `nequip-legacy-torchscript` | Load a trusted, unfrozen deployment with the NequIP extra. The probe checks type order and a positive cutoff against the exporter version or NequIP code layout. Older exports may omit `model_dtype`. |
+| `nequip-legacy-state` | Use a separately trusted deployment of the matching legacy architecture as a template, or deploy with the original software and resolved training parameters. |
+| `nequip-npz` | The configuration and nested NPZ layer names identify a different parameter layout. Use its training runtime or provide a compatible differentiable export. |
+| `nequip-torchscript`, `nequip-package`, `lightning` | Existing supported modern formats. Use `--model-key` for multi-model packages and `--species-map` when model types differ from chemical symbols. |
+
+Legacy scripts must expose a supported local sequence of named layers,
+a consistent radial cutoff, a scalar energy scale if present, and an
+additive sum of atomic energies. Custom operations, frozen graphs with
+lost layer names, global shifts and nonfinite parameters are rejected.
+The adapter uses the scripted layers and promotes explicit internal dtypes.
+It cannot convert legacy scripts to the portable graph format.
+
+State keys alone do not encode the training type order, geometry,
+activations or normalization. The original YAML may still contain
+`auto` values computed from a dataset. MOSAIC does not run training
+pipelines or infer these quantities from a tensor shape. A legacy
+template must match even details that cannot be verified from the state.
+For older Allegro fits that omit both nonparametric channel maps, MOSAIC
+can take the two `MakeWeightedChannels._rtoi` buffers from that deployment.
+The conversion record lists the buffers and the deployment digest.
+Missing learned parameters still fail the strict state check.
+
+### Native MACE models
+
+A trusted native module loads into CPU memory first. This includes
+TorchScript programs embedded by e3nn 0.4.4. The adapter restores older
+scalar `avg_num_neighbors` values as float64 buffers before MACE 0.3.17
+can cast them to the weight dtype. Existing tensor buffers retain their
+saved values. MOSAIC then moves the model to the requested device. A
+request for an unavailable GPU fails explicitly. `mosaic describe`
+reports counts under `restoration` for this path. These counts are
+separate from the architecture identity checked by `validate`.
+
+For a pre-buffer state dictionary missing **all** neighbor averages,
+use the matching original template or set `avg_num_neighbors` in the
+constructor JSON to a list of the exact positive values in layer order.
+A single assumed value, a partial list or a partially missing set of
+buffers cannot recover the fit. A value already rounded before saving
+cannot be restored to its earlier precision.
+
 ### Compiled MACE models
 
 Use `mosaic identify path/to/fit.model` to inspect a single file or scan its
@@ -91,6 +171,16 @@ adapter loads anything from the selected file, the loader compares its private
 snapshot with the selected identity and applies the usual authorization checks.
 A changed selection fails even with the override.
 
+PyTorch state and training dictionaries use restricted weights loading
+with no automatic retry through an unrestricted pickle loader. MOSAIC
+also checks the trainer metadata and runs a restricted read before calling
+the native NequIP Lightning loader. Older
+SevenNet configs use a fixed set of NumPy float array types in the
+authorized SevenNet path. If restricted loading rejects a custom object,
+export a plain tensor dictionary and its constructor. Full native modules,
+TorchScript and native package or Lightning loaders can execute code.
+Authorization remains necessary even for a recognized family.
+
 Repeat all relevant options for every command. Bare weights need the original
 architecture from embedded metadata, `--config` or `--template`. A template has
 separate authorization via its catalog pin or `--template-sha256`.
@@ -99,6 +189,36 @@ NequIP adapter and additionally need the `allegro` extra. Keep model families in
 separate environments when their package pins conflict. The `prophet`
 extra needs a separate hash-pinned prophet-mlip installation. See
 [model setup](../README.md#use-your-own-model) and `mosaic backends`.
+
+For example, use only one of these commands for the same bare weights.
+
+```sh
+mosaic plan cell.extxyz --checkpoint "$MODEL" --sha256 "$TRUSTED_SHA256" \
+    --config original-constructor.json --summary
+mosaic plan cell.extxyz --checkpoint "$MODEL" --sha256 "$TRUSTED_SHA256" \
+    --template "$TEMPLATE" --template-sha256 "$TEMPLATE_SHA256" --summary
+```
+
+In Python, pass the native model as the template. Each file is authorized
+separately. The template is copied before loading the fitted values.
+
+```python
+import os
+import mosaic
+
+template = mosaic.load_backend(os.environ["TEMPLATE"], sha256=os.environ["TEMPLATE_SHA256"])
+fit = mosaic.load_backend(
+    os.environ["MODEL"], sha256=os.environ["TRUSTED_SHA256"], template=template.model
+)
+print(mosaic.plan("cell.extxyz", fit))
+```
+
+For CHGNet, obtain the exact training `model_args`, including graph
+cutoffs, composition model and readout. For MACE retain the species order,
+interactions, irreps, head order and normalizations. A SevenNet export
+with a Born effective charge head needs a supported energy-only training
+checkpoint. The frozen SevenNet deployment path cannot provide the
+required second derivatives.
 
 | Selection | Example |
 | --- | --- |
@@ -171,7 +291,7 @@ a null error. Handled failures return status 2, null result and an
 error with `code`, `message` and `hint`. Branch on the code. Values include
 `model_not_found`, `ambiguous_model`, `unreadable_model`, `backend_mismatch`,
 `model_changed`, `authorization_required`, `digest_mismatch`, `missing_dependency`,
-`ineligible`, `memory_limit`, `invalid_argument`, `invalid_archive`,
+`architecture_required`, `unsupported_format`, `ineligible`, `memory_limit`, `invalid_argument`, `invalid_archive`,
 `path_not_found`, `output_exists`, `io_error` and `execution_error`.
 
 ### Inventory records
@@ -184,6 +304,7 @@ Optional unknown values are null. Empty arrays mean no items were reported.
 | `model_id`, `display_name`, `paths` | ID, readable label and absolute locations. The first equivalent copy is selected. An `unreadable:` ID hashes the relative path for inspection only. |
 | `sha256`, `sha256_kind`, `members` | File or bundle digest, kind (`file` or `bundle`) and relative bundle member names. |
 | `family`, `format`, `candidates`, `selection_flags` | Content probe, possible adapters and applicable options. |
+| `architecture`, `metadata` | Header assessment and optional format details, including legacy NequIP type names, cutoff and training version when available. |
 | `recognition`, `reason` | `catalogued`, `recognized`, `weights`, `ambiguous`, `unrecognized` or `unreadable`, with a diagnostic when applicable. A recognized header does not guarantee a loadable architecture. |
 | `authorization` | `catalogued`, `required`, `sha256_required` (private TACE) or `unchecked`. The scan grants no permission. |
 | `runtime`, `packages`, `missing_dependencies`, `extras` | `installed`, `missing` or `unchecked` based on distribution metadata, with versions, missing package names and installation extras. Runtime compatibility is checked later. |

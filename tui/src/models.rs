@@ -46,11 +46,17 @@ pub fn scan(
     Ok((folder, entries))
 }
 
-pub const VARIANTS: [(&str, &str); 4] = [
+pub const CONFIG: usize = 4;
+pub const TEMPLATE: usize = 5;
+pub const TEMPLATE_PIN: usize = 6;
+pub const VARIANTS: [(&str, &str); 7] = [
     ("--head", "Energy head"),
     ("--modal", "Modality"),
     ("--model-key", "Model key"),
     ("--species-map", "Species map"),
+    ("--config", "JSON config"),
+    ("--template", "Template"),
+    ("--template-sha256", "Template pin"),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,7 +67,7 @@ pub struct Selection {
     pub device: String,
     pub acceleration: String,
     pub pin: String,
-    pub choices: [String; 4],
+    pub choices: [String; VARIANTS.len()],
     pub output: PathBuf,
 }
 impl Selection {
@@ -81,6 +87,12 @@ impl Selection {
         self.model["authorization"] != "catalogued"
     }
     pub fn supports(&self, i: usize) -> bool {
+        match i {
+            CONFIG if !self.choices[TEMPLATE].is_empty() => return false,
+            TEMPLATE if !self.choices[CONFIG].is_empty() => return false,
+            TEMPLATE_PIN if self.choices[TEMPLATE].is_empty() => return false,
+            _ => {}
+        }
         self.model["selection_flags"]
             .as_array()
             .is_some_and(|flags| flags.iter().any(|v| *v == VARIANTS[i].0))
@@ -114,6 +126,21 @@ impl Selection {
             );
             args.extend(["--sha256".into(), self.pin.clone()]);
         }
+        if self.model["architecture"] == "required" {
+            ensure!(
+                self.choices[CONFIG].is_empty() != self.choices[TEMPLATE].is_empty(),
+                "Supply the original JSON config or a matching template."
+            );
+        }
+        let pin = &self.choices[TEMPLATE_PIN];
+        if !pin.is_empty() {
+            ensure!(
+                self.supports(TEMPLATE_PIN)
+                    && pin.len() == 64
+                    && pin.bytes().all(|b| b.is_ascii_hexdigit()),
+                "Use the template provider’s independent SHA-256."
+            );
+        }
         for (i, value) in self.choices.iter().enumerate() {
             if self.supports(i) && !value.is_empty() {
                 args.push(format!("{}={value}", VARIANTS[i].0));
@@ -133,6 +160,8 @@ impl Selection {
                     "sha256_kind",
                     "authorization",
                     "family",
+                    "format",
+                    "architecture",
                     "selection_flags",
                     "packages"
                 ]
@@ -142,6 +171,15 @@ impl Selection {
         );
         let mut hash = Sha256::new();
         io::copy(&mut File::open(&self.cell)?, &mut hash)?;
+        // Keep a separate content boundary for each constructor input.
+        // The backend still authorizes the model and template independently.
+        for i in [CONFIG, TEMPLATE] {
+            if self.supports(i) && !self.choices[i].is_empty() {
+                let mut data = Sha256::new();
+                io::copy(&mut File::open(&self.choices[i])?, &mut data)?;
+                hash.update(data.finalize());
+            }
+        }
         Ok(hash.finalize().to_vec())
     }
     fn check_report(&self, v: &Value, engine: &str) -> Result<()> {
@@ -191,7 +229,7 @@ impl Plan {
         let tmp = Staging::new(vec![s.output.clone()])?;
         ensure!(
             self.digest == s.verify(env, io)?,
-            "Structure changed. Plan the build again."
+            "Structure changed or architecture file changed. Plan the build again."
         );
         let mut args = vec![
             path_str(&s.cell)?.to_string(),
@@ -245,6 +283,35 @@ mod tests {
         let options = s.options().unwrap();
         assert_eq!(options.last(), Some(&s.pin));
         assert!(!options.iter().any(|k| k.starts_with("--trust")));
+    }
+    #[test]
+    fn weights_need_one_explicit_architecture_and_separate_pin() {
+        let mut s = example();
+        s.model["authorization"] = json!("required");
+        s.model["architecture"] = json!("required");
+        s.model["selection_flags"] = json!(["--config", "--template", "--template-sha256"]);
+        s.pin = text(&s.model, "sha256").to_string();
+        assert!(s.options().is_err());
+        assert!(!s.supports(TEMPLATE_PIN));
+        s.choices[CONFIG] = "original fit/args.json".into();
+        assert!(!s.supports(TEMPLATE));
+        assert!(s
+            .options()
+            .unwrap()
+            .contains(&"--config=original fit/args.json".into()));
+        s.choices[TEMPLATE] = "model dir/user fit".into();
+        assert!(s.options().is_err());
+        s.choices[CONFIG].clear();
+        assert!(!s.supports(CONFIG) && s.supports(TEMPLATE_PIN));
+        let args = s.options().unwrap();
+        assert!(!args.iter().any(|a| a.starts_with("--template-sha256")));
+        s.choices[TEMPLATE_PIN] = "wrong".into();
+        assert!(s.options().is_err());
+        s.choices[TEMPLATE_PIN] = "a".repeat(64);
+        let args = s.options().unwrap();
+        assert!(args.contains(&"--template=model dir/user fit".into()));
+        assert!(args.contains(&format!("--template-sha256={}", "a".repeat(64))));
+        assert!(!args.iter().any(|a| a.starts_with("--trust")));
     }
     #[test]
     fn variants_and_gpu_forecast() {

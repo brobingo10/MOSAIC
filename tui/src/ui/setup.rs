@@ -248,7 +248,10 @@ impl Canvas<'_, '_> {
         } else {
             "Independent pin required"
         };
-        let step = if self.wide && !(self.h < 34 && app.screen == Configure) {
+        let architecture = text(m, "architecture");
+        let needs_input = matches!(architecture, "required" | "unsupported");
+        let compact = app.screen == Configure && needs_input;
+        let step = if self.wide && self.h >= 34 && !compact {
             2
         } else {
             1
@@ -265,12 +268,16 @@ impl Canvas<'_, '_> {
                 "Build settings"
             },
         );
-        self.pair(x, t, w, col, "Structure", &cell);
-        t += step;
-        self.pair(x, t, w, col, "Model ID", text(m, "model_id"));
-        t += step;
+        if !compact || self.wide {
+            self.pair(x, t, w, col, "Structure", &cell);
+            t += step;
+            self.pair(x, t, w, col, "Model ID", text(m, "model_id"));
+            t += step;
+        }
         if app.screen == Models {
             self.pair(x, t, w, col, "Family", text(m, "family"));
+            t += step;
+            self.pair(x, t, w, col, "Format", text(m, "format"));
             t += step;
             self.pair(x, t, w, col, "Recognition", text(m, "recognition"));
             t += step;
@@ -282,11 +289,16 @@ impl Canvas<'_, '_> {
         } else {
             text(m, "runtime").into()
         };
-        self.pair(x, t, w, col, "Runtime", &runtime);
-        t += step;
+        if !compact || self.wide {
+            self.pair(x, t, w, col, "Runtime", &runtime);
+            t += step;
+        }
         self.pair(x, t, w, col, "Authorization", auth);
         t += step;
-        if app.screen == Models || self.wide {
+        if needs_input {
+            self.pair(x, t, w, col, "Architecture", architecture);
+            t += step;
+        } else if app.screen == Models || self.wide {
             self.pair(x, t, w, col, "Compatibility", "Checked during planning");
             t += step;
         }
@@ -295,7 +307,18 @@ impl Canvas<'_, '_> {
         if app.screen == Models {
             self.pair(x, t, w, col, "File", &list(m, "paths"));
             self.pair(x, t + 1, w, col, "SHA-256", text(m, "sha256"));
-            if t + 3 < b {
+            if needs_input && t + 2 < b {
+                let message = if architecture == "unsupported" {
+                    "Unsupported export · i for details"
+                } else if m["format"] == "nequip-legacy-state"
+                    || m["metadata"]["layout"] == "nequip-legacy-state"
+                {
+                    "Use a matching NequIP template · i for details"
+                } else {
+                    "Supply a JSON config or template."
+                };
+                self.line(x, t + 2, w, message, self.t.amber.into());
+            } else if t + 3 < b {
                 self.dim(x, t + 3, w, "Choose settings before loading weights.");
             }
             self.action(x, b, 21, Model, " ", false);
@@ -330,7 +353,12 @@ impl Canvas<'_, '_> {
                         col + 1,
                         Variant(i),
                         label,
-                        fallback(&s.choices[i], "Model default"),
+                        match i {
+                            CONFIG | TEMPLATE => fallback(&s.choices[i], "Choose one file"),
+                            TEMPLATE_PIN if s.choices[i].is_empty() => "SHA-256 or catalog",
+                            TEMPLATE_PIN => "Provided",
+                            _ => fallback(&s.choices[i], "Model default"),
+                        },
                         false,
                     );
                     t += interval;

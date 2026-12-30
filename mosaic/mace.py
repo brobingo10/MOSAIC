@@ -1,5 +1,6 @@
 """Native MACE energy layers on independent receiver and sender image slots."""
 
+import math
 import os
 from importlib.metadata import version
 
@@ -7,7 +8,7 @@ import torch
 
 from ._trained import TrainedBackend
 from ._weights import model_source, restore
-from .checkpoints import OMAT_MEDIUM
+from .checkpoints import OMAT_MEDIUM, _CheckpointError
 
 
 def _legacy_buffers(expected, state, conversion):
@@ -37,6 +38,19 @@ def _legacy_buffers(expected, state, conversion):
     if flags and flags.isdisjoint(state) and not any(bool(expected[k]) for k in flags):
         state.update((k, expected[k]) for k in flags)
         conversion["contraction_flags"] = "all active"
+    # Before avg_num_neighbors became a buffer, state_dict did not include
+    # it. Only a matching template or explicit per-layer values can supply
+    # this information. A partially missing set is a damaged state.
+    norms = [k for k in expected if k.endswith(".avg_num_neighbors")]
+    if norms and state.keys().isdisjoint(norms):
+        if "template_state_sha256" not in conversion and "neighbor_config" not in conversion:
+            raise _CheckpointError(
+                "architecture_required",
+                "These MACE weights omit the layer normalizations. Supply an explicit "
+                "avg_num_neighbors list in layer order or the matching original template.",
+            )
+        state.update((key, expected[key]) for key in norms)
+        conversion["neighbor_values"] = [float(state[k]) for k in norms]
     return state
 
 
@@ -114,6 +128,41 @@ def _from_config(config, state, conversion=None):
                 raise ValueError(f"invalid MACE configuration for {name}") from exc
     if any(config.get(key) for key in ("cueq_config", "oeq_config", "embedding_specs")):
         raise ValueError("MACE reconstruction requires native e3nn without extra inputs")
+    required = {
+        "atomic_energies",
+        "atomic_numbers",
+        "r_max",
+        "num_interactions",
+        "num_elements",
+        "hidden_irreps",
+        "MLP_irreps",
+        "interaction_cls_first",
+        "interaction_cls",
+        "avg_num_neighbors",
+        "num_bessel",
+        "num_polynomial_cutoff",
+        "max_ell",
+        "gate",
+        "correlation",
+    }
+    if missing := required - config.keys():
+        raise _CheckpointError(
+            "architecture_required", f"Incomplete MACE constructor. Missing {sorted(missing)}."
+        )
+    neighbors = config["avg_num_neighbors"]
+    per_layer = isinstance(neighbors, (tuple, list))
+    if per_layer:
+        if (
+            not neighbors
+            or len(neighbors) != config["num_interactions"]
+            or any(type(x) not in (int, float) or not math.isfinite(x) or x <= 0 for x in neighbors)
+            or any(k.endswith(".avg_num_neighbors") for k in state)
+        ):
+            raise ValueError(
+                "expected one positive normalization per layer only for legacy weights"
+            )
+        config["avg_num_neighbors"] = neighbors[0]
+        conversion["neighbor_config"] = "per-layer"
     config["atomic_energies"] = np.asarray(config["atomic_energies"])
     config["atomic_numbers"] = list(map(int, config["atomic_numbers"]))
     dtype = next(v.dtype for v in state.values() if v.is_floating_point())
@@ -149,6 +198,8 @@ def _from_config(config, state, conversion=None):
             model = constructor(**config)
             conversion["use_reduced_cg"] = False
         for i, layer in enumerate(model.interactions):
+            if per_layer:
+                layer.avg_num_neighbors = torch.tensor(neighbors[i], dtype=torch.float64)
             # Older nonlinear interactions used e3nn.Gate. Retain its
             # exact implementation and all saved tensor-product buffers.
             key = f"interactions.{i}.equivariant_nonlin.mul.output_mask"
@@ -217,6 +268,15 @@ def _load(checkpoint, sha256, trust_checkpoint):
         )
     ):
         raise ValueError("unsupported MACE interaction, product or readout")
+    for i, layer in enumerate(model.interactions):
+        value = getattr(layer, "avg_num_neighbors", None)
+        if (
+            not isinstance(value, torch.Tensor)
+            or value.numel() != 1
+            or not torch.isfinite(value)
+            or value <= 0
+        ):
+            raise ValueError(f"invalid MACE normalization interactions.{i}.avg_num_neighbors")
     for module in model.modules():
         if any(
             getattr(getattr(module, key, None), "enabled", False)

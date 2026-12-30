@@ -74,14 +74,23 @@ class Bundle:
         return copy
 
     def inspect(self):
-        from .checkpoints import _fingerprints, _inspect_file, _weights_backend
+        from ._nequip_metadata import legacy_state
+        from .checkpoints import (
+            _diagnostics,
+            _fingerprints,
+            _inspect_file,
+            _legacy_weights,
+            _weights_backend,
+        )
 
         families = set()
+        legacy = False
         if self.index:
-            families.update(
-                _fingerprints(set(read_object(self.directory / self.index)["weight_map"]))
-            )
+            names = set(read_object(self.directory / self.index)["weight_map"])
+            families.update(_fingerprints(names))
+            legacy = legacy_state(names)
         formats, hashes = set(), {}
+        embedded = False
         for name in self.members:
             path = _member(self.directory, name)
             if name in (self.index, "config.json"):
@@ -89,11 +98,13 @@ class Bundle:
                     hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
                 continue
             info = _inspect_file(path)
+            legacy |= _legacy_weights(info)
             hashes[name] = info["sha256"]
             families.update(info["candidates"])
             if info["format"] == "safetensors":
                 formats.add("safetensors")
-            elif info["format"] in ("torch-state", "torch-checkpoint"):
+                embedded |= info.get("architecture") == "embedded"
+            elif info["format"] in ("torch-state", "torch-checkpoint", "nequip-legacy-state"):
                 formats.add("torch")
             else:
                 raise ValueError("expected tensor weights in each checkpoint member")
@@ -103,20 +114,27 @@ class Bundle:
             cfg = read_object(self.directory / "config.json")
             if "format" in cfg:
                 families.add(_weights_backend(cfg))
+                embedded |= bool(cfg.get("config"))
+            else:
+                embedded = True
         raw = json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()
         digest = hashlib.sha256(b"mosaic.bundle/1\0" + raw).hexdigest()
-        return {
-            "backend": next(iter(families)) if len(families) == 1 else None,
-            "candidates": sorted(families),
-            "format": formats.pop() + ("-index" if self.index else "-directory"),
-            "sha256": digest,
-            "sha256_kind": "bundle",
-            "known_model": None,
-            "requires_trust": True,
-            "index": self.index,
-            "weight_files": list(self.weights),
-            "members": hashes,
-        }
+        return _diagnostics(
+            {
+                "backend": next(iter(families)) if len(families) == 1 else None,
+                "candidates": sorted(families),
+                "format": formats.pop() + ("-index" if self.index else "-directory"),
+                "sha256": digest,
+                "sha256_kind": "bundle",
+                "known_model": None,
+                "requires_trust": True,
+                "index": self.index,
+                "weight_files": list(self.weights),
+                "members": hashes,
+                **({"architecture": "embedded"} if embedded else {}),
+                **({"metadata": {"layout": "nequip-legacy-state"}} if legacy else {}),
+            }
+        )
 
 
 def discover(path):

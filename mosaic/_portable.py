@@ -429,6 +429,8 @@ def program(backend):
         embedding = _MaceEmbedding(m)
         steps = [_MaceStep(m, k, backend.head_index) for k in layers]
     elif backend.name == "nequip":
+        if backend.legacy:
+            raise ValueError("portable conversion requires a modern NequIP model")
         embedding = _NQEmbedding(backend.embed)
         steps = (
             backend._message_steps() if backend.affine else [_NQStep(backend, k) for k in layers]

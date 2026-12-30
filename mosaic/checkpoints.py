@@ -5,8 +5,8 @@ trust) can authorize a file, and the loaded architecture is checked separately.
 """
 
 import hashlib
-import json
-import pickletools
+import io
+import re
 import shutil
 import struct
 from collections.abc import Mapping
@@ -18,8 +18,12 @@ from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
 from ._bundle import MAX_HEADER as _HEADER
-from ._bundle import discover
+from ._bundle import discover, read_json_object
 from ._mace_script import UnsupportedScript, script_config
+from ._nequip_metadata import legacy_script, legacy_state, nequip_npz
+from ._pickle_metadata import CONFIGS as _CONFIGS
+from ._pickle_metadata import WEIGHTS as _WEIGHTS
+from ._pickle_metadata import inspect_pickle, model_fields
 from ._registry import BACKENDS
 
 # Keep the trust catalog independent of optional packages.
@@ -60,48 +64,61 @@ _PINS = {
     "tece": TECE,
     "prophet": PROPHET,
 }
-# No tensor data are required for identification. Limit decompression and
-# pickle scanning even when a file claims to have a huge header.
-_WEIGHTS = ("model", "state_dict", "model_state_dict", "weights")
 
 
 def _fingerprints(words):
     """Use several characteristic names together, including prefixed state keys."""
     matches = set()
-    joined = "\n".join(words)
-    if "mace.modules.models" in joined or (
-        "node_embedding.linear" in joined and "products.0.symmetric_contractions" in joined
+    # A package name in a sentence or a path is not a class or state key.
+    paths = [
+        "." + w.partition(" ")[0] + "." for w in words if re.fullmatch(r"[\w.]+(?: [\w.]+)?", w)
+    ]
+
+    def scopes(name):
+        token = "." + name + "."
+        return {key.partition(token)[0] for key in paths if token in key}
+
+    def paired(left, right):
+        # A teacher and a student in different namespaces are distinct models.
+        return bool(scopes(left) & scopes(right))
+
+    if scopes("mace.modules.models") or paired(
+        "node_embedding.linear", "products.0.symmetric_contractions"
     ):
         matches.add("mace")
+    convnet = {
+        key[: match.start()]
+        for key in paths
+        if (match := re.search(r"\.(?:layer\d+_)?convnet\.", key))
+    }
     if (
-        "nequip.nn.graph_model" in joined
-        or "nequip.model." in joined
-        or ("edge_norm._rmax_recip" in joined and ("convnet" in joined or "allegro." in joined))
+        scopes("nequip.nn.graph_model")
+        or scopes("nequip.nn._graph_model")
+        or scopes("nequip.model")
+        or scopes("allegro.model.AllegroModel")
+        or legacy_state(words)
+        or scopes("edge_norm._rmax_recip") & (convnet | scopes("allegro"))
     ):
         matches.add("nequip")
     if (
-        "sevenn.nn.sequential" in joined
-        or ("onehot_to_feature_x." in joined and "0_convolution." in joined)
+        scopes("sevenn.nn.sequential")
+        or paired("onehot_to_feature_x", "0_convolution")
         or {"num_convolution_layer", "model_state_dict", "config"} <= words
     ):
         matches.add("sevennet")
-    if "readout_fn.representation." in joined and "readout_fn.atomic_numbers" in joined:
-        attention = "attn" in words or ".rejector.key_proj." in joined
+    if paired("readout_fn.representation", "readout_fn.atomic_numbers"):
+        attention = "attn" in words or scopes("rejector.key_proj")
         matches.add("tece" if attention else "tace")
-    if "prophet.model" in joined or (
-        "layers.0.tpconv.0." in joined and "node_z_emb_fn1.weight" in joined
-    ):
+    if scopes("prophet.model") or paired("layers.0.tpconv.0", "node_z_emb_fn1.weight"):
         matches.add("prophet")
-    if "chgnet.model.model" in joined or (
-        "atom_conv_layers.0." in joined and "bond_basis_expansion." in joined
-    ):
+    if scopes("chgnet.model.model") or paired("atom_conv_layers.0", "bond_basis_expansion"):
         matches.add("chgnet")
-    if "mattersim.forcefield.m3gnet.m3gnet" in joined or (
-        "graph_conv.0.gated_mlp_atom." in joined and "rbf.fnr_weights" in joined
+    if scopes("mattersim.forcefield.m3gnet.m3gnet") or (
+        paired("graph_conv.0.gated_mlp_atom", "rbf.fnr_weights")
     ):
         matches.add("mattersim")
-    if "torch_geometric.nn.models.schnet" in joined or (
-        "distance_expansion.offset" in joined and "interactions.0.conv.lin1.weight" in joined
+    if scopes("torch_geometric.nn.models.schnet") or (
+        paired("distance_expansion.offset", "interactions.0.conv.lin1.weight")
     ):
         matches.add("schnet")
     if "mosaic_spec" in words:
@@ -109,41 +126,32 @@ def _fingerprints(words):
     return matches
 
 
-def _words(data):
-    # Read opcode arguments only. Do not resolve GLOBALs, REDUCEs, classes
-    # or persistent IDs. Older torch.save streams have several pickles.
-    import io
-
-    stream = io.BytesIO(data)
-    words = set()
-    try:
-        for _ in range(4):
-            for op, arg, _ in pickletools.genops(stream):
-                if isinstance(arg, str) and len(arg) <= 512 and op.name != "PERSID":
-                    words.add(arg)
-            if stream.tell() == len(data):
-                break
-    except (ValueError, UnicodeError, OverflowError, IndexError, struct.error, AssertionError):
-        pass  # Truncated/unknown headers can still contain identifying names.
-    return words
-
-
 def _weights_backend(spec):
     if (
         not isinstance(spec, dict)
         or spec.get("format") != "mosaic.weights/1"
         or spec.get("backend") not in BACKENDS
+        or ("config" in spec and not isinstance(spec["config"], dict))
     ):
         raise ValueError("invalid MOSAIC weights metadata")
     return spec["backend"]
 
 
-def _header(stream):
+def _header(stream, details):
     first = stream.read(8)
     stream.seek(0)
     if first.startswith(b"PK\x03\x04"):
         with ZipFile(stream) as archive:
-            entries = {path.partition("/")[2]: path for path in archive.namelist()}
+            paths = [m.filename for m in archive.infolist() if not m.is_dir()]
+            if len(set(paths)) != len(paths):
+                raise ValueError("duplicate checkpoint archive member")
+            # A torch archive uses one outer directory. Other containers may
+            # place metadata at the root. Never combine different subtrees.
+            roots = {path.partition("/")[0] for path in paths}
+            prefix = next(iter(roots)) + "/" if len(roots) == 1 else ""
+            entries = {path.removeprefix(prefix): path for path in paths}
+            if nequip_npz(archive, entries):
+                return "nequip-npz", {"nequip"}
             if {"model/eager_model.pkl", "model/package_metadata.txt"} <= entries.keys():
                 return "nequip-package", {"nequip"}
             if (
@@ -160,6 +168,9 @@ def _header(stream):
             if "constants.pkl" in entries:
                 if "extra/mosaic.json" in entries:
                     return "torchscript", {"graph"}
+                if metadata := legacy_script(archive, entries):
+                    details["metadata"] = metadata
+                    return "nequip-legacy-torchscript", {"nequip"}
                 if {"extra/type_names", "extra/r_max", "extra/model_dtype"} <= entries.keys():
                     return "nequip-torchscript", {"nequip"}
                 if {
@@ -174,7 +185,7 @@ def _header(stream):
             if "data.pkl" not in entries:
                 return "zip", set()
             with archive.open(entries["data.pkl"]) as metadata:
-                words = _words(metadata.read(_HEADER))
+                words, module, complete, nequip_training = inspect_pickle(metadata.read(_HEADER))
     elif len(first) == 8 and 0 < (size := int.from_bytes(first, "little")) <= _HEADER:
         # The little-endian byte count can resemble a pickle protocol
         # marker (e.g. 640 = 0x0280). Test the complete length first.
@@ -184,21 +195,23 @@ def _header(stream):
             return "unknown", set()
         if len(raw) != size:
             raise ValueError("truncated safetensors header")
-        header = json.loads(raw)
-        if not isinstance(header, dict):
-            return "unknown", set()
+        header = read_json_object(io.BytesIO(raw))
         families = _fingerprints(set(header))
+        if legacy_state(header):
+            details["metadata"] = {"layout": "nequip-legacy-state"}
         config = header.get("__metadata__", {}).get("mosaic")
         if config:
-            spec = json.loads(config)
+            spec = read_json_object(io.BytesIO(config.encode("utf-8")))
             families.add(_weights_backend(spec))
+            if spec.get("config"):
+                details["architecture"] = "embedded"
         return "safetensors", families
     elif first.startswith(b"{"):
         # Prophet stores a single JSON line followed by a torch.save archive.
         line = stream.readline(_HEADER)
         if not line.endswith(b"\n") or not stream.read(4).startswith(b"PK\x03\x04"):
             return "unknown", set()
-        info = json.loads(line)
+        info = read_json_object(io.BytesIO(line))
         if (
             isinstance(info, dict)
             and str(info.get("model_name", "")).startswith("prophet")
@@ -207,39 +220,134 @@ def _header(stream):
             return "prophet-training", {"prophet"}
         return "unknown", set()
     elif first.startswith(b"\x80") and len(first) > 1 and 1 <= first[1] <= 5:
-        words = _words(stream.read(_HEADER))
+        words, module, complete, nequip_training = inspect_pickle(stream.read(_HEADER))
     else:
         return "unknown", set()
 
     families = _fingerprints(words)
-    if "pytorch-lightning_version" in words:
+    if module:
+        fmt = "torch-module"
+    elif {"_modules", "_parameters"} <= words:
+        # These strings alone cannot establish a native module. Never let
+        # them switch a tensor checkpoint to executable deserialization.
+        fmt = "torch-pickle"
+        details["architecture"] = "unknown"
+    elif legacy_state(words):
+        fmt = "nequip-legacy-state"
+    elif {"pytorch-lightning_version", "hyper_parameters", "state_dict"} <= words:
         fmt = "lightning"
+        if "nequip" in families and nequip_training:
+            details["metadata"] = {"training": "nequip"}
+            details["architecture"] = "embedded"
     elif "model_state_dict" in words and "config" in words and "sevennet" in families:
         fmt = "sevennet-training"
+        _sevennet_details(words, details)
     elif "state_dict" in words and "model_args" in words and "chgnet" in families:
         fmt = "chgnet-training"
     elif "model" in words and "model_args" in words and "mattersim" in families:
         fmt = "mattersim-training"
     elif "state_dict" in words and "cfg" in words and "tece" in families:
         fmt = "tece-training"
-    elif "_modules" in words and "_parameters" in words:
-        fmt = "torch-module"
     elif words.intersection(_WEIGHTS):
         fmt = "torch-checkpoint"
     else:
         fmt = "torch-state"
+    if fmt in ("torch-state", "torch-checkpoint", "nequip-legacy-state", "lightning"):
+        if words.intersection(_CONFIGS) or ("tace" in families and {"cfg", "state_dict"} <= words):
+            details["architecture"] = "embedded"
+        elif not complete or (
+            fmt == "torch-state"
+            and not any(
+                "_rebuild_tensor" in key or key.endswith((".weight", ".bias")) for key in words
+            )
+        ):
+            details["architecture"] = "unknown"
     return fmt, families
 
 
+def _sevennet_details(words, details):
+    if "is_train_bec" in words and any(k.endswith("predict_bec.linear.weight") for k in words):
+        details.update(
+            architecture="unsupported",
+            reason="SevenNet includes a Born effective charge head. "
+            "Supply a supported energy-only SevenNet training checkpoint.",
+        )
+
+
+def _legacy_weights(info):
+    return info["format"] == "nequip-legacy-state" or (
+        info.get("metadata", {}).get("layout") == "nequip-legacy-state"
+    )
+
+
+def _architecture_error(family, fmt):
+    if fmt == "nequip-legacy-state":
+        return (
+            "Legacy NequIP weights need the original architecture, type order and cutoff. "
+            "Supply a matching unfrozen NequIP deployment as template= "
+            "(--template with its own --template-sha256), or deploy the fit with "
+            "the original runtime and resolved training configuration."
+        )
+    label = {"mace": "MACE", "chgnet": "CHGNet", "nequip": "NequIP"}.get(family, family)
+    detail = {
+        "mace": " Include the interaction classes, irreps, species order and layer normalizations.",
+        "chgnet": " Use the training model_args, including atom and bond cutoffs and readout.",
+        "nequip": " Use the resolved model constructor, type names, dtype, seed and r_max.",
+    }.get(family, "")
+    return (
+        f"{label or 'Model'} weights need the original architecture. "
+        "Supply config= (--config) or template= (--template with its own --template-sha256)."
+        + detail
+    )
+
+
+def _diagnostics(info):
+    """Describe what the header can establish, independently of authorization."""
+    fmt, family = info["format"], info["backend"]
+    if family == "nequip" and _legacy_weights(info):
+        info.update(
+            architecture="required", reason=_architecture_error(family, "nequip-legacy-state")
+        )
+    elif fmt == "nequip-npz":
+        info.update(
+            architecture="unsupported",
+            reason="NequIP NPZ parameters are not a PyTorch model. Use the original runtime "
+            "or supply a compatible differentiable NequIP export.",
+        )
+    elif fmt == "sevennet-deploy":
+        info.update(
+            architecture="unsupported",
+            reason="Frozen deployment. Use the SevenNet training checkpoint.",
+        )
+    elif family and "architecture" not in info:
+        if (
+            fmt
+            in (
+                "torch-state",
+                "torch-checkpoint",
+                "safetensors",
+                "nequip-legacy-state",
+                "lightning",
+                "memory-state",
+                "memory-checkpoint",
+            )
+            or info.get("sha256_kind") == "bundle"
+        ):
+            info.update(architecture="required", reason=_architecture_error(family, fmt))
+        else:
+            info["architecture"] = "embedded"
+    return info
+
+
 def _inspect_file(path):
-    reason = None
+    details = {}
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
         stream.seek(0)
         try:
-            fmt, families = _header(stream)
+            fmt, families = _header(stream, details)
         except UnsupportedScript as exc:
-            fmt, families, reason = "torchscript", set(), str(exc)
+            fmt, families, details = "torchscript", set(), {"reason": str(exc)}
         except (
             BadZipFile,
             ValueError,
@@ -255,15 +363,17 @@ def _inspect_file(path):
     # A trust entry must never choose an adapter or resolve an ambiguous header.
     family = next(iter(families)) if len(families) == 1 else None
     known = _PINS.get(family, {}).get(digest)
-    return {
-        "backend": family,
-        "candidates": sorted(families),
-        "format": fmt,
-        "sha256": digest,
-        "known_model": known,
-        "requires_trust": known is None,
-        **({"reason": reason} if reason else {}),
-    }
+    return _diagnostics(
+        {
+            "backend": family,
+            "candidates": sorted(families),
+            "format": fmt,
+            "sha256": digest,
+            "known_model": known,
+            "requires_trust": known is None,
+            **details,
+        }
+    )
 
 
 def _unwrap(model):
@@ -299,21 +409,25 @@ def identify(checkpoint=None, *, model=None):
             raise ValueError("expected named tensors in state dictionary")
         # Inspect only model namespaces. Optimizer or scheduler state can
         # contain unrelated names and is never a source of fitted weights.
-        names = set(checkpoint)
-        wrapped = False
-        for data in (checkpoint, checkpoint.get("model")):
-            if isinstance(data, Mapping):
-                for key in _WEIGHTS:
-                    if isinstance(payload := data.get(key), Mapping):
-                        names.update(k for k in payload if isinstance(k, str))
-                        wrapped = True
+        names = model_fields(checkpoint)
+        wrapped = any(isinstance(checkpoint.get(k), Mapping) for k in _WEIGHTS)
         families = _fingerprints(names)
-        return {
-            "backend": next(iter(families)) if len(families) == 1 else None,
-            "candidates": sorted(families),
-            "format": "memory-checkpoint" if wrapped else "memory-state",
-            "requires_trust": False,
-        }
+        details = {}
+        if names.intersection(_CONFIGS) or {"cfg", "state_dict"} <= names:
+            details["architecture"] = "embedded"
+        if legacy_state(names):
+            details["metadata"] = {"layout": "nequip-legacy-state"}
+        if families == {"sevennet"}:
+            _sevennet_details(names, details)
+        return _diagnostics(
+            {
+                "backend": next(iter(families)) if len(families) == 1 else None,
+                "candidates": sorted(families),
+                "format": "memory-checkpoint" if wrapped else "memory-state",
+                "requires_trust": False,
+                **details,
+            }
+        )
     if model is None:
         path = Path(checkpoint).expanduser()
         bundle = discover(path)
@@ -330,19 +444,27 @@ def identify(checkpoint=None, *, model=None):
         families = {
             "tece" if any(type(x).__name__ == "uvSO2Interaction" for x in layers) else "tace"
         }
-    elif (
-        cls.__module__ == "torch.jit._script"
-        and getattr(model, "original_name", None) == "GraphModel"
-    ):
-        families = _fingerprints({model._c._type().qualified_name()})
+    elif cls.__module__ == "torch.jit._script" and hasattr(model, "original_name"):
+        origin = model._c._type().qualified_name()
+        if hasattr(model, "_mosaic_legacy") and ".nequip.nn." in origin:
+            families = {"nequip"}
+        elif getattr(model, "original_name", None) == "GraphModel":
+            families = _fingerprints({origin})
+        else:
+            families = set()
     else:
-        families = _fingerprints({cls.__module__ + "." + cls.__name__})
-    return {
-        "backend": next(iter(families)) if len(families) == 1 else None,
-        "candidates": sorted(families),
-        "format": "live",
-        "requires_trust": False,
-    }
+        # torch.package assigns each importer its own private module root.
+        # Demangle only live class names, never arbitrary state or config keys.
+        origin = re.sub(r"^<torch_package_[0-9]+>\.", "", cls.__module__)
+        families = _fingerprints({origin + "." + cls.__name__})
+    return _diagnostics(
+        {
+            "backend": next(iter(families)) if len(families) == 1 else None,
+            "candidates": sorted(families),
+            "format": "live",
+            "requires_trust": False,
+        }
+    )
 
 
 def _choose(info):
@@ -371,6 +493,7 @@ class _File:
     template: object = None
     config: dict | None = None
     conversion: dict = field(default_factory=dict)
+    restoration: dict = field(default_factory=dict)
     module: object = None
     state: dict | None = None
     automatic: bool = False

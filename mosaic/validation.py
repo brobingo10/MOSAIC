@@ -28,7 +28,9 @@ def _reference(backend, atoms):
         depth = sum(name.endswith("_convolution") for name, _ in net.named_children())
         cutoff = float(net.cutoff)
     elif backend.name == "nequip":
-        energy = partial(_native.nequip_energy, net, species_map=backend.species_map)
+        energy = partial(
+            _native.nequip_energy, net, species_map=backend.species_map, legacy=backend.legacy
+        )
         names = [getattr(m, "original_name", type(m).__name__) for m in net.modules()]
         depth = names.count("ConvNetLayer")
         if "Allegro_Module" in names:

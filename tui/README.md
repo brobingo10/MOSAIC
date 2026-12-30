@@ -1,8 +1,10 @@
 # mosaic-tui
 
-A Rust terminal interface for the installed MOSAIC 0.7.4 CLI. The TUI
+A Rust terminal interface for the installed MOSAIC 0.7.5 CLI. The TUI
 delegates model selection, calculations and figure export to MOSAIC.
 It does not install packages or fetch models.
+You can still switch to a 0.7.4, 0.7.3, 0.7.2 or 0.7.2rc2 environment.
+Select a 0.7.5 environment to use the new model formats and settings.
 
 ## Installed with MOSAIC
 
@@ -62,6 +64,13 @@ For construction, select a separate environment with the model runtime.
 2. Set applicable variants and the build device. A private model needs a
    SHA-256 obtained independently from its provider. Listing a digest grants
    no authorization. Loading a model can run code.
+   Press **i** to inspect the format, architecture and any missing inputs.
+   For bare weights, enter the original **JSON config** or a matching native
+   **Template**. A private template needs its own **Template pin**. The
+   model pin does not authorize it. Clear the current path with Ctrl+U and
+   Enter to switch inputs. Legacy NequIP weights require an unfrozen
+   deployment from the same training setup. Unsupported exports remain
+   visible with the reason they cannot run.
 3. Choose **Load model and plan the build**. Review the estimated storage,
    device, engine and fallback reason. Only **Build IFCs** starts construction.
 4. **Go to Phonons** keeps the saved file selected. A new analysis starts on
@@ -115,7 +124,7 @@ session and leaves saved files on disk. It does not maintain a history database.
 ## Test
 
 From this directory, run the fixture and view tests with `cargo test --locked`.
-The optional installation test requires a standard MOSAIC 0.7.4 installation.
+The optional installation test uses a standard MOSAIC 0.7.5 installation.
 Set `MOSAIC_TEST_CSV` to a reference CSV for an exact comparison on the same stack.
 
 ```sh

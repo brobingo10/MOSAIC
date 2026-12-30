@@ -1,5 +1,21 @@
 # Release notes
 
+## 0.7.5 · 2026-12-30
+
+- Identify legacy NequIP deployments, earlier layer names in tensor checkpoints
+  and NequIP NPZ containers from metadata. Supported unfrozen NequIP 0.5 and
+  0.6 graphs can run directly or supply a matching template. The NPZ family
+  is recognized for diagnosis only.
+- Load authorized native MACE models on CPU even when e3nn embedded CUDA
+  storages. Preserve each saved neighbor average before promoting the model
+  to double precision and moving it to the requested device.
+- Distinguish missing architectures from unsupported exports. The model
+  inventory, CLI and Python API expose the same reasons. The terminal accepts
+  an original JSON constructor or a separately authorized template.
+- Limit probes to data and use restricted PyTorch loading for tensor
+  checkpoints. Retain compatibility with legacy SevenNet numeric metadata.
+  Existing trust pins, IFC archives and the CLI JSON schema are unchanged.
+
 ## 0.7.4 · 2026-12-30
 
 - Recognize older compiled MACE exports with JSON stored under a YAML

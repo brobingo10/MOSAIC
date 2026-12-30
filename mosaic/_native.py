@@ -43,7 +43,7 @@ def mace_energy(net, atoms, *, head=None):
     return energy, x
 
 
-def nequip_energy(net, atoms, *, species_map=None):
+def nequip_energy(net, atoms, *, species_map=None, legacy=False):
     from nequip.data import AtomicDataDict as keys
     from nequip.data import from_ase
     from nequip.data.transforms import ChemicalSpeciesToAtomTypeMapper, NeighborListTransform
@@ -67,8 +67,21 @@ def nequip_energy(net, atoms, *, species_map=None):
         device = next(net.parameters()).device
         graph = {k: v.to(device) for k, v in graph.items()}
         x = graph[keys.POSITIONS_KEY].requires_grad_()
-        with _retain(net.model):
-            output = net(graph)
+        if legacy:
+            # Run the entire deployed script, including its output scaling.
+            # Only the derivative wrapper needs to retain the energy graph.
+            wrapper = net
+            for kind in ("GraphModel", "RescaleOutput"):
+                if wrapper.original_name == kind:
+                    wrapper = wrapper.model
+            if wrapper.original_name == "SequentialGraphNetwork":
+                output = net(graph)
+            else:
+                with _retain(wrapper):
+                    output = net(graph)
+        else:
+            with _retain(net.model):
+                output = net(graph)
         if any(v.is_floating_point() and v.dtype != torch.float64 for v in output.values()):
             raise ValueError("non-FP64 field in native NequIP graph")
         energy = output[keys.TOTAL_ENERGY_KEY].sum()

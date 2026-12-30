@@ -355,9 +355,23 @@ def _model_options(a):
         selection = {
             k: v for k, v in options.items() if k in ("head", "modal", "model_key", "species_map")
         }
-        options["template"] = load_backend(
-            a.backend, a.template, sha256=a.template_sha256, **selection
-        ).model
+        try:
+            options["template"] = load_backend(
+                a.backend, a.template, sha256=a.template_sha256, **selection
+            ).model
+        except _CheckpointError as exc:
+            if exc.code in ("authorization_required", "digest_mismatch"):
+                problem = (
+                    "unknown checkpoint SHA-256"
+                    if exc.code == "authorization_required"
+                    else "SHA-256 mismatch"
+                )
+                raise _CheckpointError(
+                    exc.code,
+                    f"Template has an {problem}. Verify the template file and supply "
+                    "its independently trusted --template-sha256.",
+                ) from exc
+            raise
     for key in (
         "checkpoint",
         "device",
