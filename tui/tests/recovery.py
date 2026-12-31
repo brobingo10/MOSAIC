@@ -48,6 +48,11 @@ import json, os, sys, time, signal
 from pathlib import Path
 cmd = sys.argv[1:]
 with Path("calls").open("a") as f: print(json.dumps(cmd), file=f)
+if cmd[0] == 'devices':
+    gpu=dict(device="cuda:0",name="Test GPU",max_phonon_atoms=85)
+    result=dict(status="available",default="cuda:0",cuda=[gpu])
+    print(json.dumps(dict(schema="mosaic.cli/1",command="devices",ok=True,result=result,error=None)))
+    sys.exit()
 if cmd[0] == 'bands':
     count = len([r for r in Path("calls").read_text().splitlines() if json.loads(r)[0]=="bands"])
     print(("notice "*20+"\x1b[31mdiagnostic\\n")*1000,file=sys.stderr)
@@ -94,6 +99,9 @@ def supervised_child(binary, program, folder):
         t.send("o\033[200~"+str(path)+"\033[201~"+ENTER+ENTER+ENTER)
         t.wait("Enter Calculate bands")
         assert not any(c[0] in ("bands","phonons") for c in calls())
+        t.wait("cuda:0 · Test GPU")
+        t.send(TAB+TAB+"\033[B\033[B"+RIGHT+"2")
+        t.wait("CPU")
         t.press()
         t.wait("Row 1 of 287")
         t.send("l")

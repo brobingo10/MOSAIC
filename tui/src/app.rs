@@ -1,8 +1,12 @@
+mod viewer;
 use crate::{
     analysis::{self, file_stem, unique, Mode, Run, Settings, Source},
     backend::{Backend, Job, Progress, Refusal},
+    devices::Devices,
+    graphics,
     models::{self, list, text, Plan, Selection, VARIANTS},
     picker::{absolute, Picker},
+    picture,
 };
 use anyhow::{bail, ensure, Context, Result};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -10,9 +14,9 @@ use serde_json::Value;
 use std::{
     env,
     path::{Path, PathBuf},
-    process::Command,
     time::{Duration, Instant},
 };
+pub use viewer::Viewer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -46,7 +50,6 @@ pub enum Action {
     Model,
     ModelInfo,
     Variant(usize),
-    Pin,
     BuildDevice,
     Acceleration,
     Destination,
@@ -76,6 +79,8 @@ pub enum Action {
     ViewSamples,
     ViewFigure,
     Open,
+    SavePng,
+    Desktop,
     ConfirmOpen,
     CsvOnly,
     Log,
@@ -170,15 +175,16 @@ pub struct Panel {
 
 pub enum Done {
     Loaded(Source),
-    Version(Backend, String),
+    Version(Backend, String, Devices),
     Inventory(PathBuf, Vec<Value>),
     Planned(Plan),
     Saved(Value),
     Result(Run),
+    Png(PathBuf, PathBuf),
     Viewer,
 }
 pub struct Work {
-    pub job: Job<(Done, String)>,
+    pub job: Job<(Done, String, Option<Devices>)>,
     pub action: Action,
 }
 impl Work {
@@ -188,7 +194,8 @@ impl Work {
             PlanBuild => "plan",
             Build => "build",
             Scan => "scan",
-            Open => "viewer",
+            Desktop => "viewer",
+            SavePng => "PNG export",
             _ => "request",
         }
     }
@@ -197,6 +204,8 @@ impl Work {
 pub struct App {
     pub env: Backend,
     pub version: String,
+    pub devices: Devices,
+    analysis_preference: Option<String>,
     pub screen: Screen,
     pub focus: Action,
     history: Vec<(Screen, Action)>,
@@ -219,6 +228,9 @@ pub struct App {
     pub exact: bool,
     pub kitty: bool,
     pub remote: bool,
+    pub desktop: bool,
+    pub viewer: Option<Viewer>,
+    last_png: Option<(PathBuf, PathBuf)>,
     pub editor: Option<Editor>,
     pub panels: Vec<Panel>,
     pub work: Option<Work>,
@@ -281,6 +293,8 @@ impl App {
         Ok(Self {
             env,
             version: String::new(),
+            devices: Devices::default(),
+            analysis_preference: None,
             screen: Setup,
             focus,
             history: vec![],
@@ -302,9 +316,13 @@ impl App {
             rank: 0,
             exact: false,
             kitty,
-            remote: ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"]
-                .iter()
-                .any(|s| env::var_os(s).is_some()),
+            remote: graphics::remote(),
+            desktop: cfg!(target_os = "macos")
+                || ["DISPLAY", "WAYLAND_DISPLAY"]
+                    .iter()
+                    .any(|s| env::var_os(s).is_some_and(|v| !v.is_empty())),
+            viewer: None,
+            last_png: None,
             editor: None,
             panels: vec![],
             work: None,
@@ -333,6 +351,9 @@ impl App {
         }
         if self.work.is_some() {
             self.activate(Cancel);
+            return;
+        }
+        if self.viewer.take().is_some() {
             return;
         }
         while let Some((page, focus)) = self.history.pop() {
@@ -389,6 +410,14 @@ impl App {
             Files if self.picker.current().is_none() => "Enter file path",
             Files if self.picker.current().is_some_and(|f| f.folder) => "Open folder",
             Files if self.picker.structure => "Choose structure",
+            Files
+                if self
+                    .picker
+                    .current()
+                    .is_some_and(|f| picture::supported(&f.path)) =>
+            {
+                "Open image"
+            }
             Files | Ifc => "Open IFC file",
             Structure => "Start from a structure",
             Example => "Try the example",
@@ -401,7 +430,8 @@ impl App {
             Model => "Choose model",
             ModelInfo => "View model details",
             Variant(i) => return format!("Edit {}", VARIANTS[i].1.to_lowercase()),
-            Pin => "Enter trusted SHA-256",
+            BuildDevice | Device if self.devices.manual() => "Enter device",
+            BuildDevice | Device if !self.can_switch(a) => "View device details",
             BuildDevice => "Change build device",
             Acceleration => "Change acceleration",
             Destination => "Edit IFC file path",
@@ -435,7 +465,13 @@ impl App {
             ViewFiles => "View files",
             ViewSamples => "View samples",
             ViewFigure => "View figure",
-            Open | ConfirmOpen => "Open figure",
+            Open if self.has_preview() => "Open image",
+            Open if self.save_instead() => "Save PNG",
+            Open if !self.desktop => "View files",
+            Open => "Open figure",
+            SavePng => "Save PNG",
+            Desktop => "Open on desktop",
+            ConfirmOpen => "Open on host",
             CsvOnly => "Switch to CSV only",
             Log => "View log",
             Help => "Help",
@@ -483,7 +519,7 @@ impl App {
                 .run
                 .as_ref()
                 .and_then(|r| r.plot.as_ref())
-                .is_some_and(|p| p.extension().is_some_and(|e| e == "svg"))
+                .is_some_and(|p| picture::supported(p))
     }
     pub fn different_file(&self) -> bool {
         self.run
@@ -540,9 +576,6 @@ impl App {
             Configure => {
                 let m = self.selection.as_ref().unwrap();
                 let mut options = vec![];
-                if m.private() {
-                    options.push(Pin);
-                }
                 for i in 0..VARIANTS.len() {
                     if m.supports(i) {
                         options.push(Variant(i));
@@ -578,7 +611,7 @@ impl App {
                     fields.push(Symprec);
                 }
                 fields.push(Batch);
-                if s.mode != Mode::Mesh {
+                if s.mode != Mode::Mesh && s.device != "cpu" {
                     fields.extend([Fourier, Workspace]);
                 }
                 vec![fields, vec![Back]]
@@ -663,6 +696,42 @@ impl App {
         }
         self.built = None;
     }
+    pub fn device_atoms(&self, a: Action) -> Option<u64> {
+        if a == Device {
+            self.source.as_ref().map(|s| s.atoms)
+        } else {
+            None
+        }
+    }
+    pub fn can_switch(&self, a: Action) -> bool {
+        self.devices.choices(self.device_atoms(a)).len() > 1
+    }
+    fn sync_analysis_device(&mut self) {
+        let atoms = self.device_atoms(Device);
+        self.settings.device = self
+            .analysis_preference
+            .as_deref()
+            .filter(|id| self.devices.manual() || self.devices.choices(atoms).contains(id))
+            .unwrap_or_else(|| self.devices.default_for(atoms))
+            .into();
+    }
+    fn set_devices(&mut self, devices: Devices, changed_env: bool) {
+        self.devices = devices;
+        if changed_env {
+            self.analysis_preference = None;
+        }
+        self.sync_analysis_device();
+        if let Some(m) = &mut self.selection {
+            if changed_env
+                || (!self.devices.manual()
+                    && !self.devices.choices(None).contains(&m.device.as_str()))
+            {
+                m.device = self.devices.default_for(None).into();
+                m.acceleration = "auto".into();
+                self.invalidate();
+            }
+        }
+    }
     fn start(
         &mut self,
         a: Action,
@@ -672,12 +741,12 @@ impl App {
         let env = self.env.clone();
         let version = self.version.clone();
         let job = Job::spawn(title, move |io| {
-            let version = if version.is_empty() && !matches!(a, Environment | Open) {
-                env.version(io)?
-            } else {
-                version
-            };
-            Ok((task(env, io)?, version))
+            let first = version.is_empty() && !matches!(a, Environment | Desktop | SavePng);
+            let version = if first { env.version(io)? } else { version };
+            let devices = (first || a == Scan)
+                .then(|| env.devices(&version, io))
+                .transpose()?;
+            Ok((task(env, io)?, version, devices))
         });
         self.work = Some(Work { job, action: a });
         self.notice.clear();
@@ -702,11 +771,14 @@ impl App {
                     Folder
                 },
             );
+        } else if picture::supported(&path) {
+            ensure!(path.is_file(), "Choose an existing SVG or PNG file.");
+            self.view_image(path);
         } else {
             ensure!(
                 path.extension()
                     .is_some_and(|s| s.eq_ignore_ascii_case("npz")),
-                "Choose an IFC file ending in .npz."
+                "Choose a .npz IFC file, .svg plot or .png image."
             );
             self.start(Ifc, "Opening IFC file", move |env, io| {
                 Ok(Done::Loaded(analysis::inspect(&env, io, &path)?))
@@ -722,10 +794,13 @@ impl App {
         let outcome = w.job.finish();
         self.panels.clear();
         self.last_log = w.job.io.log();
+        if matches!(w.action, SavePng | Desktop) {
+            self.normalize_focus();
+        }
         if self.last_enter.is_some() {
             self.last_enter = Some(Instant::now());
         }
-        let (done, version) = match outcome {
+        let (done, version, devices) = match outcome {
             Ok(pair) => pair,
             Err(_) if w.job.io.stopped() => {
                 self.notice = format!(
@@ -742,15 +817,20 @@ impl App {
             }
         };
         self.version = version;
+        if let Some(devices) = devices {
+            self.set_devices(devices, false);
+        }
         match done {
             Done::Loaded(src) => {
                 self.source = Some(src);
+                self.sync_analysis_device();
                 self.fresh_stem();
                 self.show(Phonons, Calculate);
             }
-            Done::Version(env, v) => {
+            Done::Version(env, v, devices) => {
                 self.version = v;
                 self.env = env;
+                self.set_devices(devices, true);
                 self.notice = "Environment changed. Your files and edits are kept.".into();
                 self.invalidate();
                 if matches!(self.screen, Library | Models | Configure | Forecast | Built) {
@@ -758,6 +838,7 @@ impl App {
                     self.notice = "Build settings changed. Plan the build again.".into();
                 }
                 self.entries.clear();
+                self.normalize_focus();
             }
             Done::Inventory(folder, entries) => {
                 self.invalidate();
@@ -784,6 +865,7 @@ impl App {
                 self.build_log = self.last_log.clone();
                 let path = self.selection.as_ref().unwrap().output.clone();
                 self.source = Some(Source::read(path, false, &report));
+                self.sync_analysis_device();
                 self.fresh_stem();
                 self.built = Some(report);
                 self.show(Built, PhononsTab);
@@ -797,7 +879,8 @@ impl App {
                 self.fresh_stem();
                 self.results();
             }
-            Done::Viewer => self.notice = "Figure sent to the local viewer.".into(),
+            Done::Png(source, dest) => self.png_saved(source, dest),
+            Done::Viewer => self.notice = "Figure sent to the desktop viewer.".into(),
         }
     }
     fn results(&mut self) {
@@ -815,6 +898,10 @@ impl App {
         }
     }
     fn failed(&mut self, a: Action, e: anyhow::Error) {
+        if matches!(a, SavePng | Desktop) {
+            self.image_job_failed(a, e);
+            return;
+        }
         let refusal = e.downcast_ref::<Refusal>();
         let code = refusal.map_or("", |r| r.code.as_str());
         let msg = refusal.map_or_else(|| e.to_string(), |r| r.message.clone());
@@ -853,14 +940,18 @@ impl App {
                 "Saving a figure requires Matplotlib. No files were saved.".into(),
                 CsvOnly,
             )
-        } else if matches!(code, "digest_mismatch" | "authorization_required")
-            && lower.contains("--template-sha256")
-        {
-            (msg, Variant(models::TEMPLATE_PIN))
-        } else if matches!(code, "digest_mismatch" | "authorization_required")
-            || lower.contains("trusted sha-256")
-        {
-            (msg, Pin)
+        } else if build && matches!(code, "digest_mismatch" | "authorization_required") {
+            if lower.contains("template") {
+                (
+                    "Cannot verify the selected template. Choose it again and replan.".into(),
+                    Variant(models::TEMPLATE),
+                )
+            } else {
+                (
+                    "Cannot verify the selected model. Scan the folder and choose it again.".into(),
+                    Scan,
+                )
+            }
         } else if code == "architecture_required" {
             let edit = if self
                 .selection
@@ -888,6 +979,23 @@ impl App {
             (msg, Folder)
         } else if build && code == "missing_dependency" {
             (msg, Environment)
+        } else if build
+            && code == "ineligible"
+            && self
+                .selection
+                .as_ref()
+                .is_some_and(|s| s.acceleration == "cuda")
+        {
+            (
+                format!("Specialized CUDA kernels are unavailable. Set Acceleration to auto to allow ordinary GPU execution.\n\n{msg}"),
+                Acceleration,
+            )
+        } else if build && lower.starts_with("choose ") && code == "invalid_argument" {
+            let variant = ["mace head", "sevennet modal", "nequip model_key"]
+                .iter()
+                .position(|label| lower.contains(label))
+                .filter(|&i| self.selection.as_ref().is_some_and(|s| s.supports(i)));
+            (msg, variant.map_or(EditBuild, Variant))
         } else if build {
             let device = self
                 .selection
@@ -895,7 +1003,9 @@ impl App {
                 .map(|s| s.device.as_str())
                 .unwrap_or_default();
             (
-                if device.starts_with("cuda") {
+                if device.starts_with("cuda")
+                    && (lower.contains("cuda") || code == "device_unavailable")
+                {
                     format!("MOSAIC could not use {device}. {msg}")
                 } else {
                     msg
@@ -903,7 +1013,7 @@ impl App {
                 EditBuild,
             )
         } else if a == Calculate
-            && (self.settings.requested().starts_with("cuda")
+            && ((self.settings.requested().starts_with("cuda") && lower.contains("cuda"))
                 || matches!(
                     code,
                     "device_unavailable" | "memory_error" | "missing_dependency"
@@ -951,13 +1061,14 @@ impl App {
             PathEntry => String::new(),
             Filter => self.filter().into(),
             Environment => self.env.program.display().to_string(),
+            BuildDevice => m.unwrap().device.clone(),
+            Device => s.device.clone(),
             Folder => self
                 .folder
                 .as_ref()
                 .map(|d| d.display().to_string())
                 .or_else(|| env::var("MOSAIC_MODEL_DIR").ok())
                 .unwrap_or_default(),
-            Pin => m.unwrap().pin.clone(),
             Variant(i) => m.unwrap().choices[i].clone(),
             Destination => m.unwrap().output.display().to_string(),
             Stem => self.stem.clone(),
@@ -995,8 +1106,21 @@ impl App {
                 let backend = Backend { program, python };
                 self.start(Environment, "Checking MOSAIC version", move |_, io| {
                     let version = backend.version(io)?;
-                    Ok(Done::Version(backend, version))
+                    let devices = backend.devices(&version, io)?;
+                    Ok(Done::Version(backend, version, devices))
                 });
+            }
+            Device | BuildDevice if self.devices.manual() => {
+                ensure!(
+                    v == "cpu" || Devices::valid_id(v) || (a == Device && v == "auto"),
+                    "Enter cpu or a CUDA device such as cuda:0."
+                );
+                if a == Device {
+                    self.analysis_preference = Some(v.into());
+                    self.sync_analysis_device();
+                } else {
+                    self.set_build_device(v.into());
+                }
             }
             PathEntry => {
                 nonempty()?;
@@ -1026,7 +1150,7 @@ impl App {
                 }
                 self.show(Library, Scan);
             }
-            Variant(_) | Pin | Destination => {
+            Variant(_) | Destination => {
                 let m = self.selection.as_mut().unwrap();
                 let old = m.clone();
                 match a {
@@ -1037,27 +1161,9 @@ impl App {
                                 "Choose an existing architecture file."
                             );
                         }
-                        if i == models::TEMPLATE && m.choices[i] != v {
-                            m.choices[models::TEMPLATE_PIN].clear();
-                        }
                         m.choices[i] = v.into();
                     }
-                    Variant(models::TEMPLATE_PIN) => {
-                        ensure!(
-                            v.is_empty()
-                                || (v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())),
-                            "Use the template provider’s 64 hexadecimal digits."
-                        );
-                        m.choices[models::TEMPLATE_PIN] = v.into();
-                    }
                     Variant(i) => m.choices[i] = v.into(),
-                    Pin => {
-                        ensure!(
-                            v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()),
-                            "Use the provider’s 64 hexadecimal digits."
-                        );
-                        m.pin = v.into();
-                    }
                     Destination => {
                         ensure!(v.ends_with(".npz"), "Use a new file path ending in .npz.");
                         m.output = absolute(Path::new(v));
@@ -1182,13 +1288,13 @@ impl App {
             self.output
                 .join(format!("{}.npz", unique(&self.output, "fc", &["npz"]))),
         );
+        selection.device = self.devices.default_for(None).into();
         if let Some(old) = &self.selection {
             if old.model["model_id"] == selection.model["model_id"]
                 && old.model["sha256"] == selection.model["sha256"]
                 && old.cell == selection.cell
                 && old.folder == selection.folder
             {
-                selection.pin = old.pin.clone();
                 selection.device = old.device.clone();
                 selection.choices = old.choices.clone();
                 selection.acceleration = old.acceleration.clone();
@@ -1200,14 +1306,20 @@ impl App {
         if self.selection.as_ref() != Some(&selection) {
             self.invalidate();
         }
-        let focus = if selection.private() && selection.pin.is_empty() {
-            Pin
-        } else {
-            PlanBuild
-        };
         self.selection = Some(selection);
-        self.show(Configure, focus);
+        self.show(Configure, PlanBuild);
         Ok(())
+    }
+    fn set_build_device(&mut self, id: String) {
+        let m = self.selection.as_mut().unwrap();
+        if m.device == id {
+            return;
+        }
+        m.device = id;
+        if m.device == "cpu" && m.acceleration == "cuda" {
+            m.acceleration = "auto".into();
+        }
+        self.invalidate();
     }
     fn change(&mut self, a: Action, by: i32) {
         match a {
@@ -1225,21 +1337,31 @@ impl App {
             }
             BandPath => self.settings.auto = !self.settings.auto,
             Plot => self.settings.plot = cycle(&self.settings.plot, &["svg", "pdf", ""], by),
+            Device | BuildDevice if !self.can_switch(a) => {
+                self.notice = if self.devices.manual() {
+                    "Older MOSAIC version. Press Enter to type a device.".into()
+                } else {
+                    "Only CPU is available here. Press Enter for details.".into()
+                };
+            }
             Device => {
-                self.settings.device = cycle(
-                    &self.settings.device,
-                    &["cpu", "auto", "cuda:0", "cuda:1"],
-                    by,
-                )
+                let choices = self.devices.choices(self.device_atoms(a));
+                self.settings.device = cycle(&self.settings.device, &choices, by);
+                self.analysis_preference = Some(self.settings.device.clone());
             }
             Fourier => self.settings.fourier = cycle(&self.settings.fourier, &["auto", "cpu"], by),
-            BuildDevice | Acceleration => {
+            BuildDevice => {
+                let m = self.selection.as_ref().unwrap();
+                self.set_build_device(cycle(&m.device, &self.devices.choices(None), by));
+            }
+            Acceleration => {
                 let m = self.selection.as_mut().unwrap();
-                if a == BuildDevice {
-                    m.device = cycle(&m.device, &["cpu", "cuda:0", "cuda:1"], by);
+                let choices: &[&str] = if m.device == "cpu" {
+                    &["auto", "off"]
                 } else {
-                    m.acceleration = cycle(&m.acceleration, &["auto", "off", "cuda"], by);
-                }
+                    &["auto", "off", "cuda"]
+                };
+                m.acceleration = cycle(&m.acceleration, choices, by);
                 self.invalidate();
             }
             _ => {}
@@ -1247,6 +1369,17 @@ impl App {
     }
     fn details(&self) -> String {
         let mut lines = vec![];
+        if let Some((source, png)) = &self.last_png {
+            if self.figure_file() == Some(source)
+                && (self.viewer.is_some() || matches!(self.screen, Samples | Figure))
+            {
+                lines.push(format!("PNG image\n{}", png.display()));
+            }
+        }
+        if let Some(v) = &self.viewer {
+            lines.push(format!("Figure\n{}", v.path.display()));
+            return lines.join("\n\n");
+        }
         if let Some(run) = self
             .run
             .as_ref()
@@ -1300,6 +1433,14 @@ impl App {
                 self.env.program.display(),
                 self.output.display()
             ));
+            let report = match self.screen {
+                Forecast => self.plan.as_ref().map(|plan| &plan.report),
+                Built => self.built.as_ref(),
+                _ => None,
+            };
+            if let Some(report) = report.filter(|r| r["optimization"].is_string()) {
+                lines.push(serde_json::to_string_pretty(report).unwrap());
+            }
         }
         lines.join("\n\n")
     }
@@ -1350,8 +1491,6 @@ impl App {
             }
             return Ok(());
         }
-        const REMOTE_NOTE: &str =
-            "This opens the server’s viewer. Copy the saved figure to view it on your computer.";
         match a {
             Quit => self.quit = true,
             SetupTab => self.show(
@@ -1406,7 +1545,7 @@ impl App {
                     self.selection.as_ref().map(|s| &s.model)
                 };
                 self.panel(
-                    "Model details · Scanned SHA-256 identifies the file only",
+                    "Model details",
                     serde_json::to_string_pretty(model.context("Select a model first.")?)?,
                     vec![Back],
                     false,
@@ -1414,10 +1553,6 @@ impl App {
             }
             PlanBuild => {
                 let s = self.selection.clone().unwrap();
-                if s.private() && s.pin.is_empty() {
-                    self.begin_edit(Pin);
-                    return Ok(());
-                }
                 if s.model["architecture"] == "required"
                     && s.choices[models::CONFIG].is_empty()
                     && s.choices[models::TEMPLATE].is_empty()
@@ -1448,6 +1583,15 @@ impl App {
                 });
             }
             Kind(_) => self.change(a, 0),
+            Device | BuildDevice if self.devices.manual() => self.begin_edit(a),
+            Device | BuildDevice if !self.can_switch(a) => {
+                self.panel(
+                    "Device details",
+                    self.devices.explanation(self.device_atoms(a)),
+                    vec![Back, Environment],
+                    false,
+                );
+            }
             Device | BuildDevice | Acceleration | Fourier | Plot => self.change(a, 1),
             More => {
                 self.show(Advanced, Batch);
@@ -1479,6 +1623,8 @@ impl App {
                 let r = self.run.as_ref().unwrap();
                 self.source = Some(r.source.clone());
                 self.settings = r.settings.clone();
+                self.analysis_preference = Some(self.settings.device.clone());
+                self.sync_analysis_device();
                 self.fresh_stem();
                 self.show(Phonons, Calculate);
             }
@@ -1511,30 +1657,7 @@ impl App {
                     self.show(Figure, Open);
                 }
             }
-            Open if self.remote => self.panel(
-                "Open on the remote host?",
-                REMOTE_NOTE,
-                vec![Back, ConfirmOpen, ViewFiles],
-                true,
-            ),
-            Open | ConfirmOpen => {
-                let path = self
-                    .run
-                    .as_ref()
-                    .and_then(|r| r.plot.clone())
-                    .context("No figure was exported.")?;
-                self.start(Open, "Opening figure", move |_, io| {
-                    io.plain(
-                        Command::new(if cfg!(target_os = "macos") {
-                            "open"
-                        } else {
-                            "xdg-open"
-                        })
-                        .arg(path),
-                    )?;
-                    Ok(Done::Viewer)
-                });
-            }
+            Open | SavePng | Desktop | ConfirmOpen => self.image_action(a)?,
             Keep | Stop | Cancel | Back | Log | Help => {}
             _ => self.begin_edit(a),
         }
@@ -1572,12 +1695,24 @@ impl App {
             }
             return;
         }
+        if self.viewer.is_some() && self.work.is_none() && self.panels.is_empty() {
+            self.image_key(k);
+            return;
+        }
         if k.code == Enter {
             let focus = self.current();
             let since = self.last_enter.replace(Instant::now()).map(|t| t.elapsed());
             if matches!(
                 focus,
-                Build | PlanBuild | Calculate | Stop | Open | ConfirmOpen | Cancel
+                Build
+                    | PlanBuild
+                    | Calculate
+                    | Stop
+                    | Open
+                    | Desktop
+                    | SavePng
+                    | ConfirmOpen
+                    | Cancel
             ) && since.is_some_and(|d| d < Duration::from_millis(550))
             {
                 self.notice = "Release Enter, then press again when ready.".into();
@@ -1611,6 +1746,7 @@ impl App {
                 End => p.scroll = usize::MAX,
                 Left | BackTab => self.navigate(-1, true),
                 Right | Tab => self.navigate(1, true),
+                Char('e') if p.choices.contains(&Environment) => self.activate(Environment),
                 Char('l') if p.title != "MOSAIC log" => self.activate(Log),
                 _ => {}
             }
@@ -1663,6 +1799,8 @@ impl App {
             Char('p') if results => self.edit_action(),
             Char('g') if samples => GoTo,
             Char('o') if results && self.run.as_ref().unwrap().plot.is_some() => Open,
+            Char('n') if results && self.figure_file().is_some_and(picture::svg) => SavePng,
+            Char('x') if results && self.desktop && self.figure_file().is_some() => Desktop,
             Char('p') if self.screen == Phonons && self.source.is_some() => {
                 match self.settings.mode {
                     Mode::Bands => BandPath,
@@ -1755,7 +1893,9 @@ Use ← → on Band path for Automatic or Manual. A | marks a jump.
 Output names are fresh after each success. Existing files are protected.
 
 Results
-s    View samples     v    View figure when available     o    Open figure
+s    View samples     v    View figure     o    Open image or save PNG
+n    Save the whole SVG as PNG     x    Open on desktop when available
++ / -    Zoom      Arrows    Pan      0    Fit      Esc    Close image
 g    Go to row     ← →    Browse samples     ↑ ↓    Scroll ranks
 p    Edit the input or select the source IFC file
 Frequencies are sorted at each q. A rank may change modes at a crossing.
@@ -1820,6 +1960,105 @@ mod tests {
             rows: vec![csv::StringRecord::from(fields)],
             log: "saved log".into(),
         }
+    }
+
+    #[test]
+    fn full_screen_is_an_overlay_and_can_be_opened_with_the_mouse() {
+        let mut a = dummy();
+        let r = result(include_str!("../tests/fixtures/cuda-saved-cpu.json"));
+        a.source = Some(r.source.clone());
+        a.run = Some(r);
+        a.kitty = true;
+        a.remote = true;
+        a.results();
+        let (text, panel) = render(&a, 80, 24);
+        assert!(text.contains("Open image"));
+        let side = panel.figure.unwrap();
+        panel.click(&mut a, side.x + 1, side.y + 1);
+        let (text, layout) = render(&a, 80, 24);
+        assert!(text.contains("Zoom in") && text.contains("Save PNG"));
+        assert!(layout.figure.unwrap().area() > side.area());
+        assert!(a.work.is_none() && a.panels.is_empty());
+        key(&mut a, KeyCode::Char('+'));
+        assert!(render(&a, 76, 23).0.contains("150%"));
+        key(&mut a, KeyCode::Char('f'));
+        assert!(render(&a, 80, 24).1.figure.is_none());
+        key(&mut a, KeyCode::Esc);
+        assert_eq!(a.viewer.as_ref().unwrap().view.percent(), 150);
+        layout.click(&mut a, 3, 23);
+        assert_eq!(a.screen, Figure);
+        assert!(a.viewer.is_none());
+        key(&mut a, KeyCode::Char('s'));
+        a.exact = true;
+        a.rank = 5;
+        let before = render(&a, 80, 24).0;
+        key(&mut a, KeyCode::Char('o'));
+        key(&mut a, KeyCode::Esc);
+        assert_eq!(before, render(&a, 80, 24).0);
+        assert_eq!(a.rank, 5);
+        assert!(a.exact && a.work.is_none());
+    }
+
+    #[test]
+    fn direct_plot_from_setup_and_recovery_after_bad_input() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("broken.svg");
+        std::fs::write(&file, b"truncated").unwrap();
+        let mut a = dummy();
+        a.kitty = true;
+        a.open_path(dir.path().into(), false).unwrap();
+        assert_eq!(a.label(Files), "Open image");
+        a.activate(Files);
+        assert_eq!(a.figure_file(), Some(file.as_path()));
+        assert!(a.work.is_none() && a.run.is_none());
+        a.image_failed(anyhow::anyhow!("Invalid SVG"));
+        assert!(a.viewer.is_none() && a.kitty);
+        key(&mut a, KeyCode::Esc);
+        assert_eq!(a.screen, Setup);
+        assert_eq!(a.picker.current().unwrap().path, file);
+        assert!(a.work.is_none());
+    }
+
+    #[test]
+    fn text_mode_uses_png_for_svg_and_files_for_pdf() {
+        let mut a = dummy();
+        a.remote = true;
+        a.desktop = false;
+        let r = result(include_str!("../tests/fixtures/cuda-saved-cpu.json"));
+        a.source = Some(r.source.clone());
+        a.run = Some(r);
+        a.results();
+        assert_eq!(a.screen, Samples);
+        assert_eq!(a.label(Open), "Save PNG");
+        a.run.as_mut().unwrap().plot = Some("dispersion.pdf".into());
+        assert_eq!(a.label(Open), "View files");
+        key(&mut a, KeyCode::Char('n'));
+        assert!(a.panels.is_empty() && a.work.is_none());
+        key(&mut a, KeyCode::Char('o'));
+        assert!(a.panels.last().unwrap().body.contains("dispersion.pdf"));
+        assert!(a.work.is_none());
+        a.desktop = true;
+        a.activate(Desktop);
+        assert_eq!(a.current(), Back);
+        assert!(a.panels.last().unwrap().choices.contains(&ConfirmOpen));
+        assert!(a.work.is_none());
+    }
+
+    #[test]
+    fn a_broken_result_image_keeps_samples_and_does_not_trap_back_navigation() {
+        let mut a = dummy();
+        a.kitty = true;
+        let r = result(include_str!("../tests/fixtures/cuda-saved-cpu.json"));
+        a.source = Some(r.source.clone());
+        a.run = Some(r);
+        a.results();
+        a.image_failed(anyhow::anyhow!("File was removed"));
+        key(&mut a, KeyCode::Esc);
+        assert_eq!(a.screen, Samples);
+        assert!(render(&a, 80, 24).0.contains("Row 1 of 1"));
+        key(&mut a, KeyCode::Esc);
+        assert_eq!(a.screen, Setup);
+        assert!(a.kitty);
     }
 
     #[test]
@@ -1969,6 +2208,169 @@ mod tests {
             assert!(a.work.is_none());
         }
     }
+    fn inventory(count: usize) -> Devices {
+        let gpus = (0..count).map(|i| json!({
+            "device":format!("cuda:{i}"), "name":format!("Research GPU {i}"), "max_phonon_atoms":85
+        })).collect::<Vec<_>>();
+        Devices::read(&json!({
+            "default": if count == 0 {"cpu"} else {"cuda:0"},
+            "status": if count == 0 {"cpu_only"} else {"available"},
+            "reason": if count == 0 {"This environment has CPU-only PyTorch."} else {""},
+            "cuda": gpus,
+            "python": "/lab/bin/python"
+        }))
+        .unwrap()
+    }
+    #[test]
+    fn a_required_head_is_not_a_cuda_error() {
+        let mut a = dummy();
+        a.set_devices(inventory(1), true);
+        a.cell = Some("cell.cif".into());
+        a.folder = Some("fits".into());
+        a.entries = vec![json!({
+            "runtime":"installed","recognition":"recognized","family":"mace",
+            "model_id":"fit","sha256":"a".repeat(64),"selection_flags":["--head"]
+        })];
+        a.show(Models, Model);
+        a.choose_model().unwrap();
+        a.failed(
+            PlanBuild,
+            Refusal {
+                code: "invalid_argument".into(),
+                message: "choose exactly one MACE head from ['A', 'B']".into(),
+                hint: String::new(),
+            }
+            .into(),
+        );
+        assert_eq!(a.current(), Variant(0));
+        assert!(!a.panels.last().unwrap().body.contains("cuda:0"));
+        a.back();
+        a.change(Acceleration, -1);
+        a.failed(
+            PlanBuild,
+            Refusal {
+                code: "ineligible".into(),
+                message: "unqualified GPU architecture or CUDA runtime".into(),
+                hint: String::new(),
+            }
+            .into(),
+        );
+        assert_eq!(a.current(), Acceleration);
+        assert!(a
+            .panels
+            .last()
+            .unwrap()
+            .body
+            .contains("ordinary GPU execution"));
+        a.activate(Acceleration);
+        assert_eq!(a.selection.as_ref().unwrap().device, "cuda:0");
+        assert_eq!(a.selection.as_ref().unwrap().acceleration, "auto");
+        assert!(a.work.is_none());
+    }
+    #[test]
+    fn only_detected_devices_can_be_selected() {
+        for count in [0, 1, 2, 4] {
+            let mut a = dummy();
+            a.set_devices(inventory(count), true);
+            a.cell = Some("cell.cif".into());
+            a.folder = Some("fits".into());
+            a.entries = vec![json!({
+                "runtime":"installed", "recognition":"recognized", "family":"mace",
+                "display_name":"my fit", "model_id":"fit", "sha256":"a".repeat(64),
+                "selection_flags":["--head"]
+            })];
+            a.show(Models, Model);
+            a.choose_model().unwrap();
+            let preferred = if count == 0 { "cpu" } else { "cuda:0" };
+            assert_eq!(a.selection.as_ref().unwrap().device, preferred);
+            let draft = render(&a, 80, 24).0;
+            assert!(
+                draft.contains(if count == 0 {
+                    "CPU-only PyTorch"
+                } else {
+                    "cuda:0"
+                }),
+                "{draft}"
+            );
+            for _ in 0..count + 1 {
+                let id = a.selection.as_ref().unwrap().device.clone();
+                if id == "cpu" {
+                    a.change(Acceleration, -1);
+                    assert_ne!(a.selection.as_ref().unwrap().acceleration, "cuda");
+                } else {
+                    assert!(id[5..].parse::<usize>().unwrap() < count);
+                }
+                a.change(BuildDevice, 1);
+            }
+            assert_eq!(a.selection.as_ref().unwrap().device, preferred);
+            if count == 0 {
+                a.activate(BuildDevice);
+                assert!(a.panels.last().unwrap().body.contains("/lab/bin/python"));
+                a.back();
+            }
+            a.source = Some(Source::read("test.npz".into(), false, &json!({"atoms": 2})));
+            a.sync_analysis_device();
+            a.show(Phonons, Device);
+            assert_eq!(a.settings.device, preferred);
+            assert_eq!(a.can_switch(Device), count > 0);
+            let mut seen = vec![];
+            for _ in 0..if count == 0 { 1 } else { count + 2 } {
+                seen.push(a.settings.device.clone());
+                a.change(Device, 1);
+            }
+            assert_eq!(a.settings.device, preferred);
+            seen.sort();
+            seen.dedup();
+            assert_eq!(seen.len(), if count == 0 { 1 } else { count + 2 });
+            assert!(seen.contains(&"cpu".to_string()));
+            for i in 0..count {
+                assert!(seen.contains(&format!("cuda:{i}")));
+            }
+        }
+    }
+    #[test]
+    fn refresh_respects_manual_cpu_and_environment_changes_clear_stale_devices() {
+        let mut a = dummy();
+        a.source = Some(Source::read("tiny.npz".into(), false, &json!({"atoms":1})));
+        a.set_devices(inventory(2), true);
+        assert_eq!(a.settings.device, "cuda:0");
+        a.change(Device, 1);
+        assert_eq!(a.settings.device, "cuda:1");
+        a.change(Device, 1);
+        assert_eq!(a.settings.device, "cpu");
+        a.set_devices(inventory(2), false);
+        assert_eq!(a.settings.device, "cpu");
+        a.set_devices(inventory(2), true);
+        a.change(Device, 1);
+        assert_eq!(a.settings.device, "cuda:1");
+        a.set_devices(inventory(1), true);
+        assert_eq!(a.settings.device, "cuda:0");
+        a.set_devices(inventory(0), true);
+        assert_eq!(a.settings.device, "cpu");
+        a.source = Some(Source::read(
+            "big.npz".into(),
+            false,
+            &json!({"diagnostics":{"atoms":86}}),
+        ));
+        a.set_devices(inventory(1), true);
+        assert_eq!(a.settings.device, "cpu");
+        assert!(a.can_switch(BuildDevice));
+        assert!(!a.can_switch(Device));
+        a.activate(Device);
+        assert!(a.panels.last().unwrap().body.contains("86 atoms"));
+    }
+    #[test]
+    fn malformed_inventories_are_rejected() {
+        for id in ["cuda:1 --invalid", "cpu", "cuda:-1", "cuda:01"] {
+            let row = json!({"device":id,"name":"GPU","max_phonon_atoms":85});
+            assert!(
+                Devices::read(&json!({"status":"available","default":id,"cuda":[row]})).is_err()
+            );
+        }
+        assert!(
+            Devices::read(&json!({"status":"available","default":"cuda:0","cuda":[]})).is_err()
+        );
+    }
     #[test]
     fn architecture_settings_fit_and_do_not_load() {
         for (family, flags, field) in [
@@ -1999,20 +2401,13 @@ mod tests {
             a.show(Models, Model);
             assert!(render(&a, 80, 24).0.contains("Architecture"));
             a.activate(Model);
-            a.selection.as_mut().unwrap().pin = "a".repeat(64);
             a.activate(PlanBuild);
             assert_eq!(a.focus, Variant(field));
             assert!(a.work.is_none());
             for (w, h) in [(76, 23), (80, 24), (102, 30), (112, 34)] {
                 let view = render(&a, w, h).0;
                 assert_eq!(view.contains("JSON config"), family == "mace");
-                for label in [
-                    "Template",
-                    "Build device",
-                    "Acceleration",
-                    "IFC file",
-                    "Trusted pin",
-                ] {
+                for label in ["Template", "Build device", "Acceleration", "IFC file"] {
                     assert!(view.contains(label), "{label} missing in {w} x {h}\n{view}");
                 }
             }
@@ -2024,17 +2419,16 @@ mod tests {
             for (w, h) in [(76, 23), (80, 24), (102, 30), (112, 34)] {
                 let view = render(&a, w, h).0;
                 assert!(
-                    view.contains("Template pin")
+                    !view.contains("Template pin")
+                        && !view.contains("SHA-256")
                         && !view.contains("JSON config")
                         && view.contains("IFC file")
                         && view.contains("Loading a model can run code"),
                     "{view}"
                 );
             }
-            a.apply(Variant(models::TEMPLATE_PIN), &"a".repeat(64))
-                .unwrap();
             a.apply(Variant(models::TEMPLATE), "").unwrap();
-            assert!(a.selection.as_ref().unwrap().choices[models::TEMPLATE_PIN].is_empty());
+            assert!(a.selection.as_ref().unwrap().choices[models::TEMPLATE].is_empty());
             assert!(a.work.is_none());
         }
     }
@@ -2051,7 +2445,7 @@ mod tests {
         assert!(a.work.is_none() && a.selection.is_none());
     }
     #[test]
-    fn models_and_pin_prompt_do_not_load() {
+    fn choosing_a_local_fit_goes_straight_to_plan_without_loading() {
         let mut a = dummy();
         a.cell = Some("La.extxyz".into());
         a.folder = Some("chosen folder".into());
@@ -2072,13 +2466,17 @@ mod tests {
         a.entries[0]["runtime"] = json!("installed");
         a.entries[0]["authorization"] = json!("required");
         a.activate(Model);
-        assert_eq!(a.focus, Pin);
-        a.activate(PlanBuild);
-        assert_eq!(a.editor.as_ref().unwrap().value, "");
+        assert_eq!(a.focus, PlanBuild);
+        assert!(a.work.is_none() && a.editor.is_none());
+        // A double Enter while choosing must never accidentally execute a file.
+        a.last_enter = Some(Instant::now());
+        key(&mut a, KeyCode::Enter);
         assert!(a.work.is_none());
-        key(&mut a, KeyCode::Esc);
-        assert!(render(&a, 80, 24)
-            .0
-            .contains("Loading a model can run code"));
+        for (w, h) in [(80, 24), (112, 34)] {
+            let view = render(&a, w, h).0;
+            assert!(view.contains("Loading a model can run code"));
+            assert!(!view.contains("SHA-256") && !view.contains("Trusted pin"));
+            assert!(view.contains("Load model and plan"));
+        }
     }
 }

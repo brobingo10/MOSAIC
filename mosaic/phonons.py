@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ._devices import MAX_CUDA_ORDER
 from .ifc import IFCs, _points
 
 # Conservative dispatch heuristics, in complex matrix entries per call.
@@ -76,8 +77,10 @@ def evaluate(
     count, n = q.size // 3, fc.B.shape[1]
     reason = _cpu_reason(n, count) if device == "auto" else None
     if device != "cpu" and reason is None:
-        if n > 256:
-            raise DeviceUnavailable(f"matrix order {n} exceeds CUDA limit 256. Use device='cpu'.")
+        if n > MAX_CUDA_ORDER:
+            raise DeviceUnavailable(
+                f"matrix order {n} exceeds CUDA limit {MAX_CUDA_ORDER}. Use device='cpu'."
+            )
         try:
             from .gpu._fourier import evaluate_cuda
         except ImportError as exc:

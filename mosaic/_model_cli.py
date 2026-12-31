@@ -7,6 +7,7 @@ from zipfile import BadZipFile
 from . import models
 from ._accelerate import Unsupported
 from ._cli_json import json_option
+from ._devices import ModelDeviceUnavailable
 from .checkpoints import _CheckpointError
 
 
@@ -110,6 +111,8 @@ def _error(exc, command):
     hint = f"See 'mosaic {command} --help'."
     if isinstance(exc, models.SelectionError):
         code, hint = exc.code, "Check the directory and IDs with 'mosaic models list'."
+    elif isinstance(exc, ModelDeviceUnavailable):
+        code, hint = "device_unavailable", "Run 'mosaic devices' or choose --device cpu."
     elif isinstance(exc, ImportError):
         code, hint = "missing_dependency", "Check 'mosaic backends' and install the required extra."
     elif isinstance(exc, FileExistsError):

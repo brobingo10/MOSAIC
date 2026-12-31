@@ -20,23 +20,23 @@ UP, DOWN, LEFT, RIGHT, TAB, ESC, ENTER = "\033[A", "\033[B", "\033[D", "\033[C",
 
 
 class Session:
-    def __init__(self, cmd, directory, cols=80, rows=24):
+    def __init__(self, cmd, directory, cols=80, rows=24, *, env=None):
         self.fd, child = pty.openpty()
         self.screen = pyte.Screen(cols, rows)
         self.stream = pyte.ByteStream(self.screen)
         self.size(cols, rows)
         self.attrs = termios.tcgetattr(child)
         self.process = subprocess.Popen(
-            cmd, cwd=directory, env=dict(os.environ, TERM="xterm-256color"),
+            cmd, cwd=directory, env=env if env is not None else dict(os.environ, TERM="xterm-256color"),
             stdin=child, stdout=child, stderr=child, start_new_session=True,
             close_fds=False,
         )
         os.close(child)
 
-    def size(self, cols, rows):
+    def size(self, cols, rows, *, signal_resize=True):
         self.screen.resize(lines=rows, columns=cols)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        if hasattr(self, "process"):
+        if signal_resize and hasattr(self, "process"):
             self.process.send_signal(signal.SIGWINCH)
 
     def send(self, keys):
@@ -53,7 +53,10 @@ class Session:
                 break
             if not data:
                 break
-            self.stream.feed(data)
+            self.feed(data)
+
+    def feed(self, data):
+        self.stream.feed(data)
 
     def content(self):
         return "\n".join(s.rstrip() for s in self.screen.display)

@@ -1,4 +1,4 @@
-"""Ship one native terminal per wheel. The executable has no Python ABI."""
+"""Ship the terminal and optional CPU kernels. Neither uses the Python ABI."""
 
 import hashlib
 import os
@@ -36,9 +36,12 @@ def bundled_binary():
 class BuildTui(build_ext):
     # Use build_ext for its platform-specific install location and editable installs.
     def get_ext_filename(self, fullname):
-        return os.path.join(*fullname.split("."))
+        path = os.path.join(*fullname.split("."))
+        return path + ".so" if fullname.split(".")[-1] == "_kernels" else path
 
     def build_extension(self, ext):
+        if ext.name != "mosaic._mosaic_tui":
+            return super().build_extension(ext)
         if PREBUILT:
             binary = bundled_binary()
         else:
@@ -71,7 +74,31 @@ class TuiWheel(bdist_wheel):
         return "py3", "none", super().get_tag()[2]
 
 
+extensions = [Extension("mosaic._mosaic_tui", sources=[])] if os.name == "posix" else []
+if PLATFORM in {"linux-x86_64", "linux-aarch64"}:
+    # Keep the wheel's dual libc tag. A build requiring a C runtime (even
+    # implicit compiler helpers) must omit the optional library instead.
+    extensions.append(
+        Extension(
+            "mosaic._accelerate._kernels",
+            sources=["mosaic/_accelerate/_kernels.c"],
+            optional=True,
+            # Wheel tags and the Rust binary follow the target platform. A
+            # native compiler on a cross-build host must not slip in its own ABI.
+            define_macros=[("MOSAIC_TARGET_" + PLATFORM.split("-")[1].upper(), "1")],
+            extra_compile_args=[
+                "-std=c11",
+                "-O3",
+                "-fno-fast-math",
+                "-ffp-contract=off",
+                "-ffreestanding",
+            ],
+            extra_link_args=["-nostdlib", "-Wl,-z,defs"],
+        )
+    )
+
+
 setup(
-    ext_modules=[Extension("mosaic._mosaic_tui", sources=[])] if os.name == "posix" else [],
+    ext_modules=extensions,
     cmdclass={"build_ext": BuildTui, "bdist_wheel": TuiWheel},
 )

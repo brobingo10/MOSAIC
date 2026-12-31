@@ -206,8 +206,8 @@ impl Canvas<'_, '_> {
                 col,
                 Device,
                 "Analysis device",
-                device(&s.device),
-                true,
+                &s.device,
+                a.can_switch(Device),
             );
         }
         row += step;

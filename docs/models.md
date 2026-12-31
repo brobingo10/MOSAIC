@@ -2,7 +2,8 @@
 
 Put your checkpoints in a directory you choose. For a catalogued MACE-OMAT
 checkpoint, use a separate Python environment and a fully periodic
-ASE-readable structure. CPU and automatic selection are the defaults.
+ASE-readable structure. Scripts default to CPU with automatic engine
+selection. The terminal prefers CUDA when available.
 
 ```sh
 python -m pip install 'mosaic-ifc[mace]'
@@ -14,8 +15,9 @@ mosaic build POSCAR fc.npz --model mace-omat-0-medium --summary
 mosaic inspect fc.npz --summary
 ```
 
-Choose a new output path for each build. To use a visible GPU, add
-`--device cuda:0` to both plan and build. These commands never fetch weights.
+Choose a new output path for each build. To prefer CUDA, add
+`--device auto` to both plan and build. Use `--device cuda:0` to require
+the first visible GPU. These commands never fetch weights.
 For more details on a trusted model, use `mosaic describe --model ID`.
 To estimate the cost of an independent derivative check, use
 `mosaic validate fc.npz --model ID --plan-only --summary`.
@@ -152,21 +154,36 @@ for the metadata filename and any migrated attributes.
 
 ## Private fits and authorization
 
-**Loading can execute code.** Listing and basic inspection use headers and
-distribution metadata. They never unpickle a checkpoint, import an ML
-framework, install software, download weights or allocate a GPU. A scanned
-digest identifies content and cannot establish trust. Obtain a full trusted
-SHA-256 independently, including for bundles. For example, set `FIT_ID` to
-the ID from the inventory and `TRUSTED_SHA256` to the provider's digest.
+In the **0.7.6 terminal**, choose your fit and press **Enter** on
+**Load model and plan**. Add an original configuration or template only
+when the model needs it. No checksum entry or separate approval is required.
+Review the plan and choose **Build IFCs**. MOSAIC checks that the inputs
+still match the plan. If you replace a file, rescan and make a fresh plan.
+The terminal saves no list of trusted files.
+
+**Only load models and templates you trust.** Some native formats can run
+code. The automatic file check detects changes and cannot establish who made
+a model. Listing and basic inspection read headers and distribution metadata
+without running the checkpoint or importing a model runtime.
+
+For **scripts**, use `--trust-checkpoint` or `trust_checkpoint=True` with
+your own fit. For example, set `MODEL` to the path to your local MACE file.
+
+```sh
+mosaic plan cell.extxyz --checkpoint "$MODEL" --trust-checkpoint --summary
+```
+
+For a reproducible check against a known file, use the provider's full
+SHA-256, including for bundles. Set `FIT_ID` to the ID from the inventory
+and `TRUSTED_SHA256` to the expected digest.
 
 ```sh
 mosaic describe --model "$FIT_ID" --sha256 "$TRUSTED_SHA256"
 mosaic plan cell.extxyz --model "$FIT_ID" --sha256 "$TRUSTED_SHA256" --summary
 ```
 
-Existing catalog pins still apply. Use `--trust-checkpoint` only to explicitly
-authorize a file you trust. A supplied pin must always match. TACE forbids
-the trust override and requires a catalog pin or trusted digest. Before the
+Existing catalog pins still apply. A supplied digest must always match.
+In scripts, TACE requires a catalog pin or trusted digest. Before the
 adapter loads anything from the selected file, the loader compares its private
 snapshot with the selected identity and applies the usual authorization checks.
 A changed selection fails even with the override.
@@ -181,7 +198,7 @@ export a plain tensor dictionary and its constructor. Full native modules,
 TorchScript and native package or Lightning loaders can execute code.
 Authorization remains necessary even for a recognized family.
 
-Repeat all relevant options for every command. Bare weights need the original
+In scripts, repeat the relevant options for every command. Bare weights need the original
 architecture from embedded metadata, `--config` or `--template`. A template has
 separate authorization via its catalog pin or `--template-sha256`.
 Use the existing `weights` extra for safetensors. Allegro models use the
@@ -206,9 +223,9 @@ separately. The template is copied before loading the fitted values.
 import os
 import mosaic
 
-template = mosaic.load_backend(os.environ["TEMPLATE"], sha256=os.environ["TEMPLATE_SHA256"])
+template = mosaic.load_backend(os.environ["TEMPLATE"], trust_checkpoint=True)
 fit = mosaic.load_backend(
-    os.environ["MODEL"], sha256=os.environ["TRUSTED_SHA256"], template=template.model
+    os.environ["MODEL"], trust_checkpoint=True, template=template.model
 )
 print(mosaic.plan("cell.extxyz", fit))
 ```
@@ -272,15 +289,118 @@ content-detected defaults as `--checkpoint`. Explicit `--backend`,
 - `--acceleration auto` lets the planner choose a route. A fallback reason
   explains why it kept an ordinary engine. For example, on CPU the planner
   can keep the MACE polynomial engine.
+- `--device auto` and `device="auto"` choose the current visible CUDA device
+  when possible and otherwise select CPU before the model is constructed.
+  Loading or execution errors do not cause the model to be retried on CPU.
 - `--device cuda:0` chooses a device. Ordinary PyTorch differentiation can run
   on CUDA. The specialized full-list CUDA path has additional requirements.
   Use `--acceleration cuda` to require it. Strict requests fail if ineligible.
 - `--acceleration off` disables acceleration planning. To explicitly request
   ordinary automatic engine selection, also pass `--engine auto`.
 
+### CPU selection
+
+Automatic selection checks the restored operators and the input structure
+for each build. The following CPU methods currently require one PyTorch
+thread. The planner leaves the thread count under your control. An
+applicable translation cover can still reduce a repeated input first.
+
+| Actual engine | Additional metadata when selected | Work |
+| --- | --- | --- |
+| `omat` | `edge_derivatives` is `cpu` or `torch` | Differentiate angular and radial features separately in a two-layer density model. The first value uses the C contraction and the second uses PyTorch. |
+| `omat` | `site_batch`, `site_layers`, `site_variant` | Combine first-layer contractions for groups of like elements with equal support sizes. |
+| `packed` | `fused_scatter` is true | Accumulate messages directly into receiver slots for the qualified 320-to-192 NequIP layout. |
+| `omat` | `symmetry_method`, `group`, `orbit_sites`, `orbit_edges` | Use exact Cartesian sign changes to evaluate representative sites and directed edges, then return every signed image block. |
+
+Inspect these fields in `mosaic.plan(atoms, backend)` or `fc.metadata`
+after `fc = mosaic.calculate(atoms, backend)`. For both CPU and CUDA,
+`mosaic.models.execution_report(result)` and the CLI's `--json` output
+include these fields and a short `optimization` label when the planner
+selects one of these methods. The terminal shows that label under
+**Optimization**. Press **f** for the recorded details. The build checks
+eligibility again, so its report describes the calculation that ran.
+A compatible personal fit
+can qualify. Contractions use the weights of the loaded model. The layout
+and graph limits are conservative, so other compatible models continue to
+use the existing engines.
+
+For MACE, the split applies to low coordination in the range measured on
+finite strips. Regular four-neighbour networks retain ordinary OMAT. The
+symmetry method applies separately to dense inputs. It verifies the angular
+couplings in the model, the species, the site permutation and each signed
+edge transformation.
+There is no tolerance for nearly symmetric positions. A perturbation can
+reduce the usable group or remove it entirely. If verification fails, the
+planner keeps ordinary OMAT. The stored table and both phase conventions
+are the same for all these methods.
+
+When building a Linux x86-64 or AArch64 wheel from source, a C11 compiler
+and a compatible linker can add a small optional CPU library. It has no
+Python or PyTorch binary interface. Installation can proceed without it.
+In that case the eligible split uses PyTorch, site contractions remain
+serial, dense MACE keeps ordinary OMAT and NequIP retains its existing
+selection. The NumPy IFC reader and phonon solver are independent of this
+library.
+
+### CUDA selection
+
+With `device="cuda:0"` and automatic engine and acceleration selection,
+the existing CUDA planner can make three further choices. These use
+FP64 and run independently of the optional CPU library. The planner
+checks the actual model, graph and available memory on each call.
+It only considers these choices on the supported CUDA stack, with
+default workspace and host table limits.
+
+| Actual engine | Metadata in the plan and returned table | Work |
+| --- | --- | --- |
+| `gpu-mace` | `symmetry_method="signed-joint-links"`, `signed_transform="cuda-gather"`, `group`, `orbit_sites`, `orbit_edges` | In eligible dense five-site cells, differentiate representatives, expand the signed factors and assemble all image blocks on the GPU. |
+| `gpu-mace` | `edge_derivatives="torch-cuda"` | Split angular and radial derivatives on full bond lists in the measured strip and small dense ranges. On narrow supports, `site_batch` and `site_layers` identify grouped contractions. |
+| `gpu-nequip` | `fused_scatter="cuda-receiver-lists"` | Prepare the two receiver maps together for eligible seven- and eight-site cells and use the 320-to-192 scalar CUDA scatter. |
+
+The two MACE choices are separate. The signed route checks the species,
+exact image permutations and stored angular tensors before using a sign
+change. Slight displacements can break the symmetry. Ineligible cells
+keep the ordinary CUDA calculation. Explicit `acceleration="cuda"`
+still requests the original full-list kernels. With automatic selection,
+a small NequIP cell may retain the translated graph on the selected
+device. Inspect `engine`, `device` and `acceleration_fallback` as well as
+the fields above.
+
+The first build in a process includes any necessary runtime compilation.
+This can make a single signed build slower than a full-list build.
+The CUDA planner reconstructs image maps and checks the loaded weights
+even on subsequent calls.
+
+## Checking GPU visibility
+
+Run `mosaic devices` in the environment containing your model runtime.
+The report names the Python interpreter, the installed PyTorch build and
+each CUDA device visible to that process. On a one-GPU laptop, the only GPU
+choice should be `cuda:0`. A job scheduler can expose one physical card under
+that same logical name, even when a host has several cards.
+
+`mosaic.device_info()` returns the same inventory as the `result` object from
+`mosaic devices --json`. The `default` field is the preferred model device for
+automatic placement. Each entry in `cuda` contains its logical `device`, GPU
+`name`, compute `capability` and `max_phonon_atoms`. The size limit applies to
+the saved-table CUDA solver. It does not restrict model size. Discovery does
+not test model compatibility or reserve GPU memory for the calculation.
+
+When only CPU appears, check `status` and `reason`. A missing or CPU-only
+PyTorch installation requires a different environment or a CUDA-enabled
+build. If the GPU is hidden, check the job allocation or
+[`CUDA_VISIBLE_DEVICES`](https://docs.pytorch.org/docs/2.10/cuda_environment_variables.html).
+If the status is `incompatible`, the GPU architecture falls outside the
+[targets in that PyTorch build](https://docs.pytorch.org/docs/2.10/generated/torch.cuda.get_arch_list.html).
+MOSAIC checks for a matching CUDA binary or
+[forward-compatible PTX](https://docs.nvidia.com/cuda/blackwell-compatibility-guide/index.html).
+If PyTorch cannot initialize CUDA, check the driver and the selected runtime.
+The terminal uses the environment selected with **e**. In an SSH session
+that is the remote environment. Changing environments refreshes both menus.
+
 ## CLI JSON contract
 
-Add `--json` to `models list`, `models info ID`, `plan` or `build`.
+Add `--json` to `devices`, `models list`, `models info ID`, `plan` or `build`.
 Stdout contains one UTF-8 JSON object. Logs and warnings go to stderr.
 The flag takes precedence over `--summary`. Without the flag, plan and build
 retain their usual detailed reports or compact summaries.
@@ -290,7 +410,7 @@ The envelope contains `schema` (`mosaic.cli/1`), `command` (for example
 a null error. Handled failures return status 2, null result and an
 error with `code`, `message` and `hint`. Branch on the code. Values include
 `model_not_found`, `ambiguous_model`, `unreadable_model`, `backend_mismatch`,
-`model_changed`, `authorization_required`, `digest_mismatch`, `missing_dependency`,
+`model_changed`, `authorization_required`, `digest_mismatch`, `missing_dependency`, `device_unavailable`,
 `architecture_required`, `unsupported_format`, `ineligible`, `memory_limit`, `invalid_argument`, `invalid_archive`,
 `path_not_found`, `output_exists`, `io_error` and `execution_error`.
 

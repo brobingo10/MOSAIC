@@ -188,6 +188,7 @@ def response(
     group,
     *,
     packed=False,
+    fused=False,
     audit=False,
     products=None,
 ):
@@ -251,13 +252,15 @@ def response(
             if lr.partial is not None:
                 edge = torch.stack((dst, src))
                 if packed:
-                    op = packed_action(lr.step, split_types, edge, r0, getattr(lr, "basis", None))
+                    op = packed_action(
+                        lr.step, split_types, edge, r0, getattr(lr, "basis", None), fused=fused
+                    )
                     op.check(prev, src, sender, lr.partial, lr.a)
                     stats["angular_probes"].append(getattr(op.kernel, "probes", 0))
                     if compact and frames is not None:
                         op.incoming(p, k, prev, frames, dz, abbreviated=products is not None)
                     else:
-                        op.transport(p, prev, src, order[n:], dz)
+                        op.transport(p, prev, src, order[n:], dz, fused=fused)
                 else:
                     op = tangent_action(lr.step, split_types, edge, r0)
                     _transport(

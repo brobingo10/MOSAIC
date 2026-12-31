@@ -365,13 +365,35 @@ def aggregate(message, dst, n):
     return message.new_zeros(n, message.shape[-1]).index_add_(0, dst, message)
 
 
-def forward(obj, k, h, v):
-    model, attrs, n = obj.model, obj.attrs, obj.n
-    layer, product = model.interactions[k], model.products[k]
+def geometry(obj, v):
+    """Native edge inputs, optionally shared by the two density interactions."""
+    model = obj.model
     r = v.detach().requires_grad_()
     lengths = torch.linalg.vector_norm(r, dim=1, keepdim=True)
-    radial, cutoff = model.radial_embedding(lengths, attrs, obj.edge, model.atomic_numbers)
+    radial, cutoff = model.radial_embedding(lengths, obj.attrs, obj.edge, model.atomic_numbers)
     angular = model.spherical_harmonics(-r)
+    return r, lengths, radial, cutoff, angular
+
+
+def polynomial(product, features, attrs, factor):
+    """Value on a first-order tape, with per-channel second derivatives held aside."""
+    n, channels, width = features.shape
+    species = attrs.new_ones(n, 1) if getattr(product, "use_agnostic_product", False) else attrs
+    values, operators = [], []
+    for op in product.symmetric_contractions.contractions.children():
+        base, jac, half = factor(op).coefficients(features, species)
+        delta = (features - features.detach()).reshape(-1, width, 1)
+        values.append((base + torch.bmm(jac, delta)).reshape(n, -1))
+        operators.append(
+            (jac.reshape(n, channels, -1, width), half.reshape(n, channels, -1, width, width))
+        )
+    return torch.cat(values, dim=1), operators
+
+
+def forward(obj, k, h, v, *, shared=None, elemental=ElementLinear):
+    model, attrs, n = obj.model, obj.attrs, obj.n
+    layer, product = model.interactions[k], model.products[k]
+    r, lengths, radial, cutoff, angular = geometry(obj, v) if shared is None else shared
     gated = _name(layer) == _GATED
     if gated:
         # Both embeddings depend on species only. At fixed species this is
@@ -403,21 +425,11 @@ def forward(obj, k, h, v):
     else:
         d = (1 if density else layer.avg_num_neighbors) + aggregate(rho, obj.dst, n)
         z = layer.linear(total) / d
-        skip = ElementLinear(layer.skip_tp)
+        skip = elemental(layer.skip_tp)
         a = z if residual else skip(z, attrs)
     features = layer.reshape(a)
     channels, width = features.shape[-2:]
-    values, operators = [], []
-    species = attrs.new_ones(n, 1) if getattr(product, "use_agnostic_product", False) else attrs
-    for op in product.symmetric_contractions.contractions.children():
-        base, jac, half = Factored(op).coefficients(features, species)
-        delta = (features - features.detach()).reshape(-1, width, 1)
-        # First derivative graph only. The analytic second derivative is used below.
-        values.append((base + torch.bmm(jac, delta)).view(n, -1))
-        operators.append(
-            (jac.view(n, channels, -1, width), half.view(n, channels, -1, width, width))
-        )
-    core = torch.cat(values, dim=1)
+    core, operators = polynomial(product, features, attrs, Factored)
     y = product.linear(core)
     if residual and product.use_sc:
         y = y + (layer.skip_tp(h) if gated else skip(h, attrs))
@@ -447,7 +459,7 @@ def forward(obj, k, h, v):
         core=core,
         k=k,
         angular=angular.detach(),
-        weights=w.detach(),
+        weights=w.detach() if shared is None else w,
         channels=channels,
         width=width,
     )
@@ -507,6 +519,11 @@ def edge_partials(lr, grads, idx, serial):
     lr.J, lr.D, lr.K, *mixed = (ordinary if serial else grouped_grad)(dr, inputs)
     lr.B = mixed[0] if mixed else None
     check(lr.K, lr.K.transpose(-1, -2))
+    local_hessian(lr, grads)
+
+
+def local_hessian(lr, grads):
+    """Finish the polynomial and density response at fixed receiver adjoints."""
     lr.az = grads[lr.z].detach()
     if lr.gate_value is not None:
         lr.gate_adjoint = grads[lr.gate_value].detach()
@@ -529,7 +546,9 @@ def edge_partials(lr, grads, idx, serial):
 
 class MaceJet:
     @torch.enable_grad()
-    def __init__(self, backend, crystal, types, support, *, cuda):
+    def __init__(
+        self, backend, crystal, types, support, *, cuda, split=None, elemental=ElementLinear
+    ):
         model = self.model = backend.model
         src, dst, shift = support.src, support.dst, support.S
         self.n = n = len(crystal)
@@ -543,10 +562,11 @@ class MaceJet:
         x = torch.tensor(crystal.positions, device=dev)
         self.r = x[self.src] - x[self.dst] - self.shift @ x.new_tensor(crystal.cell)
         h = model.node_embedding(self.attrs)
+        shared = geometry(self, self.r) if split is not None else None
         self.layers = []
         total = 0
         for k in range(backend.depth):
-            lr, h, e = forward(self, k, h, self.r)
+            lr, h, e = forward(self, k, h, self.r, shared=shared, elemental=elemental)
             self.layers.append(lr)
             if lr.pair is not None:
                 total = total + lr.pair
@@ -554,7 +574,10 @@ class MaceJet:
         offsets = model.atomic_energies_fn(self.attrs)[:, self.head_index]
         energy = (offsets + model.scale_shift(total, self.heads)).sum()
         self.energy = energy.item()
-        variables = [lr.r for lr in self.layers]
+        if shared is None:
+            variables = [lr.r for lr in self.layers]
+        else:
+            variables = [shared[0], shared[-1], *(lr.weights for lr in self.layers)]
         for lr in self.layers:
             variables.extend([lr.total, lr.d, lr.z, lr.core])
             if lr.gate_value is not None:
@@ -563,11 +586,14 @@ class MaceJet:
                 variables.append(lr.pair)
         raw = torch.autograd.grad(energy, variables, retain_graph=True)
         grads = dict(zip(variables, raw, strict=True))
-        g = sum(raw[: backend.depth])
+        g = sum(raw[: backend.depth]) if shared is None else raw[0]
         self.forces = (aggregate(g, self.dst, n) - aggregate(g, self.src, n)).cpu().numpy()
-        for lr in self.layers:
-            edge_partials(lr, grads, self.dst, cuda)
-        self.K = sum(lr.K for lr in self.layers)
+        if shared is None:
+            for lr in self.layers:
+                edge_partials(lr, grads, self.dst, cuda)
+            self.K = sum(lr.K for lr in self.layers)
+        else:
+            self.K = split(self.layers, grads, self.dst, shared[-1])
         # Readout acts independently at each site. Its input is the last state.
         h = h.detach().requires_grad_()
         if cuda:
@@ -581,14 +607,17 @@ class MaceJet:
 
 def element(lr, x, attrs):
     """Apply a single receiver's fixed-species linear map to many tangents."""
-    kind = int(attrs.argmax())
-    out = [None] * len(lr.skip.widths)
-    for sl, width, oi, w, scale in lr.skip.paths:
+    return by_kind(lr.skip, x, int(attrs.argmax()))
+
+
+def by_kind(skip, x, kind):
+    out = [None] * len(skip.widths)
+    for sl, width, oi, w, scale in skip.paths:
         t = x[:, sl].reshape(len(x), width, -1).transpose(1, 2)
         result = (t.reshape(-1, width) @ (w[kind] * scale)).view(len(x), -1, w.shape[-1])
         y = result.transpose(1, 2).flatten(1)
         out[oi] = y if out[oi] is None else out[oi] + y
-    return lr.skip._combine(x, out)
+    return skip._combine(x, out)
 
 
 @torch.enable_grad()
@@ -742,56 +771,68 @@ def transport(lr, p, edges, mapped, prev, acc, left, right, col, msg, batch, gro
         msg.index_add_(0, receive[here], z.view(-1, 3, z.size(1)))
 
 
+def incoming(jet, lr, p, i, previous, acc, msg, rho, batch, grouped):
+    """Assemble the actual receiver in its original order, including the central slot."""
+    k = lr.k + 1
+    edges = p.edges[i]
+    c, mapped = p.gather(k, i)
+    col = torch.as_tensor(c, dtype=torch.long, device=jet.device)
+    index = torch.as_tensor(edges, device=jet.device)
+    msg[col] = lr.J[index]
+    rho[col] = lr.D[index]
+    msg[0] = -msg[col].sum(0)
+    rho[0] = -rho[col].sum(0)
+    left, right = [torch.as_tensor(v, device=jet.device) for v in p.pairs(k, i)]
+    if k > 1:
+        transport(lr, p, edges, mapped, previous, acc, left, right, col, msg, batch, grouped)
+    return left, right
+
+
 @torch.no_grad()
-def images(jet, p, tile, batch, grouped):
+def images(jet, p, tile, batch, grouped, *, site_batches=None):
     acc = Accumulator(p, jet.device)
     acc.edges(jet)
     previous, skip = [], []
     for k, lr in enumerate(jet.layers, 1):
-        next_state, next_skip = [], []
-        for i in range(p.n):
-            s = p.counts[k][i]
-            edges = p.edges[i]
-            c, mapped = p.gather(k, i)
-            col = torch.as_tensor(c, dtype=torch.long, device=jet.device)
-            index = torch.as_tensor(edges, device=jet.device)
-            msg = jet.r.new_zeros((s, 3, lr.J.size(-1)))
-            rho = jet.r.new_zeros((s, 3, 1))
-            msg[col] = lr.J[index]
-            rho[col] = lr.D[index]
-            msg[0] = -msg[col].sum(0)
-            rho[0] = -rho[col].sum(0)
-            left, right = [torch.as_tensor(v, device=jet.device) for v in p.pairs(k, i)]
-            if k > 1:
-                transport(
-                    lr, p, edges, mapped, previous, acc, left, right, col, msg, batch, grouped
+        next_state, next_skip = [None] * p.n, [None] * p.n
+        schedule = site_batches[k - 1] if site_batches is not None else None
+        if schedule is not None:
+            from ._accelerate.mace_sites import receivers
+
+            for left, right, a, b in receivers(
+                jet, lr, p, previous, skip, next_state, next_skip, acc, batch, schedule
+            ):
+                add_triangular(acc, left, right, a, b, tile, 1)
+        else:
+            for i in range(p.n):
+                s = p.counts[k][i]
+                msg = jet.r.new_zeros((s, 3, lr.J.size(-1)))
+                rho = jet.r.new_zeros((s, 3, 1))
+                left, right = incoming(jet, lr, p, i, previous, acc, msg, rho, batch, grouped)
+                h, a, b = site(
+                    jet,
+                    lr,
+                    i,
+                    msg.flatten(0, 1),
+                    rho.flatten(0, 1),
+                    skip[i] if k > 1 else None,
+                    previous[i] if k > 1 else None,
                 )
-            h, a, b = site(
-                jet,
-                lr,
-                i,
-                msg.flatten(0, 1),
-                rho.flatten(0, 1),
-                skip[i] if k > 1 else None,
-                previous[i] if k > 1 else None,
-            )
-            if k < p.depth:
-                next_lr = jet.layers[k]
-                next_state.append(next_lr.layer.linear_up(h))
-                sc = None
-                if next_lr.residual and next_lr.product.use_sc:
-                    sc = (
-                        next_lr.layer.skip_tp(h)
-                        if next_lr.gate_input is not None
-                        else element(next_lr, h, jet.attrs[i])
-                    )
-                next_skip.append(sc)
-            add_triangular(acc, left, right, a, b, tile, 1)
+                if k < p.depth:
+                    next_lr = jet.layers[k]
+                    next_state[i] = next_lr.layer.linear_up(h)
+                    if next_lr.residual and next_lr.product.use_sc:
+                        next_skip[i] = (
+                            next_lr.layer.skip_tp(h)
+                            if next_lr.gate_input is not None
+                            else element(next_lr, h, jet.attrs[i])
+                        )
+                add_triangular(acc, left, right, a, b, tile, 1)
         previous, skip = next_state, next_skip
     return acc.finish(quadratic=True)
 
 
-def build(backend, crystal, support, types, meta):
+def build(backend, crystal, support, types, meta, *, split=None, site_batches=None):
     """Build all ordered IFCs on the same support as the ordinary MACE backend."""
     if backend.product_layout == "portable":
         types = backend.model.lookup[types]
@@ -800,9 +841,14 @@ def build(backend, crystal, support, types, meta):
     # CUDA TorchScript cannot batch all second backwards. Use scalar seeds
     # and channelwise angular products. The CPU uses the full readout Hessian.
     batch = 64 if cuda else 128
-    jet = MaceJet(backend, crystal, types, support, cuda=cuda)
+    elemental = ElementLinear
+    if site_batches is not None:
+        from ._accelerate.mace_sites import GroupedElement
+
+        elemental = GroupedElement
+    jet = MaceJet(backend, crystal, types, support, cuda=cuda, split=split, elemental=elemental)
     grouped = cuda and all(_channel_layout(lr) for lr in jet.layers[1:])
-    r, b = images(jet, support, backend.tile, batch, grouped=grouped)
+    r, b = images(jet, support, backend.tile, batch, grouped=grouped, site_batches=site_batches)
     meta.update(
         energy_eV=jet.energy,
         plan=support.cost(),

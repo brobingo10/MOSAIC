@@ -3,6 +3,7 @@
 import numpy as np
 import torch
 
+from mosaic._devices import MAX_CUDA_ORDER
 from mosaic.ifc import THZ, _hermitian, _points, _real, _signed
 
 from ._cusolver import Solver
@@ -95,7 +96,7 @@ class Spectrum:
 
     def _gpu(self, n, count, batch, table=None):
         lib = self.mode == "library" or (self.mode != "warp" and n > 32)
-        if n > 256 or (not lib and n > 32):
+        if n > MAX_CUDA_ORDER or (not lib and n > 32):
             raise Unavailable("matrix order exceeds solver limit")
         device = current(self.device)
         if self.mode == "auto" and (

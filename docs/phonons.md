@@ -21,6 +21,11 @@ neither `-o` nor `--plot`, `bands` writes CSV to stdout. With either option
 it prints a short summary. The plot can be a PDF or SVG. File export works
 without a display.
 
+In the 0.7.6 terminal, choose SVG for interactive viewing.
+Open a saved plot with `mosaic tui bands.svg` or press **o** in Results.
+Press **n** to save a full-resolution PNG beside the SVG, even if the
+terminal cannot show pictures. See the [viewer controls](../tui/README.md#display-and-files).
+
 ## Start from a crystal
 
 Install the extra for your model as described in the [model setup](../README.md#use-your-own-model).
@@ -97,9 +102,35 @@ For a segment `s`, take `bands.frequencies[s.start:s.stop]` and the correspondin
 slice of `distances`. Plot each segment separately. The default figure uses
 dashed vertical guides at jumps and a dashed horizontal line at zero.
 
+## Export to Phonopy
+
+Install the optional dependency with `python -m pip install 'mosaic-ifc[phonopy]'`.
+In Python, fold a saved table into a diagonal supercell and save the compact
+force constants in Phonopy YAML.
+
+```python
+from mosaic import IFCs
+from mosaic.phonopy import fold_to_phonopy
+
+fc = IFCs.load("fc.npz")
+ph = fold_to_phonopy(fc, (3, 2, 2))
+ph.save("phonopy_params.yaml", settings={"force_constants": True})
+```
+
+This one-way export combines periodic images. Exact phase agreement is
+guaranteed only when each fractional q component times its corresponding
+repeat is an integer. Keep the original MOSAIC archive for arbitrary q points.
+
 ## Choose a device
 
-Omitting the device keeps the NumPy CPU calculation. Select `auto` for
+The terminal starts bands and single q points on the preferred visible
+GPU when the solver supports the archive size. A mesh always uses the CPU
+FFT. The **Analysis device** field is independent of the device used to build
+the archive. Press **Enter** on a CPU-only field for details. Run
+[`mosaic devices`](models.md#checking-gpu-visibility) to inspect the runtime.
+
+In CLI and Python scripts, omitting the device keeps the NumPy CPU calculation.
+Select `auto` for
 size and eligibility checks or `cuda:0` to require a GPU solve on the first
 visible NVIDIA device. Bare `cuda` selects PyTorch's current CUDA device.
 Device numbers follow `CUDA_VISIBLE_DEVICES`. Label selection, CSV and

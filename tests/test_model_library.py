@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from mosaic import IFCs, checkpoints, identify, models
+from mosaic import IFCs, checkpoints, execution_summary, identify, models
 from mosaic._accelerate import Unsupported
 from mosaic.cli import main
 
@@ -368,6 +368,42 @@ assert not {'torch','mace','sevenn','nequip','ase','safetensors'}.intersection(s
         ):
             self.json("plan", "cell", code="invalid_argument")
 
+    def test_optimization_reports_are_specific_to_each_plan_and_build(self):
+        fc = IFCs.load(ROOT / "mosaic/data/la.mace.ifc.npz")
+        cases = (
+            (
+                "Signed symmetry",
+                {
+                    "symmetry_method": "signed-joint-links",
+                    "group": 8,
+                    "orbit_sites": 5,
+                    "orbit_edges": 74,
+                    "signed_transform": "cuda-gather",
+                },
+            ),
+            ("Split derivatives", {"edge_derivatives": "torch"}),
+            (
+                "Split + grouped sites",
+                {
+                    "edge_derivatives": "cpu",
+                    "site_batch": 4,
+                    "site_layers": [1],
+                    "site_variant": "composed",
+                },
+            ),
+            ("Fused scatter", {"fused_scatter": True}),
+            ("CUDA receiver lists", {"fused_scatter": "cuda-receiver-lists"}),
+        )
+        for label, details in cases:
+            with self.subTest(label=label):
+                with patch.dict(fc.metadata, details):
+                    for value in (fc.metadata, fc):
+                        report = models.execution_report(value)
+                        self.assertEqual(report["optimization"], label)
+                        self.assertIn(label, execution_summary(value))
+                        self.assertEqual({k: report[k] for k in details}, details)
+                self.assertNotIn("optimization", models.execution_report(fc))
+
     def test_simulated_cuda_records_and_stale_plan(self):
         # Only reporting is simulated here. Neither torch nor CUDA is needed.
         fields = {
@@ -376,12 +412,14 @@ assert not {'torch','mace','sevenn','nequip','ase','safetensors'}.intersection(s
             "device": "cuda:0",
             "acceleration_status": "selected",
             "budget_bytes": 1024,
+            "fused_scatter": "cuda-receiver-lists",
             "release_engine": "graph",
         }
         planned = models.execution_report(fields)
         self.assertEqual(planned["execution_kind"], "specialized_cuda")
         self.assertEqual(planned["memory"]["budget_bytes"], 1024)
         self.assertEqual(planned["release_engine"], "graph")
+        self.assertEqual(planned["optimization"], "CUDA receiver lists")
         self.assertIsNone(planned["actual_engine"])
         fc = IFCs.load(ROOT / "mosaic/data/la.mace.ifc.npz")
         fc.metadata.update(
@@ -397,6 +435,8 @@ assert not {'torch','mace','sevenn','nequip','ase','safetensors'}.intersection(s
         self.assertEqual(report["row_engine"], "copies")
         self.assertEqual(report["execution_kind"], "ordinary_cuda")
         self.assertEqual(report["fallback_reason"], "changed budget")
+        self.assertNotIn("optimization", report)
+        self.assertNotIn("fused_scatter", report)
 
     def test_resolved_tace_baseline_preserves_identity(self):
         class Baseline:

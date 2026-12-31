@@ -1,10 +1,11 @@
 # mosaic-tui
 
-A Rust terminal interface for the installed MOSAIC 0.7.5 CLI. The TUI
-delegates model selection, calculations and figure export to MOSAIC.
-It does not install packages or fetch models.
-You can still switch to a 0.7.4, 0.7.3, 0.7.2 or 0.7.2rc2 environment.
-Select a 0.7.5 environment to use the new model formats and settings.
+A Rust terminal interface for the installed MOSAIC CLI. The TUI
+delegates model selection, calculations and SVG/PDF export to MOSAIC.
+The native viewer opens plots and saves PNGs without invoking Python.
+The 0.7.6 terminal also works with MOSAIC 0.7.5, 0.7.4, 0.7.3, 0.7.2 and
+0.7.2rc2. The selected installation determines which model formats and
+device settings are available.
 
 ## Installed with MOSAIC
 
@@ -13,7 +14,7 @@ wheels include the executable. Automatic band paths, CSV, SVG and PDF
 export are included in the default installation.
 
 ```sh
-pip install mosaic-ifc
+python -m pip install --upgrade mosaic-ifc
 mosaic tui --example
 ```
 
@@ -23,14 +24,37 @@ to see full paths and execution details. Changes to the draft keep the previous
 result available under **3** until another calculation succeeds.
 
 Use `mosaic-tui path/to/fc.npz` to open an archive or `python -m mosaic tui`
-to browse files. To install from a checkout, run `python -m pip install .`
-at the repository root.
+to browse files.
 
 The launcher passes its own Python executable to the native program.
 It works by absolute path without activation and ignores other commands on
 `PATH`. Use `--mosaic` or `--python` to override that choice for a session.
 For model calculations install the model runtime in the same environment,
 or change environments with **e** before planning.
+
+Leave **Acceleration** on **auto**. The terminal shows **Optimization**
+when an eligible MACE or NequIP calculation can use one of the optimized
+methods. Press **f** for details. After the build, this field describes
+the saved result even if the plan changed.
+
+## Choose a device
+
+The terminal queries the selected installation through `mosaic devices --json`.
+It prefers the first visible CUDA device for model construction, bands and
+single q points, subject to the solver's size and hardware limits. Meshes use
+CPU. Use **← →** on **Build device** or **Analysis device** to change the
+selection. With one visible GPU you should see **cuda:0** and its name.
+The analysis **auto** option lets MOSAIC use CPU for smaller workloads.
+
+Choose the GPU in **Build device**. Leave **Acceleration** on **auto**
+to allow ordinary PyTorch on that GPU when the specialized kernels do
+not support the model. **CUDA kernels only** requires those kernels.
+
+When only CPU is available, press **Enter** on the device field to see why.
+Use **e** to choose a different environment. In a shell, run `mosaic devices`
+to check your installation. An older CLI without device discovery starts on
+CPU. Press **Enter** on the device field to enter a device manually, or
+install the matching version to enable detection.
 
 ## Standalone Rust build
 
@@ -61,19 +85,18 @@ For construction, select a separate environment with the model runtime.
 
 1. Scan the folder and choose a model. The folder defaults to
    `MOSAIC_MODEL_DIR`, then to MOSAIC's own default.
-2. Set applicable variants and the build device. A private model needs a
-   SHA-256 obtained independently from its provider. Listing a digest grants
-   no authorization. Loading a model can run code.
-   Press **i** to inspect the format, architecture and any missing inputs.
-   For bare weights, enter the original **JSON config** or a matching native
-   **Template**. A private template needs its own **Template pin**. The
-   model pin does not authorize it. Clear the current path with Ctrl+U and
-   Enter to switch inputs. Legacy NequIP weights require an unfrozen
-   deployment from the same training setup. Unsupported exports remain
-   visible with the reason they cannot run.
-3. Choose **Load model and plan the build**. Review the estimated storage,
-   device, engine and fallback reason. Only **Build IFCs** starts construction.
-4. **Go to Phonons** keeps the saved file selected. A new analysis starts on
+2. Choose an energy head or other variant if needed. Press **i** for the
+   format and any missing inputs. For bare weights, enter the original
+   **JSON config** or a matching **Template**. Clear an entry with Ctrl+U
+   and Enter to switch between them. Legacy NequIP weights need an unfrozen
+   deployment from the same training setup.
+3. Press **Enter** on **Load model and plan**. This loads the selected files
+   directly. There is no checksum to enter for a model or template. Only
+   open files you trust, since some formats can run code. Browsing a folder
+   never runs model code.
+4. Review the forecast and select **Build IFCs**. If an input changed since
+   planning, rescan and make a new plan first.
+5. **Go to Phonons** keeps the saved file selected. A new analysis starts on
    request. The analysis device is independent. Mesh FFTs always use CPU.
 
 ## Controls
@@ -89,7 +112,10 @@ For construction, select a separate environment with the model runtime.
 | p, a in Phonons | Edit band path, q or mesh, open advanced settings |
 | s, v, g in Results | Samples, available inline figure, one-based row |
 | ← →, ↑ ↓ in Samples | Browse q samples and scroll frequency ranks |
-| p, o in Results | Edit input or explicitly reuse its IFC file, open the saved figure |
+| p in Results | Edit input or explicitly reuse its IFC file |
+| o in Results | Enlarge the image or use the displayed fallback |
+| n, x | Save the full SVG as PNG, open the original on a graphical desktop |
+| +, −, arrows, 0 in the viewer | Zoom in, zoom out, pan, fit the image |
 | f, l, e, ? | Files and details, log, change environment, help |
 | Esc during work | Ask to cancel. Select the named stop action to confirm. |
 | q | Quit |
@@ -108,12 +134,38 @@ imaginary modes. The bundled La₂IrPt structure is unrelaxed.
 
 ## Display and files
 
-Kitty with known cell dimensions and a positive graphics probe can show the
-backend SVG. The app rasterizes its paths with resvg and transmits pixels
-directly. Multiplexers, unknown terminals, PDF and `--no-images` use numeric
-samples. The figure stays on the machine that ran MOSAIC. Opening it uses
-`xdg-open` on Linux or `open` on macOS and asks for confirmation in detected
-SSH sessions.
+Press **o** or click the preview to open the full-screen image. Use **+**
+and **−** to zoom up to 400%, the arrow keys to pan, **0** to fit and
+**Esc** to return. Opening the image from Samples preserves the selected
+row and precision. To reopen a plot, select it in Setup or supply its path.
+
+```sh
+mosaic tui mosaic-results/demo.svg
+mosaic tui mosaic-results/demo.png
+```
+
+The viewer renders SVG paths with resvg and sends a PNG through the terminal
+after a positive Kitty graphics reply. This works over SSH without a remote
+desktop, GPU or shared filesystem. If SSH omits pixel sizes the app asks for
+the cell size, then falls back to a placement in rows and columns. Use
+`--no-images` to disable queries and inline images entirely. Multiplexers,
+unconfirmed terminals and PDF results start in Samples.
+
+Press **n** in Results or while viewing an SVG to save the **entire** plot
+as a lossless PNG, 1,920 pixels on the longer edge. This works without
+graphics support. With a headless or remote text terminal, **o** in Results
+also saves the PNG. The saved path is shown after export and under **f**.
+The file stays beside the SVG on the host running MOSAIC. A repeated save
+uses a new name such as `demo-02.png`. On a graphical desktop, **x** opens
+the original in the system viewer. Linux uses `xdg-open` or `gio open` and
+macOS uses `open`. Remote desktop launches require
+confirmation. PDF files require an external viewer.
+
+Use self-contained MOSAIC SVGs with labels converted to paths or static
+PNGs up to 4,096 pixels per side. The input size limit is 16 MiB. The SVG
+viewer has no font or external resource loader and rejects text, scripts,
+embedded images, filters and patterns. The native viewer does not need
+the original IFCs, a model or a plotting environment.
 
 Outputs are staged in a private subdirectory of the selected folder, then
 published without replacement. The destination filesystem must support hard
@@ -124,7 +176,7 @@ session and leaves saved files on disk. It does not maintain a history database.
 ## Test
 
 From this directory, run the fixture and view tests with `cargo test --locked`.
-The optional installation test uses a standard MOSAIC 0.7.5 installation.
+The optional installation test uses a standard MOSAIC installation.
 Set `MOSAIC_TEST_CSV` to a reference CSV for an exact comparison on the same stack.
 
 ```sh
@@ -141,7 +193,9 @@ unresponsive child process.
 python3 -m venv .testing
 .testing/bin/python -m pip install pyte
 .testing/bin/python tests/smoke.py target/release/mosaic-tui .reader/bin/mosaic
+.testing/bin/python tests/graphics.py target/release/mosaic-tui .reader/bin/mosaic
 .testing/bin/python tests/model_flow.py target/release/mosaic-tui
+.testing/bin/python tests/devices.py target/release/mosaic-tui
 .testing/bin/python tests/recovery.py target/release/mosaic-tui /path/to/minimal/bin/python .reader/bin/mosaic
 .testing/bin/python tests/installed.py /path/to/installed/venv
 ```

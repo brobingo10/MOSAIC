@@ -9,6 +9,7 @@ from importlib import import_module
 from pathlib import Path
 
 from ._bundle import read_object
+from ._devices import check_model_device, device_info
 from ._registry import ACCELERATION, ADAPTERS, BACKENDS, ENGINES, OPTION_OWNER
 from .checkpoints import _CheckpointError, _choose, _legacy_weights, _snapshot, _unwrap, identify
 from .ifc import Backend, IFCs, _as_crystal
@@ -66,17 +67,12 @@ def _construct(name, source, options):
         raise ValueError("TACE uses its dedicated engine")
     try:
         cls = getattr(import_module(f".{name}", __package__), ADAPTERS[name].class_name)
-        if str(options["device"]).startswith("cuda"):
+        if options["device"] == "auto":
+            options["device"] = device_info()["default"]
+        elif str(options["device"]).startswith("cuda"):
             import torch
 
-            device = torch.device(options["device"])
-            if not torch.cuda.is_available() or (
-                device.index is not None and device.index >= torch.cuda.device_count()
-            ):
-                raise ValueError(
-                    f"CUDA device {device} is unavailable. Use device='cpu' (CLI --device cpu) "
-                    "or check the visible GPUs and your PyTorch CUDA installation."
-                )
+            check_model_device(torch, options["device"])
         return cls(source, **options)
     except ImportError as exc:
         extra = ADAPTERS[name].extra or name
@@ -215,6 +211,9 @@ def load_backend(
     or a supported constructor config.
     A template is copied, never mutated. Only load files you trust.
 
+    device="auto" prefers the current visible CUDA device, then CPU when
+    CUDA is unavailable. The default is CPU. Explicit CUDA requests are strict.
+
     acceleration="auto" selects qualified exact optimizations on automatic
     engines. "off" disables these optimizations. Specific routes are strict.
     Inspect execution_summary(fc) and fc.metadata["engine"] after calculate().
@@ -341,6 +340,19 @@ def _record_execution(net, info):
     return info
 
 
+def _optimization(data):
+    """Name a selected kernel without inferring it from the model or device."""
+    if data.get("symmetry_method"):
+        return "Signed symmetry"
+    if data.get("edge_derivatives"):
+        return "Split + grouped sites" if data.get("site_batch") else "Split derivatives"
+    if data.get("fused_scatter") == "cuda-receiver-lists":
+        return "CUDA receiver lists"
+    if data.get("fused_scatter") is True:
+        return "Fused scatter"
+    return None
+
+
 def execution_summary(result):
     """Summarize one plan, IFCs object or metadata dictionary, including old archives."""
     data = result.metadata if isinstance(result, IFCs) else result
@@ -359,6 +371,8 @@ def execution_summary(result):
     if "engine" not in data and "derivative" in data:
         method = data["derivative"]
     summary = f"{family} | device {device} | {method} | acceleration {status}"
+    if optimization := _optimization(data):
+        summary += f" | {optimization}"
     if reason:
         # Keep the original preflight codes in JSON and existing archives.
         explanation = {

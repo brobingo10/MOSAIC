@@ -30,4 +30,5 @@ silicon-*/
 /path.csv
 /mesh.csv
 /mosaic/_mosaic_tui
+/mosaic/_accelerate/_kernels.so
 /mosaic-results/

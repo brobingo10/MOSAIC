@@ -13,19 +13,25 @@ pub const MANUAL: &str = "GAMMA:0,0,0 X:.5,0,0 | Y:0,.5,-.5 GAMMA:0,0,0";
 pub struct Source {
     pub file: PathBuf,
     pub example: bool,
+    pub atoms: u64,
     pub engine: Option<String>,
     pub device: Option<String>,
 }
 impl Source {
     pub fn read(file: PathBuf, example: bool, report: &Value) -> Self {
+        let metadata = report.get("metadata").unwrap_or(report);
         Self {
             file,
             example,
-            engine: report["engine"]
+            atoms: report["atoms"]
+                .as_u64()
+                .or(report["diagnostics"]["atoms"].as_u64())
+                .unwrap_or(1),
+            engine: metadata["engine"]
                 .as_str()
-                .or(report["actual_engine"].as_str())
+                .or(metadata["actual_engine"].as_str())
                 .map(String::from),
-            device: report["device"].as_str().map(String::from),
+            device: metadata["device"].as_str().map(String::from),
         }
     }
 }
@@ -53,7 +59,7 @@ pub fn inspect(env: &Backend, io: &Progress, file: &Path) -> Result<Source> {
             .context("MOSAIC could not read this IFC file. Choose another .npz file.")?,
     )?;
     ensure!(report.is_object(), "Unexpected IFC inspection response");
-    Ok(Source::read(file.into(), false, &report["metadata"]))
+    Ok(Source::read(file.into(), false, &report))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

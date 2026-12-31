@@ -13,7 +13,7 @@ from zlib import error as ZlibError
 
 from . import _bundle, checkpoints
 from ._registry import ADAPTERS
-from .backends import load_backend
+from .backends import _optimization, load_backend
 from .backends import plan as _plan
 from .ifc import IFCs
 
@@ -368,7 +368,7 @@ def execution_report(result):
         for key in ("head", "modal", "model_key", "species_map", "convention")
         if key in architecture
     }
-    return {
+    report = {
         "model_id": _model_id(family, digest) if digest else None,
         "sha256": digest,
         "sha256_kind": architecture.get("sha256_kind"),
@@ -394,3 +394,20 @@ def execution_report(result):
         "edges": support.get("edges"),
         "cutoff_gap_A_capped": info.get("cutoff_gap_A_capped"),
     }
+    if optimization := _optimization(info):
+        report["optimization"] = optimization
+        for key in (
+            "symmetry_method",
+            "signed_transform",
+            "group",
+            "orbit_sites",
+            "orbit_edges",
+            "edge_derivatives",
+            "site_batch",
+            "site_layers",
+            "site_variant",
+            "fused_scatter",
+        ):
+            if key in info:
+                report[key] = info[key]
+    return report

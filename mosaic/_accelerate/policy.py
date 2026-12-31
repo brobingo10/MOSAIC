@@ -170,7 +170,46 @@ def _cpu(net, c, support, mode):
         )
 
     if net.name == "mace":
-        raise Unsupported("retain the native polynomial kernel")
+        if not auto:
+            raise Unsupported("retain the native polynomial kernel")
+        from mosaic import _omat
+
+        from . import mace_edges, mace_symmetry
+
+        method = mace_symmetry.prefer(p)
+        if method:
+            from .mace_links import build
+
+            s = mace_symmetry.prepare(net, c, p, method)
+            return _cpu_decision(
+                net,
+                c,
+                support,
+                "omat",
+                partial(build, net, c, p, s, method),
+                symmetry_method=method,
+                orbit_edges=len(s.rep),
+                derivative_batch=None,
+                engine_reason="two-stage density MACE product layout",
+                **_group_info(s.g),
+            )
+
+        split, site_batches, details = mace_edges.select(net, p, c.numbers)
+
+        def build_mace(meta):
+            types = torch.tensor([net.species[z] for z in c.numbers], device=net.device)
+            return _omat.build(net, c, p, types, meta, split=split, site_batches=site_batches)
+
+        return _cpu_decision(
+            net,
+            c,
+            support,
+            "omat",
+            build_mace,
+            derivative_batch=None,
+            engine_reason="two-stage density MACE product layout",
+            **details,
+        )
     if net.name in ("chgnet", "mattersim") or (mode == "invariant" and net.name == "schnet"):
         if mode not in ("auto", "invariant", "paired"):
             raise Unsupported("requires an invariant field program")
@@ -213,6 +252,7 @@ def _cpu(net, c, support, mode):
         raise Unsupported("requires an affine or TACE route")
     tace = net.name == "tace"
     packed = False
+    fused = False
     if tace:
         if mode == "packed" or _work(p, 2304) > _CPU_WORK:
             raise Unsupported("dedicated TACE layout or work estimate")
@@ -228,6 +268,10 @@ def _cpu(net, c, support, mode):
         if _work(p, width) > _CPU_WORK:
             raise Unsupported("affine work estimate")
         packed = mode != "joint" and not (auto and width <= 320 and p.depth <= 3)
+        if auto and net.name == "nequip" and width == 320 and p.depth == 2:
+            from .nequip_cpu import eligible
+
+            fused = eligible(steps, p)
         if packed:
             try:
                 packed_layout(steps)
@@ -260,12 +304,17 @@ def _cpu(net, c, support, mode):
         from .affine import response
 
         types = torch.tensor([net.species[z] for z in c.numbers], device=net.device)
-        return response(net, c, p, types, meta, group, packed=packed, products=products)
+        return response(
+            net, c, p, types, meta, group, packed=packed or fused, fused=fused, products=products
+        )
 
-    route = "point" if group is not None else "packed" if packed else "joint"
+    route = "point" if group is not None else "packed" if packed or fused else "joint"
     if products:
         route = "paired"
-    return _cpu_decision(net, c, support, route, execute, **_group_info(group))
+    details = _group_info(group)
+    if fused:
+        details["fused_scatter"] = True
+    return _cpu_decision(net, c, support, route, execute, **details)
 
 
 @dataclass(frozen=True)
@@ -315,12 +364,20 @@ class Policy:
 
             planner = Planner(net, self.mode, self.workspace, self.host)
             try:
-                q = planner.prepare(support)
+                # Driver modules and scratch are bound to the active context.
+                # An indexed model can live on a different GPU from the caller.
+                with torch.cuda.device(net.device):
+                    q = planner.prepare(support, crystal=crystal)
             except Unavailable as exc:
                 raise Unsupported(str(exc)) from exc
+
+            def run_cuda():
+                with torch.cuda.device(net.device):
+                    return planner.execute(crystal, q)
+
             return Decision(
                 lambda: dict(p.cost(), architecture=net.describe(), **q.details),
-                partial(planner.execute, crystal, q),
+                run_cuda,
             )
         except Unsupported as exc:
             if self.mode != "auto":

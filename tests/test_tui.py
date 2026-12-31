@@ -31,6 +31,10 @@ class TestTerminal(unittest.TestCase):
         for args in (["--python=/env/bin/python"], ["--mosaic", "/env a/bin/mosaic"]):
             self.assertEqual(self.launch(args), args)
 
+    def test_saved_figure_path(self):
+        for name in ("my plots/bands.svg", "my plots/dispersion.png"):
+            self.assertEqual(self.launch([name]), ["--python", sys.executable, name])
+
     def test_missing_binary(self):
         with (
             patch("mosaic._tui.Path.is_file", return_value=False),

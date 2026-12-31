@@ -1,5 +1,25 @@
 # Release notes
 
+## 0.7.6 · 2026-12-31
+
+- Load your own fits and templates from the terminal without typing a
+  checksum. Scanning never executes a checkpoint. If an input changes,
+  make a fresh plan. Only load models and templates you trust.
+- Choose among the CUDA devices visible to the selected interpreter.
+  The terminal prefers CUDA for eligible calculations. Use `mosaic devices`
+  or `mosaic.device_info()` to inspect the runtime. Scripts keep their CPU
+  defaults and can request automatic model placement with `--device auto`
+  or `device="auto"`.
+- Open saved SVG and PNG plots, zoom and pan in Kitty-compatible terminals,
+  and export a full PNG with **n** even in a text-only SSH session.
+- Automatic planning can reuse exact symmetries or split derivatives for
+  eligible MACE fits and combine NequIP message accumulation. Both CPU
+  and supported CUDA paths use FP64. Plans and build reports identify
+  the selected optimization. Explicit acceleration choices are unchanged.
+- Linux x86-64 and AArch64 wheels include the terminal and optional C11
+  kernels. Source installations can use the portable paths without a
+  compatible C compiler. Existing IFC archives remain readable.
+
 ## 0.7.5 · 2026-12-30
 
 - Identify legacy NequIP deployments, earlier layer names in tensor checkpoints

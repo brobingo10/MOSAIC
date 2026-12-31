@@ -4,6 +4,7 @@ include docs/models.md docs/phonons.md docs/ase.md docs/terminal.png
 include examples/models_*.json
 include examples/*.py examples/*.extxyz examples/*.ipynb
 include tests/*.py tests/la.legacy.npz
+include mosaic/_accelerate/_kernels.c
 include tui/Cargo.toml tui/Cargo.lock tui/README.md tui/prepare.py tui/NOTICES.txt
 recursive-include tui/src *.rs
 recursive-include tui/tests *.py *.json

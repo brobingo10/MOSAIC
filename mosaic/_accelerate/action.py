@@ -48,17 +48,26 @@ class Action:
         expected = torch.autograd.grad(partial, a, probe[:, 0][sender], retain_graph=True)[0]
         torch.testing.assert_close(z, expected, rtol=1e-10, atol=1e-11)
 
-    def transport(self, p, prev, src, dest, dz):
-        up = self.up(prev)
-        width = dz.size(0) // p.n
+    def _scatter(self, up, src, dest, slots):
         size = self.kernel.width if isinstance(self.kernel, Packed) else up.size(2)
-        out = up.new_zeros(p.n * width, 3, size)
+        out = up.new_zeros(slots, 3, size)
         stride = min(64, max(1, 2**20 // (len(src) * 3 * size)))
         for low in range(0, dest.size(1), stride):
             end = min(low + stride, dest.size(1))
             x = up[:, 3 * low : 3 * end][src]
             y = self.messages(x)
             out.index_add_(0, dest[:, low:end].flatten(), y.reshape(-1, 3, size))
+        return out
+
+    def transport(self, p, prev, src, dest, dz, *, fused=False):
+        up = self.up(prev)
+        width = dz.size(0) // p.n
+        if fused:
+            from .nequip_cpu import accumulate
+
+            out = accumulate(self.kernel, up, src, dest, dz.size(0))
+        else:
+            out = self._scatter(up, src, dest, dz.size(0))
         dz += self.down(out.flatten(0, 1)).view_as(dz)
         residual = self.skip(prev)
         if residual is not None:
@@ -117,7 +126,7 @@ class Action:
                     dz[target[valid]] += local[i, columns[valid]]
 
 
-def packed_action(step, types, link, r, cached=None):
+def packed_action(step, types, link, r, cached=None, *, fused=False):
     """Small extraction boundary. Numerical transport is shared."""
     if hasattr(step, "conv"):
         conv = step.conv
@@ -147,6 +156,10 @@ def packed_action(step, types, link, r, cached=None):
             conv.linear_2,
             lambda t: conv.sc(t, attrs[:, None, :]) if conv.sc is not None else None,
         )
+        if fused and conv.sc is not None:
+            from .nequip_cpu import fixed_skip
+
+            result.skip = fixed_skip(conv.sc, attrs)
         result.up_width = conv.tp_scatter.tp.irreps_in1.dim
         return result
     if hasattr(step, "block"):

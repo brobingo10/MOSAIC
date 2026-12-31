@@ -10,7 +10,7 @@ use crate::{
         Screen::*,
     },
     backend::clean,
-    models::{list, text, CONFIG, TEMPLATE, TEMPLATE_PIN, VARIANTS},
+    models::{list, text, CONFIG, TEMPLATE, VARIANTS},
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -222,6 +222,14 @@ pub fn draw(frame: &mut Frame, app: &App) -> Layout {
         }
         return c.layout;
     }
+    if let Some(v) = app
+        .viewer
+        .as_ref()
+        .filter(|_| app.panels.is_empty() && app.work.is_none())
+    {
+        c.viewer(v);
+        return c.layout;
+    }
     c.header();
     if !app.panels.is_empty() {
         c.layout.hits.clear();
@@ -388,7 +396,22 @@ impl Canvas<'_, '_> {
             },
         );
         let extra = if choice { "  ‹ ›" } else { "" };
-        let value = tail(value, w - col - width(extra));
+        let room = w.saturating_sub(col + width(extra));
+        let value = if matches!(a, Device | BuildDevice) {
+            let note = self
+                .app
+                .devices
+                .description(value, self.app.device_atoms(a));
+            let id = device(value);
+            let left = room.saturating_sub(width(id) + 3);
+            if note.is_empty() || left < 5 {
+                id.into()
+            } else {
+                format!("{id} · {}", tail(note, left))
+            }
+        } else {
+            tail(value, room)
+        };
         self.line(
             x + col,
             y,
@@ -485,6 +508,46 @@ impl Canvas<'_, '_> {
         self.fill(0, y - 1, self.w, 3, self.t.bar);
         if !a.notice.is_empty() {
             self.line(2, y - 1, self.w - 4, &a.notice, self.t.amber.into());
+        } else if a.editor.is_none()
+            && a.panels.is_empty()
+            && a.work.is_none()
+            && matches!(a.screen, Figure | Samples)
+            && a.run.is_some()
+            && a.figure_file().is_some_and(crate::picture::svg)
+        {
+            let hints: &[(&str, char)] = if a.save_instead() {
+                &[("n Save PNG", 'n')]
+            } else if a.desktop {
+                &[
+                    ("o Open image", 'o'),
+                    ("n Save PNG", 'n'),
+                    ("x Desktop", 'x'),
+                ]
+            } else {
+                &[("o Open image", 'o'), ("n Save PNG", 'n')]
+            };
+            let mut col = 2;
+            for &(label, key) in hints {
+                self.dim(col, y - 1, width(label), label);
+                self.layout.bind(
+                    Rect::new(col, y - 1, width(label), 1),
+                    None,
+                    KeyCode::Char(key),
+                );
+                col += width(label) + 4;
+            }
+        } else if a.editor.is_none()
+            && matches!(a.current(), Device | BuildDevice)
+            && a.panels.is_empty()
+        {
+            let tip = if a.devices.manual() {
+                "Older MOSAIC version. Enter a device manually or upgrade to detect GPUs."
+            } else if !a.can_switch(a.current()) {
+                "Enter for device details · e to change the Python environment"
+            } else {
+                "← → to choose a device · e to change the Python environment"
+            };
+            self.dim(2, y - 1, self.w - 4, tip);
         }
         let mut items: Vec<(&str, String, Action)> = vec![];
         if a.editor.is_some() {
@@ -578,21 +641,19 @@ impl Canvas<'_, '_> {
         self.title(3, y, w, &a.label(e.field));
         let hint = match e.field {
             Environment => "MOSAIC executable, Python interpreter or virtual environment folder",
-            Pin => "Use the provider’s independent SHA-256. The scan cannot establish trust.",
+            Device => "Enter cpu, auto or a CUDA device such as cuda:0.",
+            BuildDevice => "Enter cpu or a CUDA device such as cuda:0.",
             BandPath => "Fractional q · LABEL:x,y,z   | marks a jump   ·   Type auto to reset",
             PathEntry if a.picker.structure => {
                 "Paste the file path of one periodic structure, or enter a folder."
             }
-            PathEntry => "Paste a .npz file path or enter a folder. Spaces are allowed.",
+            PathEntry => "Enter an IFC (.npz), plot (.svg or .png) or folder. Spaces are allowed.",
             Folder => "Enter a model folder. Leave blank to use the environment default.",
             GoTo => "One-based data row in the completed CSV",
             Filter => "Filter locally as you type. Clear to show all rows.",
             Stem => "Base name for the CSV and optional figure",
             Variant(CONFIG) => "Original constructor JSON. Clear to switch to a template.",
             Variant(TEMPLATE) => "Matching native model or unfrozen deployment.",
-            Variant(TEMPLATE_PIN) => {
-                "Independent template SHA-256. Leave blank for catalog entries."
-            }
             Variant(_) => "Leave blank for the model default.",
             _ => "Type to replace the selection. Use ← → to edit the existing text.",
         };

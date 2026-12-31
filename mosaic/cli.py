@@ -21,6 +21,7 @@ from . import (
     _model_cli,
     calculate,
     convert_model,
+    device_info,
     execution_summary,
     identify,
     load_backend,
@@ -56,6 +57,7 @@ def _parser(parser_class=argparse.ArgumentParser):
         epilog="""Interactive terminal
   mosaic tui --example
   mosaic tui fc.npz
+  mosaic tui mosaic-results/demo.svg
 
 Phonons from the included example
   mosaic example demo.npz
@@ -68,8 +70,9 @@ With your own model
   mosaic plan CELL --model mace-omat-0-medium --summary
   mosaic identify MODEL
   mosaic backends
-  mosaic plan CELL --checkpoint MODEL --sha256 TRUSTED_DIGEST --summary
-  mosaic build CELL new.npz --checkpoint MODEL --sha256 TRUSTED_DIGEST
+  mosaic devices
+  mosaic plan CELL --checkpoint MODEL --trust-checkpoint --device auto --summary
+  mosaic build CELL new.npz --checkpoint MODEL --trust-checkpoint --device auto
 
 Use 'mosaic COMMAND --help' for examples and options.""",
     )
@@ -115,6 +118,8 @@ Use 'mosaic COMMAND --help' for examples and options.""",
     sub.add_argument("ifc", help="saved IFC .npz")
     _summary_option(sub)
     cmds.add_parser("backends", help="list model families, install extras and package versions")
+    devices = cmds.add_parser("devices", help="list visible CUDA devices and explain CPU fallback")
+    _cli_json.json_option(devices)
     sub = cmds.add_parser(
         "identify",
         help="probe a local checkpoint without loading it",
@@ -138,7 +143,7 @@ Use 'mosaic COMMAND --help' for examples and options.""",
             allow_abbrev=name not in ("plan", "build"),
             usage=usage,
             description=msg[0].upper() + msg[1:] + ".",
-            epilog=f"  mosaic {name} {example} --checkpoint MODEL --sha256 TRUSTED_DIGEST"
+            epilog=f"  mosaic {name} {example} --checkpoint MODEL --trust-checkpoint"
             + ("\nWithout a model, plan can only estimate TACE support." if name == "plan" else ""),
             formatter_class=argparse.RawDescriptionHelpFormatter,
         )
@@ -167,7 +172,9 @@ Use 'mosaic COMMAND --help' for examples and options.""",
         )
         if name in ("plan", "build", "validate"):
             _summary_option(sub)
-            model.add_argument("--device", help="cpu (default) or a CUDA device such as cuda:0")
+            model.add_argument(
+                "--device", help="cpu (default), auto (prefer CUDA), cuda or cuda:INDEX"
+            )
             sub.add_argument(
                 "structure",
                 type=Path,
@@ -421,6 +428,22 @@ def _run(a):
         raise FileExistsError(f"refusing to overwrite {output}")
     if a.cmd == "backends":
         return _backends()
+    if a.cmd == "devices":
+        info = device_info()
+        if a.json:
+            return info
+        print(f"Python    {info['python']}")
+        if info["torch_version"]:
+            print(
+                f"PyTorch   {info['torch_version']}   CUDA {info['cuda_version'] or 'unavailable'}"
+            )
+        print("cpu       CPU")
+        for row in info["cuda"]:
+            print(f"{row['device']:<10}{row['name']}")
+        print(f"Preferred device   {info['default']}")
+        if info["reason"]:
+            print(info["reason"])
+        return
     if a.cmd == "models":
         return _model_cli.inventory(a)
     if a.cmd == "example":
@@ -506,7 +529,7 @@ def main(argv=None):
     options = argv[: argv.index("--")] if "--" in argv else argv
     if (
         options
-        and options[0] in ("models", "plan", "build", "bands", "phonons")
+        and options[0] in ("devices", "models", "plan", "build", "bands", "phonons")
         and any(arg == "--json" or arg.startswith("--json=") for arg in options)
     ):
         domain = _bands_cli if argv[0] in ("bands", "phonons") else _model_cli

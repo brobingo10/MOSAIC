@@ -1,12 +1,13 @@
 """MOSAIC public interface for force constants and phonons."""
 
+from ._devices import device_info
 from .backends import BACKENDS, execution_summary, load_backend, plan
 from .checkpoints import identify
 from .conversion import convert_model
 from .ifc import Backend, Crystal, IFCs, calculate, mesh, path
 from .validation import validate
 
-__version__ = "0.7.5"
+__version__ = "0.7.6"
 __all__ = [
     "BACKENDS",
     "Backend",
@@ -14,6 +15,7 @@ __all__ = [
     "IFCs",
     "calculate",
     "convert_model",
+    "device_info",
     "execution_summary",
     "from_ase",
     "identify",

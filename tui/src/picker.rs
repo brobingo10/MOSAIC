@@ -1,3 +1,4 @@
+use crate::picture;
 use anyhow::{Context, Result};
 use std::{
     env, fs,
@@ -47,7 +48,10 @@ impl Picker {
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with('.')
                 || !(data.is_dir()
-                    || data.is_file() && (structure || name.to_lowercase().ends_with(".npz")))
+                    || data.is_file()
+                        && (structure
+                            || name.to_lowercase().ends_with(".npz")
+                            || picture::supported(&path)))
             {
                 continue;
             }
@@ -58,7 +62,14 @@ impl Picker {
                 bytes: data.len(),
             });
         }
-        entries.sort_by_cached_key(|f| (!f.folder, f.name.to_lowercase()));
+        // Keep IFCs first when a folder contains both archives and saved figures.
+        entries.sort_by_cached_key(|f| {
+            (
+                !f.folder,
+                !structure && !f.folder && picture::supported(&f.path),
+                f.name.to_lowercase(),
+            )
+        });
         if let Some(p) = dir.parent() {
             entries.insert(
                 0,

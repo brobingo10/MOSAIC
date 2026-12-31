@@ -48,6 +48,20 @@ def check(env, folder, reference):
                 t.pump(0.3)
             finally:
                 t.close()
+            saved = folder / "saved 0" / "demo.svg"
+            # Reading a plot is native. Even an absent analysis environment works.
+            t = Session([*cmd, saved, "--no-images", "--mosaic", folder / "missing"], folder)
+            try:
+                t.wait("Inline images unavailable")
+                t.wait("Save PNG")
+                if i == 0:
+                    t.send("n")
+                    t.wait("PNG saved")
+                    assert saved.with_suffix(".png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+                t.send("q")
+                t.pump(0.3)
+            finally:
+                t.close()
             print("Passed", *cmd)
     assert not (folder / "picked-wrong-environment").exists()
 

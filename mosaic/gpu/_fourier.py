@@ -3,6 +3,7 @@
 import numpy as np
 import torch
 
+from mosaic._devices import MAX_CUDA_ORDER, device_info
 from mosaic.ifc import _points, _signed
 from mosaic.phonons import DeviceUnavailable, FrequencyResult, _options
 
@@ -111,7 +112,8 @@ class _Fourier:
 
 def _device(device):
     if not torch.cuda.is_available() or torch.version.hip:
-        raise Unavailable("NVIDIA CUDA unavailable. Check PyTorch, the driver and CUDA visibility.")
+        reason = device_info()["reason"] or "Check PyTorch, the driver and CUDA visibility."
+        raise Unavailable(f"NVIDIA CUDA unavailable. {reason} Run 'mosaic devices'.")
     count = torch.cuda.device_count()
     index = int(device.split(":")[1]) if ":" in device else torch.cuda.current_device()
     if index >= count:
@@ -162,8 +164,10 @@ class PreparedSpectrum:
             raise RuntimeError("closed spectrum context")
         self.last = None
         n = len(self._factor)
-        if n > 256:
-            raise Unavailable(f"matrix order {n} exceeds CUDA limit 256. Use device='cpu'.")
+        if n > MAX_CUDA_ORDER:
+            raise Unavailable(
+                f"matrix order {n} exceeds CUDA limit {MAX_CUDA_ORDER}. Use device='cpu'."
+            )
         if self._op.device.index is None:
             self._op.device = _device(self._request)
         if self._table is None:

@@ -310,12 +310,13 @@ def _site(lr, prev, dz, acc, images, tile):
 
 
 @torch.no_grad()
-def images(jet, p, tile, angular_rows, return_bytes):
+def images(jet, p, tile, angular_rows, return_bytes, receiver=None):
     acc = Grid(p, jet.device, return_bytes=return_bytes)
     acc.edges(jet)
+    maps = receiver(p, jet.device) if receiver is not None else None
     prev = None
     for k, lr in enumerate(jet.layers, 1):
-        m = Images(p, k, jet.device, padded=True)
+        m = maps[k - 1] if maps is not None else Images(p, k, jet.device, padded=True)
         if k > 1:
             m.add_mixed(acc.grid, lr.B, prev.view(-1, 3, prev.size(2)))
             del lr.B

@@ -7,23 +7,43 @@ command, an interactive terminal, automatic band paths and PDF/SVG plots.
 
 ## Install and open the terminal
 
+The **0.7.6** terminal can open saved plots, export PNGs, select a
+visible GPU and load your own models without manual checksum entry.
+
 Use Python 3.11 or newer. Try the included La₂IrPt example without a model,
 ASE, PyTorch or a GPU.
 
 ```sh
-pip install mosaic-ifc
+python -m pip install --upgrade mosaic-ifc
 mosaic tui --example
 ```
 
 Press **Enter** on **Calculate bands** to save a 287-row CSV and an SVG
 plot in `./mosaic-results`. Press **f** for the file paths and **q** to quit.
+On a terminal with Kitty graphics, press **o** to enlarge the plot,
+**+** or **−** to zoom and **Esc** to return. Press **n** to save a PNG
+even over plain SSH. To reopen a saved plot without recalculating, run
+`mosaic tui mosaic-results/demo.svg` or choose the SVG or PNG in Setup.
+
 Run `mosaic tui fc.npz` to open a saved file. The equivalent `mosaic-tui`
 command and `python -m mosaic tui` use the same environment. To select a
 different installation, use **e**, `--python` or `--mosaic`.
 
+The terminal checks the selected Python environment and prefers its first
+usable CUDA device for builds, bands and single q points. A single visible
+GPU appears as **cuda:0**. Use **← →** on the device field to change it.
+The build and analysis devices are independent. Mesh FFTs run on CPU.
+When only CPU is available, press **Enter** on the device field for details.
+Run [`mosaic devices`](docs/models.md#checking-gpu-visibility) in a shell or
+`mosaic.device_info()` in Python to check the interpreter, PyTorch build and
+visible GPUs. For a fresh GPU environment, choose a
+[CUDA-enabled PyTorch build](https://pytorch.org/get-started/previous-versions/)
+that supports your GPU and driver. Install it before the model extras.
+
 ![MOSAIC in Kitty showing the example dispersion, seven segments and three jumps](https://raw.githubusercontent.com/brobingo10/MOSAIC/v0.7.4/docs/terminal.png)
 
-Kitty can display the figure inline. Other terminals show signed frequencies
+Terminals that confirm Kitty graphics can show the figure inline. Text-only
+terminals show signed frequencies
 and paths to the saved files. Press **s** to browse samples and **g** to jump to
 a row. Press **p** to edit the band path and reuse the same IFC file.
 
@@ -91,6 +111,18 @@ print(fc.mesh_frequencies((8, 8, 8)).shape)  # (512, 12)
 
 ## Use your own model
 
+In an environment with your model runtime and MOSAIC installed, run
+
+```sh
+mosaic tui --structure cell.extxyz --model-dir ./my-potentials
+```
+
+Choose your fit and press **Enter** on **Load model and plan**. Select
+**Build IFCs** to save the force constants. Scanning only reads metadata
+and file contents. The terminal handles file identity automatically, even
+when a template is needed. Only load models and templates you trust, since
+some formats can run code.
+
 Start a separate environment for each family. The following CPU workflow
 uses a **local** catalogued MACE-OMAT-0-medium file in `my-potentials/`.
 MOSAIC never downloads weights. Supply a single, fully periodic ASE-readable
@@ -115,24 +147,22 @@ mosaic phonons fc.npz --q 0 .375 .3125 --json
 ```
 
 Only plan and build need the model here. You can also run the final
-`phonons` command in the `reader` environment. Inventory scans local files without
-deserializing them. A filename or scanned digest cannot authorize loading.
-A catalog pin identifies a supported checkpoint. **Loading can execute code.**
-For a private fit use a digest from an independently trusted source. Set
-`MODEL` to its path and `TRUSTED_SHA256` to that full digest.
+`phonons` command in the `reader` environment. For your own MACE fit, set `MODEL` to its
+path. In scripts, `--trust-checkpoint` lets you load a file you trust without
+a checksum. You can still use `--sha256` to require an exact file.
 
 ```sh
 . mace-env/bin/activate
 mosaic identify "$MODEL"
-mosaic plan cell.extxyz --checkpoint "$MODEL" --sha256 "$TRUSTED_SHA256" --summary
-mosaic build cell.extxyz private.npz --checkpoint "$MODEL" --sha256 "$TRUSTED_SHA256" --summary
+mosaic plan cell.extxyz --checkpoint "$MODEL" --trust-checkpoint --summary
+mosaic build cell.extxyz private.npz --checkpoint "$MODEL" --trust-checkpoint --summary
 mosaic inspect private.npz --summary
 ```
 
 Use the environment for your fit and repeat selection flags on every
 command. Bare weights need a matching architecture via `--config` or
 a separately authorized `--template`. Add `weights` for safetensors.
-In 0.7.5, check `architecture` and `reason` in `mosaic identify` or press
+Check `architecture` and `reason` in `mosaic identify` or press
 **i** on a model in the terminal. **Required** means the file lacks a
 usable constructor. The build settings show which inputs you can supply.
 **Unsupported** identifies a format or energy head that needs a different
@@ -149,7 +179,7 @@ In Python, reuse the loaded backend unchanged.
 import os
 import mosaic
 
-model = mosaic.load_backend(checkpoint=os.environ["MODEL"], sha256=os.environ["TRUSTED_SHA256"])
+model = mosaic.load_backend(checkpoint=os.environ["MODEL"], trust_checkpoint=True)
 print(mosaic.execution_summary(mosaic.plan("cell.extxyz", model)))
 fc = mosaic.calculate("cell.extxyz", model)
 print(fc.metadata["engine"], fc.diagnostics())
@@ -219,7 +249,7 @@ python -m pip check
 
 ### Optional CUDA for saved tables
 
-CPU is the default. In a fresh environment with a compatible NVIDIA driver,
+The CLI and Python API default to CPU. In a fresh environment with a compatible NVIDIA driver,
 install CUDA-enabled PyTorch, NVRTC and cuSOLVER. For example, on the
 qualified CUDA 12.8 stack with compute capability 12.0, run the following
 with an available GPU.
@@ -281,16 +311,31 @@ in pairs. Run `jupyter lab examples/silicon.ipynb` with this kernel.
 
 ## Execution and validation
 
-CPU and automatic engine selection are the defaults. The planner checks
+Scripts default to CPU and automatic engine selection. Use `--device auto`
+or `device="auto"` to prefer CUDA when loading a model. The planner checks
 the restored operators, graph, device and memory limits. Compatible private
 fits can qualify. The build records the actual engine and any fallback
 reason. Use `--json` for a structured response. See `mosaic build --help` for overrides.
 
+Leave **Acceleration** on **auto** to use the optimizations below. Check
+**Optimization** on the plan and again after building. Press **f** for
+details, or use `--summary` on the command line. An ordinary build has
+no extra optimization label.
+
+- With one PyTorch CPU thread, eligible two-layer density MACE models can
+  split angular and radial derivatives. Certain first-layer sites can also
+  share a contraction. A separate method can reuse exact Cartesian sign
+  symmetries in dense cells. Eligible NequIP models can accumulate packed
+  messages directly at receivers. The [CPU selection notes](docs/models.md#cpu-selection)
+  describe the optional CPU library and the selection checks.
 - `--device cuda:0` selects the first visible GPU. The specialized full-list
   kernels require compute capability 12.0 and PyTorch 2.10.0 with CUDA 12.8.
   Use `--acceleration cuda` to require that path. An ineligible request
   fails. Automatic selection can choose another engine and reports the
   reason in the summary and `fc.metadata["acceleration_fallback"]`.
+  On eligible GPUs, the [automatic CUDA planner](docs/models.md#cuda-selection)
+  can reuse exact MACE symmetries, split MACE bond derivatives or prepare
+  NequIP receiver lists together. These choices keep the entire image table.
 - `--acceleration off` disables the acceleration planner. Use
   `--engine auto --acceleration off` for ordinary engine selection,
   including eligible two-stage density MACE products.
@@ -330,8 +375,8 @@ Check a new fit against independent derivatives of the native energy.
 Inspect the reference size first because this can cost more than a build.
 
 ```bash
-mosaic validate private.npz --checkpoint "$MODEL" --sha256 "$TRUSTED_SHA256" --plan-only --summary
-mosaic validate private.npz --checkpoint "$MODEL" --sha256 "$TRUSTED_SHA256" --summary
+mosaic validate private.npz --checkpoint "$MODEL" --trust-checkpoint --plan-only --summary
+mosaic validate private.npz --checkpoint "$MODEL" --trust-checkpoint --summary
 ```
 
 IFC blocks are ordered energy Hessians in eV/Å² from site `i` in the
@@ -361,7 +406,7 @@ preserves the original derivations, benchmark protocols and reference data.
 ### Citation
 
 [Seung-Bin Kwon](https://orcid.org/0009-0007-4870-3783) (2026).
-[*MOSAIC* (v0.7.5)](https://github.com/brobingo10/MOSAIC).
+[*MOSAIC* (v0.7.6)](https://github.com/brobingo10/MOSAIC).
 [Citation metadata](CITATION.cff)
 
 For development builds, cite the exact Git commit you used. Cite the underlying

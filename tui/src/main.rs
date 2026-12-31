@@ -1,13 +1,15 @@
 mod analysis;
 mod app;
 mod backend;
+mod devices;
 mod graphics;
 mod models;
 mod picker;
+mod picture;
 mod ui;
 
 use anyhow::{ensure, Result};
-use app::{Action, App, Screen};
+use app::{Action, App};
 use backend::Backend;
 use clap::Parser;
 use crossterm::{
@@ -26,8 +28,10 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
+        mpsc::{self, RecvTimeoutError},
         Arc,
     },
+    thread,
     time::Duration,
 };
 
@@ -35,7 +39,7 @@ use std::{
 #[derive(Parser)]
 #[command(version)]
 struct Options {
-    /// Open a .npz IFC file or start in a folder.
+    /// Open an IFC archive (.npz), a MOSAIC plot (.svg or .png), or a folder.
     #[arg(conflicts_with_all=["example","structure"])]
     file: Option<PathBuf>,
     /// Prepare the included La₂IrPt example, then wait for Calculate bands.
@@ -78,6 +82,23 @@ impl Drop for Restore {
     }
 }
 
+fn input_events() -> io::Result<mpsc::Receiver<io::Result<Event>>> {
+    // Crossterm 0.28 can stay inside read() on a disconnected Unix PTY,
+    // even with a poll timeout. Keep cleanup and job cancellation independent
+    // of that read. Bound queued input while the terminal receives an image.
+    let (tx, rx) = mpsc::sync_channel(16);
+    thread::Builder::new()
+        .name("terminal input".into())
+        .spawn(move || loop {
+            let input = event::read();
+            let failed = input.is_err();
+            if tx.send(input).is_err() || failed {
+                break;
+            }
+        })?;
+    Ok(rx)
+}
+
 fn main() -> Result<()> {
     let opts = Options::parse();
     ensure!(
@@ -94,9 +115,24 @@ fn main() -> Result<()> {
     if !opts.no_mouse {
         execute!(io::stdout(), EnableMouseCapture)?;
     }
-    let kitty = !opts.no_images && graphics::probe();
-    let mut preview = graphics::Preview::default();
-    let mut term = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    let output: Box<dyn io::Write> = Box::new(io::stdout());
+    let mut term = Terminal::new(CrosstermBackend::new(output))?;
+    let result = run(opts, &stop, &mut term);
+    if !io::stdout().is_terminal() {
+        // Ratatui restores its cursor on drop and reports write errors to
+        // stderr. Both streams can belong to the same disconnected PTY.
+        *term.backend_mut() = CrosstermBackend::new(Box::new(io::sink()));
+        return Ok(());
+    }
+    result
+}
+
+fn run(
+    opts: Options,
+    stop: &AtomicBool,
+    term: &mut Terminal<impl ratatui::backend::Backend>,
+) -> Result<()> {
+    let mut preview = graphics::Preview::detect(!opts.no_images);
     term.clear()?;
     let backend = Backend {
         python: opts.python.is_some(),
@@ -109,7 +145,7 @@ fn main() -> Result<()> {
         backend,
         picker::absolute(&opts.output_dir),
         opts.model_dir.as_deref().map(picker::absolute),
-        kitty,
+        preview.is_some(),
     )?;
     if opts.example {
         app.activate(Action::Example);
@@ -118,7 +154,9 @@ fn main() -> Result<()> {
     } else if let Some(path) = opts.file {
         app.open_path(path, false)?;
     }
+    let input = input_events()?;
     let mut layout = ui::Layout::default();
+    let mut drawn = (0, 0);
     let mut dirty = true;
     while !app.quit && !stop.load(Ordering::Acquire) {
         if app.work.is_some() {
@@ -126,34 +164,42 @@ fn main() -> Result<()> {
             dirty = true;
         }
         if dirty {
-            term.draw(|f| layout = ui::draw(f, &app))?;
+            let frame = term.draw(|f| layout = ui::draw(f, &app))?;
+            drawn = (frame.area.width, frame.area.height);
             if let Some(limit) = layout.rank_limit {
                 app.rank = app.rank.min(limit);
             }
             if let Some(p) = app.panels.last_mut() {
                 p.scroll = p.scroll.min(layout.scroll_limit);
             }
-            if let Err(e) = preview.update(
-                layout.figure,
-                app.run.as_ref().and_then(|r| r.plot.as_deref()),
-            ) {
-                preview.clear()?;
-                app.kitty = false;
-                app.screen = Screen::Samples;
-                app.focus = Action::Precision;
-                app.notice = format!("Files saved. Preview unavailable. {e}");
-                continue;
+            if let Some(preview) = preview.as_mut() {
+                let view = app.viewer.as_ref().map(|v| v.view).unwrap_or_default();
+                if let Err(e) = preview.update(layout.figure, app.figure_file(), view) {
+                    preview.clear()?;
+                    app.image_failed(e);
+                    continue;
+                }
             }
             dirty = false;
         }
-        if !event::poll(Duration::from_millis(if app.work.is_some() {
-            55
-        } else {
-            200
-        }))? {
-            continue;
+        if let Some(preview) = preview.as_mut() {
+            preview.refresh_if_due()?;
         }
-        match event::read()? {
+        let timeout = Duration::from_millis(if app.work.is_some() { 55 } else { 200 });
+        let event = match input.recv_timeout(timeout) {
+            Ok(event) => event?,
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) if !io::stdin().is_terminal() => break,
+            Err(RecvTimeoutError::Timeout) => {
+                // Some launchers pass the PTY through but receive SIGWINCH
+                // themselves. An idle viewer should still fit the new size.
+                match terminal::size() {
+                    Ok((cols, rows)) if (cols, rows) != drawn => Event::Resize(cols, rows),
+                    _ => continue,
+                }
+            }
+        };
+        match event {
             // Never activate an invisible control while below the minimum size.
             Event::Key(k) if layout.too_small => {
                 if k.code == KeyCode::Char('q') && app.work.is_none() {
@@ -162,7 +208,9 @@ fn main() -> Result<()> {
             }
             Event::Key(k) => app.key(k),
             Event::Resize(_, _) => {
-                preview.clear()?;
+                if let Some(preview) = preview.as_mut() {
+                    preview.clear()?;
+                }
                 term.clear()?;
             }
             _ if layout.too_small => continue,

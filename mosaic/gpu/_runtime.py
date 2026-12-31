@@ -15,6 +15,8 @@ from threading import RLock
 
 import torch
 
+from mosaic._devices import MIN_CUDA_MAJOR
+
 _INT, _PTR, _STR, _SIZE = ct.c_int, ct.c_void_p, ct.c_char_p, ct.c_size_t
 _LOCK = RLock()
 _MAX = 2**31 - 1
@@ -48,7 +50,10 @@ def current(device):
     active = torch.cuda.current_device()
     if device.index is not None and device.index != active:
         raise Unavailable("select the model's CUDA device first")
-    if torch.cuda.get_device_capability()[0] < 6 or torch.cuda.is_current_stream_capturing():
+    if (
+        torch.cuda.get_device_capability()[0] < MIN_CUDA_MAJOR
+        or torch.cuda.is_current_stream_capturing()
+    ):
         raise Unavailable("FP64 atomics and ordinary eager execution required")
     return torch.device("cuda", active)
 

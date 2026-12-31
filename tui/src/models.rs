@@ -6,7 +6,11 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{fs::File, io, path::PathBuf};
+use std::{
+    fs::File,
+    io,
+    path::{Path, PathBuf},
+};
 
 pub fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("unrecorded")
@@ -48,16 +52,35 @@ pub fn scan(
 
 pub const CONFIG: usize = 4;
 pub const TEMPLATE: usize = 5;
-pub const TEMPLATE_PIN: usize = 6;
-pub const VARIANTS: [(&str, &str); 7] = [
+pub const VARIANTS: [(&str, &str); 6] = [
     ("--head", "Energy head"),
     ("--modal", "Modality"),
     ("--model-key", "Model key"),
     ("--species-map", "Species map"),
     ("--config", "JSON config"),
     ("--template", "Template"),
-    ("--template-sha256", "Template pin"),
 ];
+
+// These belong to one explicit plan. No user preferences or permissions
+// are saved, and the selected inputs are checked again before building.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Inputs {
+    cell: String,
+    config: Option<String>,
+    template: Option<String>,
+}
+
+fn file_digest(path: &Path) -> Result<String> {
+    let mut file = File::open(path).with_context(|| format!("Cannot read {}", path.display()))?;
+    ensure!(
+        file.metadata()?.is_file(),
+        "Expected a file at {}",
+        path.display()
+    );
+    let mut hash = Sha256::new();
+    io::copy(&mut file, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Selection {
@@ -66,7 +89,6 @@ pub struct Selection {
     pub model: Value,
     pub device: String,
     pub acceleration: String,
-    pub pin: String,
     pub choices: [String; VARIANTS.len()],
     pub output: PathBuf,
 }
@@ -78,19 +100,14 @@ impl Selection {
             model,
             device: "cpu".into(),
             acceleration: "auto".into(),
-            pin: String::new(),
             choices: Default::default(),
             output,
         }
-    }
-    pub fn private(&self) -> bool {
-        self.model["authorization"] != "catalogued"
     }
     pub fn supports(&self, i: usize) -> bool {
         match i {
             CONFIG if !self.choices[TEMPLATE].is_empty() => return false,
             TEMPLATE if !self.choices[CONFIG].is_empty() => return false,
-            TEMPLATE_PIN if self.choices[TEMPLATE].is_empty() => return false,
             _ => {}
         }
         self.model["selection_flags"]
@@ -105,7 +122,7 @@ impl Selection {
             path_str(&self.folder)?.into(),
         ])
     }
-    fn options(&self) -> Result<Vec<String>> {
+    fn options(&self, inputs: &Inputs) -> Result<Vec<String>> {
         let mut args = self.selector()?;
         args.extend([
             "--device".into(),
@@ -113,18 +130,16 @@ impl Selection {
             "--acceleration".into(),
             self.acceleration.clone(),
         ]);
-        if self.private() {
+        // The user requested Load or Build for this selection. Bind that
+        // request to the exact contents, including on older CLI versions.
+        // Never pass a blanket trust override or authorize anything on scan.
+        if self.model["authorization"] != "catalogued" {
+            let digest = text(&self.model, "sha256");
             ensure!(
-                self.pin.len() == 64 && self.pin.bytes().all(|b| b.is_ascii_hexdigit()),
-                "Enter the SHA-256 supplied independently by the model provider."
+                digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()),
+                "Cannot identify the selected model. Scan the folder again."
             );
-            ensure!(
-                self.model["sha256"]
-                    .as_str()
-                    .is_some_and(|digest| digest.eq_ignore_ascii_case(&self.pin)),
-                "The trusted SHA-256 differs from the model. Verify it with the provider."
-            );
-            args.extend(["--sha256".into(), self.pin.clone()]);
+            args.extend(["--sha256".into(), digest.to_owned()]);
         }
         if self.model["architecture"] == "required" {
             ensure!(
@@ -132,14 +147,8 @@ impl Selection {
                 "Supply the original JSON config or a matching template."
             );
         }
-        let pin = &self.choices[TEMPLATE_PIN];
-        if !pin.is_empty() {
-            ensure!(
-                self.supports(TEMPLATE_PIN)
-                    && pin.len() == 64
-                    && pin.bytes().all(|b| b.is_ascii_hexdigit()),
-                "Use the template provider’s independent SHA-256."
-            );
+        if let Some(template) = &inputs.template {
+            args.push(format!("--template-sha256={template}"));
         }
         for (i, value) in self.choices.iter().enumerate() {
             if self.supports(i) && !value.is_empty() {
@@ -148,7 +157,19 @@ impl Selection {
         }
         Ok(args)
     }
-    fn verify(&self, env: &Backend, io: &Progress) -> Result<Vec<u8>> {
+    fn inputs(&self) -> Result<Inputs> {
+        let optional = |idx| {
+            (self.supports(idx) && !self.choices[idx].is_empty())
+                .then(|| file_digest(Path::new(&self.choices[idx])))
+                .transpose()
+        };
+        Ok(Inputs {
+            cell: file_digest(&self.cell)?,
+            config: optional(CONFIG)?,
+            template: optional(TEMPLATE)?,
+        })
+    }
+    fn verify(&self, env: &Backend, io: &Progress) -> Result<Inputs> {
         io.stage("Rechecking structure and model identity");
         let info = env.json(io, "models info", self.selector()?.into_iter().skip(1))?;
         let entry = &info["entry"];
@@ -169,18 +190,7 @@ impl Selection {
                 .all(|k| entry[*k] == self.model[*k]),
             "Model changed. Scan the folder and plan the build again."
         );
-        let mut hash = Sha256::new();
-        io::copy(&mut File::open(&self.cell)?, &mut hash)?;
-        // Keep a separate content boundary for each constructor input.
-        // The backend still authorizes the model and template independently.
-        for i in [CONFIG, TEMPLATE] {
-            if self.supports(i) && !self.choices[i].is_empty() {
-                let mut data = Sha256::new();
-                io::copy(&mut File::open(&self.choices[i])?, &mut data)?;
-                hash.update(data.finalize());
-            }
-        }
-        Ok(hash.finalize().to_vec())
+        self.inputs()
     }
     fn check_report(&self, v: &Value, engine: &str) -> Result<()> {
         ensure!(
@@ -196,10 +206,10 @@ impl Selection {
         Ok(())
     }
     pub fn plan(self, env: Backend, io: &Progress) -> Result<Plan> {
-        let mut args = vec![path_str(&self.cell)?.to_string()];
-        args.extend(self.options()?);
         vacant(&self.output)?;
-        let digest = self.verify(&env, io)?;
+        let inputs = self.verify(&env, io)?;
+        let mut args = vec![path_str(&self.cell)?.to_string()];
+        args.extend(self.options(&inputs)?);
         io.stage("Loading model and planning the build");
         let report = env.json(io, "plan", args)?;
         io.note(&serde_json::to_string_pretty(&report)?);
@@ -207,7 +217,7 @@ impl Selection {
         Ok(Plan {
             selection: self,
             env,
-            digest,
+            inputs,
             report,
         })
     }
@@ -216,7 +226,7 @@ impl Selection {
 pub struct Plan {
     pub selection: Selection,
     pub env: Backend,
-    digest: Vec<u8>,
+    inputs: Inputs,
     pub report: Value,
 }
 impl Plan {
@@ -228,14 +238,14 @@ impl Plan {
         );
         let tmp = Staging::new(vec![s.output.clone()])?;
         ensure!(
-            self.digest == s.verify(env, io)?,
+            self.inputs == s.verify(env, io)?,
             "Structure changed or architecture file changed. Plan the build again."
         );
         let mut args = vec![
             path_str(&s.cell)?.to_string(),
             path_str(&tmp.local(0))?.to_string(),
         ];
-        args.extend(s.options()?);
+        args.extend(s.options(&self.inputs)?);
         io.stage("Building IFCs");
         let mut v = env.json(io, "build", args)?;
         s.check_report(&v, "actual_engine")?;
@@ -269,57 +279,82 @@ mod tests {
         )
     }
 
-    #[test]
-    fn no_implicit_permission() {
-        let mut s = example();
-        assert!(!s.options().unwrap().iter().any(|k| k == "--sha256"));
-        s.model["authorization"] = json!("required");
-        assert!(s.pin.is_empty() && s.options().is_err());
-        s.pin = "0".repeat(64);
-        assert!(s.options().is_err());
-        // Only a deliberate value in the provider input can authorize a private model.
-        s.model["sha256"] = json!("e".repeat(64));
-        s.pin = "e".repeat(64);
-        let options = s.options().unwrap();
-        assert_eq!(options.last(), Some(&s.pin));
-        assert!(!options.iter().any(|k| k.starts_with("--trust")));
+    fn inputs() -> Inputs {
+        Inputs {
+            cell: "cell".into(),
+            config: None,
+            template: None,
+        }
     }
+
     #[test]
-    fn weights_need_one_explicit_architecture_and_separate_pin() {
+    fn local_model_load_uses_exact_selection_without_user_input() {
         let mut s = example();
+        assert!(!s
+            .options(&inputs())
+            .unwrap()
+            .iter()
+            .any(|k| k == "--sha256"));
+        for auth in ["required", "sha256_required"] {
+            s.model["authorization"] = json!(auth);
+            s.model["sha256"] = json!("e".repeat(64));
+            let options = s.options(&inputs()).unwrap();
+            assert!(options
+                .windows(2)
+                .any(|pair| pair[0] == "--sha256" && pair[1] == "e".repeat(64)));
+            assert!(!options.iter().any(|k| k.starts_with("--trust")));
+        }
+        for bad in [
+            json!(null),
+            json!(""),
+            json!("a".repeat(63)),
+            json!("g".repeat(64)),
+        ] {
+            s.model["sha256"] = bad;
+            assert!(s.options(&inputs()).is_err());
+        }
+    }
+
+    #[test]
+    fn template_identity_is_automatic_and_bound_to_the_plan() {
+        let mut s = example();
+        let dir = tempfile::tempdir().unwrap();
+        s.cell = dir.path().join("cell");
+        std::fs::write(&s.cell, "atoms").unwrap();
         s.model["authorization"] = json!("required");
         s.model["architecture"] = json!("required");
         s.model["selection_flags"] = json!(["--config", "--template", "--template-sha256"]);
-        s.pin = text(&s.model, "sha256").to_string();
-        assert!(s.options().is_err());
-        assert!(!s.supports(TEMPLATE_PIN));
-        s.choices[CONFIG] = "original fit/args.json".into();
+        assert!(s.options(&s.inputs().unwrap()).is_err());
+        let config = dir.path().join("args.json");
+        std::fs::write(&config, "{}").unwrap();
+        s.choices[CONFIG] = config.display().to_string();
         assert!(!s.supports(TEMPLATE));
-        assert!(s
-            .options()
-            .unwrap()
-            .contains(&"--config=original fit/args.json".into()));
-        s.choices[TEMPLATE] = "model dir/user fit".into();
-        assert!(s.options().is_err());
+        let args = s.options(&s.inputs().unwrap()).unwrap();
+        assert!(args.contains(&format!("--config={}", config.display())));
+        assert!(!args.iter().any(|a| a.starts_with("--template")));
+        let template = dir.path().join("user fit");
+        std::fs::write(&template, "first deployment").unwrap();
+        s.choices[TEMPLATE] = template.display().to_string();
+        assert!(s.options(&s.inputs().unwrap()).is_err());
         s.choices[CONFIG].clear();
-        assert!(!s.supports(CONFIG) && s.supports(TEMPLATE_PIN));
-        let args = s.options().unwrap();
-        assert!(!args.iter().any(|a| a.starts_with("--template-sha256")));
-        s.choices[TEMPLATE_PIN] = "wrong".into();
-        assert!(s.options().is_err());
-        s.choices[TEMPLATE_PIN] = "a".repeat(64);
-        let args = s.options().unwrap();
-        assert!(args.contains(&"--template=model dir/user fit".into()));
-        assert!(args.contains(&format!("--template-sha256={}", "a".repeat(64))));
+        let selected = s.inputs().unwrap();
+        let args = s.options(&selected).unwrap();
+        assert!(args.contains(&format!("--template={}", template.display())));
+        let expected = format!("{:x}", Sha256::digest(b"first deployment"));
+        assert!(args.contains(&format!("--template-sha256={expected}")));
         assert!(!args.iter().any(|a| a.starts_with("--trust")));
+        std::fs::write(&template, "replacement").unwrap();
+        assert_ne!(s.inputs().unwrap(), selected);
+        assert_eq!(s.options(&selected).unwrap(), args);
     }
+
     #[test]
     fn variants_and_gpu_forecast() {
         let mut s = example();
         s.device = "cuda:0".into();
         s.choices[0] = "head two | other".into();
         s.choices[1] = "ignored".into();
-        let args = s.options().unwrap();
+        let args = s.options(&inputs()).unwrap();
         assert!(args.contains(&"--head=head two | other".into()));
         assert!(!args.iter().any(|x| x.contains("ignored")));
         let p = crate::backend::decode("plan", 0, include_str!("../tests/fixtures/cuda-plan.json"))

@@ -58,14 +58,18 @@ impl Canvas<'_, '_> {
             if p.structure {
                 "Choose a periodic structure"
             } else {
-                "Choose an IFC file"
+                "Choose an IFC file or plot"
             },
         );
         self.right(
             self.w - 3,
             y,
             12,
-            if p.structure { "All files" } else { "*.npz" },
+            if p.structure {
+                "All files"
+            } else {
+                "npz svg png"
+            },
             self.t.blue,
         );
         self.dim(
@@ -120,7 +124,7 @@ impl Canvas<'_, '_> {
                 left,
                 start + spacing * items.len() as u16,
                 w,
-                "No .npz files here. Try the example.",
+                "No IFCs or plots here. Try the example.",
             );
         }
         self.rule(left, sep, w);
@@ -134,6 +138,11 @@ impl Canvas<'_, '_> {
                 w,
                 if p.structure {
                     "Next, select a folder of local models."
+                } else if p
+                    .current()
+                    .is_some_and(|e| !e.folder && crate::picture::supported(&e.path))
+                {
+                    "Open this saved plot without recalculating."
                 } else {
                     "Next, choose a phonon calculation. No model needed."
                 },
@@ -224,14 +233,7 @@ impl Canvas<'_, '_> {
             let s = app.selection.as_ref().unwrap();
             self.title(2, y + 4, lw, text(&s.model, "display_name"));
             self.pair(2, y + 6, lw, 9, "Family", text(&s.model, "family"));
-            self.dim(2, y + 8, lw, "SHA-256 · Identity only");
-            self.line(
-                2,
-                y + 9,
-                lw,
-                &tail(text(&s.model, "sha256"), lw),
-                self.t.body.into(),
-            );
+            self.pair(2, y + 8, lw, 9, "Format", text(&s.model, "format"));
             self.action(2, b - 2, lw + 1, ModelInfo, "i", false);
             Some(&s.model)
         };
@@ -243,11 +245,14 @@ impl Canvas<'_, '_> {
             return;
         };
         let name = m["display_name"].as_str().unwrap_or(text(m, "model_id"));
-        let auth = if m["authorization"] == "catalogued" {
-            "Trusted catalog entry"
+        let source = if m["authorization"] == "catalogued" {
+            "Model catalog"
+        } else if m["sha256_kind"] == "bundle" {
+            "Local bundle"
         } else {
-            "Independent pin required"
+            "Local file"
         };
+        let file = m["paths"][0].as_str().unwrap_or(name);
         let architecture = text(m, "architecture");
         let needs_input = matches!(architecture, "required" | "unsupported");
         let compact = app.screen == Configure && needs_input;
@@ -271,8 +276,10 @@ impl Canvas<'_, '_> {
         if !compact || self.wide {
             self.pair(x, t, w, col, "Structure", &cell);
             t += step;
-            self.pair(x, t, w, col, "Model ID", text(m, "model_id"));
-            t += step;
+            if app.screen == Configure {
+                self.pair(x, t, w, col, "Model file", file);
+                t += step;
+            }
         }
         if app.screen == Models {
             self.pair(x, t, w, col, "Family", text(m, "family"));
@@ -293,7 +300,7 @@ impl Canvas<'_, '_> {
             self.pair(x, t, w, col, "Runtime", &runtime);
             t += step;
         }
-        self.pair(x, t, w, col, "Authorization", auth);
+        self.pair(x, t, w, col, "Source", source);
         t += step;
         if needs_input {
             self.pair(x, t, w, col, "Architecture", architecture);
@@ -305,8 +312,7 @@ impl Canvas<'_, '_> {
         self.rule(x, t, w);
         t += 1;
         if app.screen == Models {
-            self.pair(x, t, w, col, "File", &list(m, "paths"));
-            self.pair(x, t + 1, w, col, "SHA-256", text(m, "sha256"));
+            self.pair(x, t, w, col, "File", file);
             if needs_input && t + 2 < b {
                 let message = if architecture == "unsupported" {
                     "Unsupported export · i for details"
@@ -327,23 +333,6 @@ impl Canvas<'_, '_> {
             let s = app.selection.as_ref().unwrap();
             let n = app.sections()[0].len() as u16;
             let interval = if t + n * 2 <= b - 2 { 2 } else { 1 };
-            if s.private() {
-                self.field(
-                    x - 1,
-                    t,
-                    w + 1,
-                    col + 1,
-                    Pin,
-                    "Trusted pin",
-                    if s.pin.is_empty() {
-                        "Enter trusted SHA-256"
-                    } else {
-                        "Provided"
-                    },
-                    false,
-                );
-                t += interval;
-            }
             for (i, (_, label)) in VARIANTS.iter().enumerate() {
                 if s.supports(i) {
                     self.field(
@@ -355,8 +344,6 @@ impl Canvas<'_, '_> {
                         label,
                         match i {
                             CONFIG | TEMPLATE => fallback(&s.choices[i], "Choose one file"),
-                            TEMPLATE_PIN if s.choices[i].is_empty() => "SHA-256 or catalog",
-                            TEMPLATE_PIN => "Provided",
                             _ => fallback(&s.choices[i], "Model default"),
                         },
                         false,
@@ -371,8 +358,8 @@ impl Canvas<'_, '_> {
                 col + 1,
                 BuildDevice,
                 "Build device",
-                device(&s.device),
-                true,
+                &s.device,
+                app.can_switch(BuildDevice),
             );
             t += interval;
             self.field(
@@ -382,7 +369,11 @@ impl Canvas<'_, '_> {
                 col + 1,
                 Acceleration,
                 "Acceleration",
-                &s.acceleration,
+                if s.acceleration == "cuda" {
+                    "CUDA kernels only"
+                } else {
+                    &s.acceleration
+                },
                 true,
             );
             t += interval;
@@ -464,6 +455,7 @@ impl Canvas<'_, '_> {
         }
         let mut row = y + step + 1;
         let col = 21;
+        let kind = text(v, "execution_kind");
         self.pair(x, row, w, col, "Planned engine", text(p, "planned_engine"));
         row += step;
         if done {
@@ -488,7 +480,13 @@ impl Canvas<'_, '_> {
             );
             row += step;
         } else {
-            self.pair(x, row, w, col, "Execution", text(v, "execution_kind"));
+            let execution = match kind {
+                "ordinary_cuda" => "PyTorch on GPU",
+                "specialized_cuda" => "Specialized CUDA",
+                "cpu" => "CPU",
+                other => other,
+            };
+            self.pair(x, row, w, col, "Execution", execution);
             row += step;
             self.pair(
                 x,
@@ -504,10 +502,19 @@ impl Canvas<'_, '_> {
             .as_str()
             .or_else(|| v["mace_fallback"].as_str())
         {
-            for s in wrap(&format!("Fallback · {reason}"), w).iter().take(2) {
+            // A kernel eligibility refusal can still leave the build on CUDA.
+            let label = if kind == "ordinary_cuda" {
+                "Optimization skipped"
+            } else {
+                "Fallback"
+            };
+            for s in wrap(&format!("{label} · {reason}"), w).iter().take(2) {
                 self.line(x, row, w, s, self.t.amber.into());
                 row += 1;
             }
+        } else if let Some(method) = v["optimization"].as_str() {
+            self.pair(x, row, w, col, "Optimization", method);
+            row += 1;
         }
         self.rule(x, row, w);
         row += step;

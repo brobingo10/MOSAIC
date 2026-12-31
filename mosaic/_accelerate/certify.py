@@ -56,17 +56,18 @@ def intertwines(data, orders, s=(1, 1, 1), quarter=False):
     return np.array_equal(a, val)
 
 
-def stored_couplings(model):
+def coupling_buffers(model):
+    """Identify angular constants and magnetic axes without moving tensors."""
     for name, t in model.named_buffers():
         match = BASIS.search(name)
         if match:
-            yield name, t.detach().cpu().numpy(), [[int(x)] for x in match.groups()]
+            yield name, t.detach(), [[int(x)] for x in match.groups()]
         elif "._compiled_main_left_right._tensor_constant" in name and t.ndim == 3:
             # Specialized e3nn graph modules can embed the contraction with its
             # three magnetic axes permuted. The dimensions still identify them.
             if not all(k % 2 == 1 for k in t.shape):
                 raise Unsupported("unexpected optimized coupling")
-            yield name, t.detach().cpu().numpy(), [[k // 2] for k in t.shape]
+            yield name, t.detach(), [[k // 2] for k in t.shape]
         elif ".symmetric_contractions." in name and ".U_matrix_" in name:
             nu = int(name.rsplit("_", 1)[1])
             # Product inputs have one magnetic axis per angular order.
@@ -79,7 +80,12 @@ def stored_couplings(model):
             orders = [ir.l for _, ir in features]
             target_l = model.products[k].linear.irreps_in[sector][1].l
             target = [[target_l]] if target_l else []
-            yield name, t.detach().cpu().numpy(), target + [orders] * nu
+            yield name, t.detach(), target + [orders] * nu
+
+
+def stored_couplings(model):
+    for name, data, orders in coupling_buffers(model):
+        yield name, data.cpu().numpy(), orders
 
 
 def verify(tensors, *, quarter=False):

@@ -31,6 +31,11 @@ pub struct Backend {
 // Python installation supplies the model formats and settings it supports.
 const COMPATIBLE: &[&str] = &[
     env!("CARGO_PKG_VERSION"),
+    "0.7.5+local.4",
+    "0.7.5+local.3",
+    "0.7.5+local.2",
+    "0.7.5+local.1",
+    "0.7.5",
     "0.7.4",
     "0.7.3",
     "0.7.2",
@@ -179,6 +184,26 @@ impl Progress {
             "MOSAIC exited with status {status}. View the log for details."
         );
         Ok(text)
+    }
+    pub fn open_desktop(&self, path: &Path) -> Result<()> {
+        let mut cmd = if cfg!(target_os = "macos") {
+            Command::new("open")
+        } else if std::env::var_os("PATH").is_some_and(|path| {
+            std::env::split_paths(&path).any(|dir| dir.join("xdg-open").is_file())
+        }) {
+            Command::new("xdg-open")
+        } else {
+            let mut gio = Command::new("gio");
+            gio.arg("open");
+            gio
+        };
+        let (status, text) = self.capture(cmd.arg(path))?;
+        self.note(&text);
+        ensure!(
+            status == 0,
+            "The desktop viewer could not open this file (exit {status})."
+        );
+        Ok(())
     }
     fn capture(&self, cmd: &mut Command) -> Result<(i32, String)> {
         self.check()?;
@@ -391,7 +416,14 @@ mod tests {
     use super::*;
     #[test]
     fn keeps_previous_cli_environments_available() {
-        for version in ["0.7.5", "0.7.4", "0.7.3", "0.7.2", "0.7.2rc2"] {
+        for version in [
+            "0.7.5+local.4",
+            "0.7.5",
+            "0.7.4",
+            "0.7.3",
+            "0.7.2",
+            "0.7.2rc2",
+        ] {
             assert!(COMPATIBLE.contains(&version));
         }
         assert!(!COMPATIBLE.contains(&"0.7.1"));

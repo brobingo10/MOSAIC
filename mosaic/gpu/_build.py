@@ -23,6 +23,8 @@ class _Prepared:
     operations: object
     schedule: _plan.Schedule
     details: dict
+    density: object = None
+    receiver: object = None
 
 
 def _identity(b):
@@ -135,7 +137,7 @@ class Planner:
             minimum=options[-1][1],
         )
 
-    def prepare(self, c):
+    def prepare(self, c, *, crystal=None):
         b = self.backend
         dev, p, gap, ops, original = self._layout(c)
         host = _plan.host_table_bytes(p)
@@ -150,12 +152,26 @@ class Planner:
         module("images.cu")
         if b.name == "tace":
             module("gate.cu")
+        density = receiver = None
+        if self.mode == "auto" and self.workspace_bytes is None and self.host_table_limit is None:
+            if b.name == "mace" and crystal is not None:
+                from . import _signed, _split
+
+                density = _signed.choose(b, crystal, p, budget, info)
+                if density is None:
+                    density = _split.choose(b, p, budget, info)
+            elif b.name == "nequip":
+                from . import _scatter
+
+                receiver = _scatter.choose(b, p, ops, schedule, budget, info)
         return _Prepared(
             p,
             gap,
             ops,
             schedule,
             dict(engine="gpu-" + b.name, release_engine=original, cutoff_gap_A_capped=gap, **info),
+            density,
+            receiver,
         )
 
     def execute(self, crystal, q):
@@ -203,14 +219,22 @@ class Planner:
                 if b.name == "mace":
                     from . import _omat
 
-                    jet = _omat.Shared(b, crystal, types, p)
-                    r, h = _omat.images(jet, p, q.operations, s.tile, s.return_bytes)
+                    if q.density is None:
+                        jet = _omat.Shared(b, crystal, types, p)
+                        r, h = _omat.images(jet, p, q.operations, s.tile, s.return_bytes)
+                    else:
+                        jet, r, h = q.density.build(b, crystal, q, types)
+                        info.update(q.density.metadata)
                     info.update(mace_engine="omat", diagonal_readout=True, serial_seeds=True)
                 else:
                     from . import _affine
 
                     jet = _affine.tape(b, crystal, p, types, q.operations)
-                    r, h = _affine.images(jet, p, s.tile, s.angular_rows, s.return_bytes)
+                    r, h = _affine.images(
+                        jet, p, s.tile, s.angular_rows, s.return_bytes, q.receiver
+                    )
+                    if q.receiver is not None:
+                        info.update(fused_scatter=q.details["fused_scatter"])
             force = jet.forces
             packages = (*b.packages, *b.dependencies)
             info.update(plan=p.cost())
@@ -232,4 +256,7 @@ def forecast(atoms, backend):
         check(backend)
     except Unsupported as exc:
         raise Unavailable(str(exc)) from exc
-    return Planner(backend, "cuda", None, None).forecast(crystal)
+    if backend.device.type != "cuda":
+        raise Unavailable("NVIDIA CUDA device required")
+    with torch.cuda.device(backend.device):
+        return Planner(backend, "cuda", None, None).forecast(crystal)

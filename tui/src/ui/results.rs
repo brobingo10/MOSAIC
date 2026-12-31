@@ -1,5 +1,6 @@
 use super::*;
 use crate::analysis::Run;
+use crate::{app::Viewer, picture};
 
 fn rounded(value: &str, sign: bool) -> String {
     let x = value.parse::<f64>().unwrap();
@@ -29,6 +30,96 @@ fn warning(r: &Run) -> String {
     notes.join(" · ")
 }
 impl Canvas<'_, '_> {
+    pub(super) fn viewer(&mut self, v: &Viewer) {
+        let a = self.app;
+        let is_svg = picture::svg(&v.path);
+        let name = v.path.file_name().unwrap_or_default().to_string_lossy();
+        self.fill(0, 0, self.w, 1, self.t.bar);
+        self.line(2, 0, 6, "MOSAIC", Style::default().fg(self.t.mint).bold());
+        self.line(
+            10,
+            0,
+            self.w - 30,
+            &tail(&name, self.w - 30),
+            self.t.body.into(),
+        );
+        if a.kitty {
+            let zoom = v.view.percent();
+            let label = if zoom == 100 {
+                "Fit".into()
+            } else {
+                format!("{zoom}%")
+            };
+            self.right(self.w - 2, 0, 16, &label, self.t.mint);
+            self.layout.figure = Some(Rect::new(0, 1, self.w, self.h - 2));
+        } else {
+            let w = self.w - 8;
+            self.title(4, 4, w, "Inline images unavailable");
+            self.dim(
+                4,
+                6,
+                w,
+                "For inline images use Kitty outside tmux and omit --no-images.",
+            );
+            let tip = if is_svg {
+                "Press n to save a PNG beside the SVG."
+            } else if a.remote {
+                "Copy this PNG to your computer to open it."
+            } else {
+                "Open the PNG in an image viewer."
+            };
+            self.line(4, 8, w, tip, self.t.mint.into());
+            self.rule(4, 10, w);
+            self.dim(4, 12, w, if a.remote { "File on server" } else { "File" });
+            for (i, line) in wrap(&v.path.display().to_string(), w)
+                .iter()
+                .take((self.h - 16) as usize)
+                .enumerate()
+            {
+                self.line(4, 13 + i as u16, w, line, self.t.body.into());
+            }
+        }
+        let y = self.h - 1;
+        self.fill(0, y, self.w, 1, self.t.bar);
+        let mut x = 2;
+        let mut items = vec![("Esc", "Back", KeyCode::Esc)];
+        if a.kitty {
+            items.extend([
+                ("+", "Zoom in", KeyCode::Char('+')),
+                ("−", "Zoom out", KeyCode::Char('-')),
+                ("0", "Fit", KeyCode::Char('0')),
+            ]);
+        }
+        if is_svg {
+            items.push(("n", "Save PNG", KeyCode::Char('n')));
+        }
+        items.push(("f", "Files", KeyCode::Char('f')));
+        if a.desktop {
+            items.push(("x", "Desktop", KeyCode::Char('x')));
+        }
+        for (key, label, code) in items {
+            let w = width(key) + width(label) + 1;
+            self.line(
+                x,
+                y,
+                width(key),
+                key,
+                Style::default().fg(self.t.mint).bold(),
+            );
+            self.put(x + width(key) + 1, y, label, self.t.body);
+            self.layout.bind(Rect::new(x, y, w, 1), None, code);
+            x += w + 2;
+        }
+        if a.kitty && x + 12 <= self.w {
+            self.right(
+                self.w - 2,
+                y,
+                self.w.saturating_sub(x + 2),
+                "Arrows pan",
+                self.t.muted,
+            );
+        }
+    }
     pub(super) fn results(&mut self) {
         let a = self.app;
         let Some(r) = &a.run else {
@@ -97,6 +188,8 @@ impl Canvas<'_, '_> {
             0
         };
         self.layout.figure = Some(Rect::new(2, y + 3 + extra, x - 6, self.h - y - 7 - extra));
+        self.layout
+            .bind(self.layout.figure.unwrap(), None, KeyCode::Char('o'));
         let s = &r.summary;
         self.title(x, y, w, "Band path");
         self.right(
@@ -349,8 +442,8 @@ impl Canvas<'_, '_> {
             t += 1;
         }
         if let Some(plot) = &r.plot {
-            if plot.extension().is_some_and(|e| e == "svg") && !a.has_preview() && t <= b {
-                self.dim(2, t, w, "This terminal cannot preview the SVG.");
+            if picture::svg(plot) && !a.has_preview() && t < b {
+                self.dim(2, t, w, "Inline images unavailable.");
                 t += 1;
             }
             if t <= b {
