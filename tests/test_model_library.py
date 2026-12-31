@@ -70,7 +70,11 @@ class Library(unittest.TestCase):
         return data["error"]["message"]
 
     def test_directory_priority_and_no_creation(self):
-        with patch.dict(os.environ, {"XDG_DATA_HOME": str(self.root)}, clear=True):
+        with patch.dict(
+            os.environ,
+            {"XDG_DATA_HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root)},
+            clear=True,
+        ):
             expected = self.root / "mosaic" / "models"
             self.assertEqual(models.model_directory(), expected)
             self.assertIn(str(expected), self.json("models", "list", code="path_not_found"))

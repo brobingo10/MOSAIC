@@ -21,6 +21,7 @@ pub struct Devices {
 impl Backend {
     pub fn devices(&self, version: &str, io: &Progress) -> Result<Devices> {
         if version != env!("CARGO_PKG_VERSION")
+            && !matches!(version, "1.0.1" | "1.0.2" | "1.0.3")
             && version != "1.0.0+local.1"
             && version != "1.0.0"
             && version != "0.7.6+local.1"
@@ -101,6 +102,10 @@ impl Devices {
         id.strip_prefix("cuda:")
             .and_then(|s| s.parse::<u32>().ok())
             .is_some_and(|n| id == format!("cuda:{n}"))
+    }
+
+    pub fn unchecked(&self) -> bool {
+        self.status.is_empty()
     }
 
     pub fn manual(&self) -> bool {

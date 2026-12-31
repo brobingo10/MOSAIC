@@ -66,6 +66,7 @@ Phonons from the included example
   mosaic bands demo.npz --path auto -o bands.csv --plot bands.pdf
 
 With your own model
+  mosaic setup ~/models
   mosaic models list
   mosaic plan CELL --model mace-omat-0-medium --summary
   mosaic identify MODEL
@@ -276,7 +277,7 @@ def _backends():
         flags = " ".join("--" + k.replace("_", "-") for k in adapter.options)
         print(f"{name:<12} {extra:<14} {package:<18} {installed(package):<15} {flags}".rstrip())
     print("Allegro uses backend nequip with extra allegro. Add weights for safetensors.")
-    print("Use one environment per family, e.g. python -m pip install 'mosaic-ifc[chgnet]'.")
+    print("Versions above are for this Python. Use 'mosaic env FAMILY' to check auto selection.")
     print("The prophet extra also requires the separate pinned prophet-mlip source (README).")
     print("Package versions alone cannot establish eligibility. Use 'mosaic plan --help'.")
 
@@ -332,7 +333,8 @@ def _phonons(a):
 def _model_options(a):
     options = {}
     if getattr(a, "model", None) is not None:
-        a.entry = models.resolve(a.model, model_dir=a.model_dir)
+        if not hasattr(a, "entry"):
+            a.entry = models.resolve(a.model, model_dir=a.model_dir)
         a.checkpoint = a.entry._checkpoint(a.backend)
     elif getattr(a, "model_dir", None) is not None:
         raise ValueError("--model-dir requires --model ID. Use --checkpoint for a direct path.")
@@ -446,6 +448,14 @@ def _run(a):
         if info["reason"]:
             print(info["reason"])
         return
+    if a.cmd == "setup":
+        from ._settings import setup
+
+        return setup(a)
+    if a.cmd == "env":
+        from ._environments import environment
+
+        return environment(a)
     if a.cmd == "models":
         return _model_cli.inventory(a)
     if a.cmd == "example":
@@ -522,7 +532,15 @@ def _run(a):
 
 
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else list(argv)
+    standalone = argv is None
+    argv = sys.argv[1:] if standalone else list(argv)
+
+    def prepare(args):
+        if standalone and args.cmd in ("plan", "build", "describe", "validate", "convert-model"):
+            from ._environments import route
+
+            route(args, argv)
+
     if argv[:1] == ["tui"]:
         # The native CLI owns its flags, help and positional file argument.
         from ._tui import main as launch_tui
@@ -531,14 +549,15 @@ def main(argv=None):
     options = argv[: argv.index("--")] if "--" in argv else argv
     if (
         options
-        and options[0] in ("devices", "models", "plan", "build", "bands", "phonons")
+        and options[0] in ("devices", "models", "plan", "build", "bands", "phonons", "setup", "env")
         and any(arg == "--json" or arg.startswith("--json=") for arg in options)
     ):
         domain = _bands_cli if argv[0] in ("bands", "phonons") else _model_cli
-        return _cli_json.respond(argv, _parser(_cli_json.JsonParser), _run, domain._error)
+        return _cli_json.respond(argv, _parser(_cli_json.JsonParser), _run, domain._error, prepare)
     parser = _parser()
     args = parser.parse_args(argv)
     try:
+        prepare(args)
         _run(args)
     except FileExistsError as exc:
         parser.error(f"{exc}. Choose a new output path.")

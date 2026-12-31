@@ -25,12 +25,15 @@ use tempfile::TempDir;
 pub struct Backend {
     pub program: PathBuf,
     pub python: bool,
+    pub driver: Option<PathBuf>,
 }
 
 // Older environments with the same CLI schema remain usable. The selected
 // Python installation supplies the model formats and settings it supports.
 const COMPATIBLE: &[&str] = &[
     env!("CARGO_PKG_VERSION"),
+    "1.0.3",
+    "1.0.2",
     "1.0.1",
     "1.0.0+local.1",
     "1.0.0",
@@ -50,7 +53,11 @@ const COMPATIBLE: &[&str] = &[
 impl Backend {
     pub fn command(&self) -> Command {
         let mut cmd = Command::new(&self.program);
-        if self.python {
+        // The TUI binds the plan, device menu and build to one interpreter.
+        cmd.env("MOSAIC_ENV", "current");
+        if let Some(driver) = &self.driver {
+            cmd.args(["-I", "-B"]).arg(driver);
+        } else if self.python {
             // A file named mosaic.py next to the user's IFC must not shadow
             // the package in the selected interpreter (MOSAIC uses Python 3.11+).
             cmd.args(["-P", "-m", "mosaic"]);
@@ -455,6 +462,8 @@ mod tests {
     #[test]
     fn keeps_previous_cli_environments_available() {
         for version in [
+            "1.0.3",
+            "1.0.2",
             "1.0.1",
             "1.0.0+local.1",
             "1.0.0",

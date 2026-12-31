@@ -23,7 +23,20 @@ def main(argv=None):
     # Preserve explicit overrides and a literal file name after '--'.
     options = args[: args.index("--")] if "--" in args else args
     if not any(opt.partition("=")[0] in {"--mosaic", "--python"} for opt in options):
-        args[:0] = ["--python", sys.executable]
+        args[:0] = ["--launcher-python", sys.executable]
+    if not os.environ.get("MOSAIC_MODEL_DIR") and not any(
+        opt.partition("=")[0] in {"--model-dir", "--help", "-h", "--version", "-V"}
+        for opt in options
+    ):
+        from ._settings import read
+
+        try:
+            folder = read().get("model_dir")
+        except (OSError, ValueError) as exc:
+            print(exc, file=sys.stderr)
+        else:
+            if folder:
+                args[:0] = ["--model-dir", folder]
     try:
         # Keep the controlling tty and deliver signals directly to the TUI.
         os.execv(binary, ["mosaic-tui", *args])

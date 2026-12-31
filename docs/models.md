@@ -1,13 +1,12 @@
 # Using a local MLIP library
 
 Put your checkpoints in a directory you choose. For a catalogued MACE-OMAT
-checkpoint, use a separate Python environment and a fully periodic
-ASE-readable structure. Scripts default to CPU with automatic engine
+checkpoint, use a fully periodic ASE-readable structure. Scripts default to CPU with automatic engine
 selection. The terminal prefers CUDA when available.
 
 ```sh
-python -m pip install 'mosaic-ifc[mace]'
-export MOSAIC_MODEL_DIR="$HOME/my-potentials"
+mosaic setup ~/my-potentials
+mosaic env mace --create
 mosaic models list
 mosaic models info mace-omat-0-medium
 mosaic plan POSCAR --model mace-omat-0-medium --summary
@@ -22,6 +21,30 @@ For more details on a trusted model, use `mosaic describe --model ID`.
 To estimate the cost of an independent derivative check, use
 `mosaic validate fc.npz --model ID --plan-only --summary`.
 
+## Model environments
+
+Choose a model in the terminal or pass `--model ID` or `--checkpoint FILE`
+to a model command. MOSAIC checks the current interpreter, trusted venvs
+and its own environments. It uses the same MOSAIC code in the chosen Python.
+Scanning a folder never installs packages or loads weights.
+
+- Already have venvs? Run `mosaic setup --env-root ~/venvs` once. Supply a
+  venv or a folder containing venvs. Only register locations you trust.
+  MOSAIC can run the Python interpreters there.
+- For a missing runtime, choose **Set up and use** or accept the interactive
+  CLI prompt. For scripts and JSON, run `mosaic env ID --create` first.
+  Use `mosaic env ID` to see which Python will run. A family such as `mace`
+  also works. Use `allegro` for Allegro exports without a visible family hint.
+- Setup installs packages into a new venv under `$XDG_DATA_HOME/mosaic/envs`.
+  PyTorch can require several GB. On Linux x86-64, automatic setup picks
+  CUDA 12.8 when the NVIDIA control device is present and CPU otherwise.
+  Other systems use pip's default wheels. Use `mosaic setup --torch cpu`
+  or `--torch cu128` for future setups.
+- `mosaic setup --show` lists preferences. `--reset-envs` forgets trusted
+  locations and `--reset-model-dir` forgets the folder. Neither deletes files.
+  Set `MOSAIC_ENV=current` to keep CLI commands in the current interpreter.
+  The Python API always stays in the calling process.
+
 ## Finding a checkpoint
 
 The first applicable location wins.
@@ -29,9 +52,11 @@ The first applicable location wins.
 1. Pass `--model-dir PATH` after `models list`, `models info ID` or on the
    command that uses `--model ID`.
 2. Set `MOSAIC_MODEL_DIR`.
-3. Use `$XDG_DATA_HOME/mosaic/models`, normally `~/.local/share/mosaic/models`.
+3. Use the default saved by `mosaic setup PATH` in
+   `$XDG_CONFIG_HOME/mosaic/config.json` (normally `~/.config/mosaic/config.json`).
+4. Use `$XDG_DATA_HOME/mosaic/models`, normally `~/.local/share/mosaic/models`.
 
-The listing shows the effective directory. It must already exist and may be
+Setup creates a missing folder. The listing shows the effective directory, which may be
 read-only. MOSAIC scans regular files recursively, including hidden files.
 It reports symlinks and special files without following them inside the library.
 Keep unrelated large files elsewhere. Each lookup scans afresh and reads the

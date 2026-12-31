@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- Save a model folder with `mosaic setup PATH` or **s** on the terminal folder screen.
+- Model commands and the terminal reuse matching Python environments. Setup
+  can install missing packages in an isolated venv on request.
+
 ## 1.0.3 · 2027-01-01
 
 - Eligible CPU and CUDA builds use the selected MACE head, including

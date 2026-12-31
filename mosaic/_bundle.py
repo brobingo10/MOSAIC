@@ -85,11 +85,12 @@ class Bundle:
         )
 
         families = set()
-        legacy = False
+        legacy = allegro = False
         if self.index:
             names = set(read_object(self.directory / self.index)["weight_map"])
             families.update(_fingerprints(names))
             legacy = legacy_state(names)
+            allegro = any("allegro." in key for key in names)
         formats, hashes = set(), {}
         head_lists = set()
         embedded = False
@@ -103,6 +104,7 @@ class Bundle:
             if heads := info.get("metadata", {}).get("heads"):
                 head_lists.add(tuple(heads))
             legacy |= _legacy_weights(info)
+            allegro |= bool(info.get("metadata", {}).get("allegro"))
             hashes[name] = info["sha256"]
             families.update(info["candidates"])
             if info["format"] == "safetensors":
@@ -122,9 +124,12 @@ class Bundle:
                 cfg = cfg.get("config", {})
             else:
                 embedded = True
+            allegro |= cfg.get("_target_") == "allegro.model.AllegroModel"
             if meta := head_metadata(cfg.get("heads")):
                 head_lists.add(tuple(meta["heads"]))
         metadata = {"layout": "nequip-legacy-state"} if legacy else {}
+        if families == {"nequip"} and allegro:
+            metadata["allegro"] = True
         if families == {"mace"} and len(head_lists) == 1:
             metadata = {"heads": list(head_lists.pop())}
         raw = json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()

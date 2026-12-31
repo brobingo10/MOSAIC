@@ -13,6 +13,32 @@ from .checkpoints import _CheckpointError
 
 
 def register(commands):
+    setup = commands.add_parser("setup", help="save your model folder and optional venv locations")
+    folders = setup.add_mutually_exclusive_group()
+    folders.add_argument("folder", nargs="?", type=Path, help="default model folder")
+    folders.add_argument("--model-dir", type=Path, help="same as the folder argument")
+    folders.add_argument("--reset-model-dir", action="store_true", help="forget the saved folder")
+    setup.add_argument(
+        "--env-root",
+        action="append",
+        default=[],
+        type=Path,
+        help="trust this venv or its parent for automatic selection (repeatable)",
+    )
+    setup.add_argument("--reset-envs", action="store_true", help="forget trusted venv locations")
+    setup.add_argument(
+        "--torch",
+        choices=("auto", "cpu", "cu128", "default"),
+        help="PyTorch wheels for new environments (default uses pip's index)",
+    )
+    setup.add_argument("--show", action="store_true", help="show settings without prompting")
+    json_option(setup)
+    env = commands.add_parser("env", help="find or create an environment for a model")
+    env.add_argument("name", help="model ID or family, e.g. mace")
+    env.add_argument("--model-dir", type=Path, help="folder for model ID lookup")
+    env.add_argument("--create", action="store_true", help="install missing packages in a new venv")
+    env.add_argument("--weights", action="store_true", help="include safetensors for bare weights")
+    json_option(env)
     group = commands.add_parser("models", help="inspect a local model library without loading it")
     actions = group.add_subparsers(dest="action", required=True)
     for action, help_text in (("list", "scan the library"), ("info", "inspect one ID")):
@@ -49,7 +75,7 @@ def inventory(args):
         print("No files found.")
     for e in entries:
         print(f"{e.model_id}  {e.display_name}  [{e.family or '?'} / {e.format or '?'}]")
-        print(f"  {e.recognition} | authorization {e.authorization} | runtime {e.runtime}")
+        print(f"  {e.recognition} | authorization {e.authorization}")
         for path in e.paths:
             print(f"  {path.relative_to(root)}")
         if e.reason:
@@ -58,11 +84,9 @@ def inventory(args):
             print(f"  Architecture {e.architecture}")
         if e.family == "mace" and e.metadata.get("heads"):
             print("  Energy heads: " + ", ".join(repr(h) for h in e.metadata["heads"]))
-        if e.missing_dependencies:
-            print(f"  Missing {', '.join(e.missing_dependencies)}. Use extra {','.join(e.extras)}.")
-            if "prophet-mlip" in e.missing_dependencies:
-                print("  Also install the pinned prophet-mlip source in the README.")
         if args.action == "info":
+            if e.missing_dependencies:
+                print(f"  Missing in this Python: {', '.join(e.missing_dependencies)}.")
             if e.sha256:
                 print(f"  SHA-256 ({e.sha256_kind}): {e.sha256}")
             if e.members:
@@ -71,6 +95,8 @@ def inventory(args):
                 print("  " + " | ".join(f"{p} {v or 'missing'}" for p, v in e.packages.items()))
             if e.selection_flags:
                 print(f"  Selection options: {' '.join(e.selection_flags)}")
+    if any(e.extras for e in entries):
+        print("Use 'mosaic env ID' to check the model environment.")
     print("Eligibility unchecked. Use 'mosaic plan CELL --model ID --summary' for a trusted model.")
     print("A scanned digest cannot establish trust. Use --sha256 from a trusted source.")
 

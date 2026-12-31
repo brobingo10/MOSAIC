@@ -379,6 +379,7 @@ mod tests {
         let env = Backend {
             program: bin.into(),
             python: false,
+            driver: None,
         };
         let d = tempfile::Builder::new()
             .prefix("test with spaces ")

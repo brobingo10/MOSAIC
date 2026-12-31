@@ -153,6 +153,8 @@ def _header(stream, details):
             if nequip_npz(archive, entries):
                 return "nequip-npz", {"nequip"}
             if {"model/eager_model.pkl", "model/package_metadata.txt"} <= entries.keys():
+                if any(k.startswith("allegro/") for k in entries):
+                    details["metadata"] = {"allegro": True}
                 return "nequip-package", {"nequip"}
             if (
                 "archive_format" in entries
@@ -211,6 +213,8 @@ def _header(stream, details):
                 details["architecture"] = "embedded"
                 if families == {"mace"} and (meta := head_metadata(spec["config"].get("heads"))):
                     details["metadata"] = meta
+        if families == {"nequip"} and any("allegro." in key for key in header):
+            details.setdefault("metadata", {})["allegro"] = True
         return "safetensors", families
     elif first.startswith(b"{"):
         # Prophet stores a single JSON line followed by a torch.save archive.
@@ -260,6 +264,8 @@ def _header(stream, details):
         fmt = "torch-checkpoint"
     else:
         fmt = "torch-state"
+    if families == {"nequip"} and any("allegro." in w for w in words):
+        details.setdefault("metadata", {})["allegro"] = True
     if fmt in ("torch-state", "torch-checkpoint", "nequip-legacy-state", "lightning"):
         if words.intersection(_CONFIGS) or ("tace" in families and {"cfg", "state_dict"} <= words):
             details["architecture"] = "embedded"

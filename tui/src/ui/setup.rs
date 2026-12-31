@@ -175,6 +175,9 @@ impl Canvas<'_, '_> {
                 "List models in this folder and subfolders without loading them.",
             );
             self.action(3, b - 2, 30, Folder, "d", true);
+            if app.can_save_folder() {
+                self.action(32, b - 2, 28, SaveFolder, "s", false);
+            }
             self.action(3, b, 28, Scan, "r", true);
             self.action(32, b, 28, Environment, "e", false);
             return;
@@ -283,7 +286,13 @@ impl Canvas<'_, '_> {
             self.pair(x, t, w, col, "Recognition", text(m, "recognition"));
             t += step;
         }
-        let runtime = if m["runtime"] == "missing" {
+        let runtime = if app.screen == Models
+            && app.automatic()
+            && m["family"].is_string()
+            && architecture != "unsupported"
+        {
+            "Auto · choose model to check".into()
+        } else if m["runtime"] == "missing" {
             format!("Missing {}", list(m, "missing_dependencies"))
         } else if let Some(v) = m["packages"]["mace-torch"].as_str() {
             format!("mace-torch {v} installed")

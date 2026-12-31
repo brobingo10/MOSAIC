@@ -11,7 +11,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 from zlib import error as ZlibError
 
-from . import _bundle, checkpoints
+from . import _bundle, _settings, checkpoints
 from ._registry import ADAPTERS
 from .backends import _optimization, load_backend
 from .backends import plan as _plan
@@ -23,8 +23,7 @@ def model_directory(model_dir=None) -> Path:
     if model_dir is None:
         model_dir = os.environ.get("MOSAIC_MODEL_DIR")
         if not model_dir:
-            data = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-            model_dir = Path(data) / "mosaic" / "models"
+            model_dir = _settings.read().get("model_dir") or _settings.data_dir() / "models"
     return Path(model_dir).expanduser().absolute()
 
 
@@ -100,12 +99,15 @@ def _package_version(package):
         return None
 
 
-def _runtime(family, fmt, installed):
+def _runtime(family, fmt, installed, *, allegro=False):
     if not family:
         return {}
     adapter = ADAPTERS[family]
     extras = [adapter.extra or family]
     names = {"torch", "ase", "matscipy", adapter.package or extras[0]}
+    if allegro and family == "nequip":
+        names.add("nequip-allegro")
+        extras[0] = "allegro"
     if family in ("mace", "nequip", "sevennet", "tace", "tece", "prophet"):
         names.add("e3nn")
     if family in ("sevennet", "mattersim", "tace", "tece", "prophet"):
@@ -157,7 +159,7 @@ def _entry(path, info, installed):
     auth = "sha256_required" if family == "tace" else "required"
     runtime = {}
     if info.get("architecture") != "unsupported":
-        runtime = _runtime(family, fmt, installed)
+        runtime = _runtime(family, fmt, installed, allegro=info.get("metadata", {}).get("allegro"))
         if info.get("architecture") == "required":
             if not checkpoints._legacy_weights(info):
                 runtime["selection_flags"] += ("--config",)

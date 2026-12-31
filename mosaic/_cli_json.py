@@ -48,29 +48,32 @@ def _diagnostics():
                 os.close(fd)
 
 
-def respond(argv, parser, run, describe_error):
+def respond(argv, parser, run, describe_error, prepare=None):
     command = argv[0]
     if command == "models" and argv[1] in ("list", "info"):
         command += " " + argv[1]
     reply = {"schema": "mosaic.cli/1", "command": command}
-    with _diagnostics():
+    try:
         try:
-            try:
+            with _diagnostics():
                 args = parser.parse_args(argv)
-            except SystemExit as exc:
-                if exc.code:
-                    raise
-                result = {"help": True}
-            else:
-                result = run(args)
-            payload = json.dumps(dict(reply, ok=True, result=result, error=None), allow_nan=False)
-        except Exception as exc:  # noqa: BLE001 - JSON boundary for third-party errors
-            # Backend exceptions and non-finite results also need a single, parseable reply.
-            error = describe_error(exc, command)
-            payload = json.dumps(dict(reply, ok=False, result=None, error=error), allow_nan=False)
-            failed = True
+        except SystemExit as exc:
+            if exc.code:
+                raise
+            result = {"help": True}
         else:
-            failed = False
+            # A process switch must inherit the original stdout pipe.
+            if prepare:
+                prepare(args)
+            with _diagnostics():
+                result = run(args)
+        payload = json.dumps(dict(reply, ok=True, result=result, error=None), allow_nan=False)
+    except Exception as exc:  # noqa: BLE001 - JSON boundary for third-party errors
+        error = describe_error(exc, command)
+        payload = json.dumps(dict(reply, ok=False, result=None, error=error), allow_nan=False)
+        failed = True
+    else:
+        failed = False
     # json.dumps escapes non-ASCII (including surrogate escapes in filesystem paths).
     if sys.stdout is sys.__stdout__ and hasattr(sys.stdout, "buffer"):
         sys.stdout.buffer.write((payload + "\n").encode("utf-8"))

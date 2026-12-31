@@ -488,6 +488,11 @@ impl Canvas<'_, '_> {
             .or_else(|| path.file_name())
             .unwrap_or_default()
             .to_string_lossy();
+        let name = if app.automatic() && !app.runtime_label.is_empty() {
+            format!("Auto · {}", app.runtime_label)
+        } else {
+            name.into_owned()
+        };
         let v = if self.wide && !app.version.is_empty() {
             format!("  ·  v{}", app.version)
         } else {
@@ -639,7 +644,7 @@ impl Canvas<'_, '_> {
         self.fill(0, y - 1, self.w, 7, self.t.bar);
         self.title(3, y, w, &a.label(e.field));
         let hint = match e.field {
-            Environment => "MOSAIC executable, Python interpreter or virtual environment folder",
+            Environment => "Enter auto, a MOSAIC executable, Python interpreter or venv folder",
             Device => "Enter cpu, auto or a CUDA device such as cuda:0.",
             BuildDevice => "Enter cpu or a CUDA device such as cuda:0.",
             BandPath => "Fractional q · LABEL:x,y,z   | marks a jump   ·   Type auto to reset",

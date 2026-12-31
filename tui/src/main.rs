@@ -54,6 +54,9 @@ struct Options {
     /// Override the default environment with a Python interpreter.
     #[arg(long)]
     python: Option<PathBuf>,
+    // The bundled launcher supplies its interpreter without pinning a model runtime.
+    #[arg(long, hide = true, conflicts_with_all=["python","mosaic"])]
+    launcher_python: Option<PathBuf>,
     /// Model folder for explicit scans, ahead of MOSAIC_MODEL_DIR.
     #[arg(long)]
     model_dir: Option<PathBuf>,
@@ -134,10 +137,15 @@ fn run(
 ) -> Result<()> {
     let mut preview = graphics::Preview::detect(!opts.no_images);
     term.clear()?;
+    let automatic = opts.python.is_none()
+        && opts.mosaic.is_none()
+        && std::env::var("MOSAIC_ENV").as_deref() != Ok("current");
     let backend = Backend {
-        python: opts.python.is_some(),
+        driver: None,
+        python: opts.python.is_some() || opts.launcher_python.is_some(),
         program: opts
             .python
+            .or(opts.launcher_python)
             .or(opts.mosaic)
             .unwrap_or_else(|| "mosaic".into()),
     };
@@ -147,6 +155,9 @@ fn run(
         opts.model_dir.as_deref().map(picker::absolute),
         preview.is_some(),
     )?;
+    if automatic {
+        app.launcher = Some(app.env.clone());
+    }
     if opts.example {
         app.activate(Action::Example);
     } else if let Some(path) = opts.structure {

@@ -3,7 +3,7 @@
 A Rust terminal interface for the installed MOSAIC CLI. The TUI
 delegates model selection, calculations and SVG/PDF export to MOSAIC.
 The native viewer opens plots and saves PNGs without invoking Python.
-This terminal also works with MOSAIC 1.0.1, 1.0.0, 0.7.6, 0.7.5, 0.7.4, 0.7.3, 0.7.2 and
+This terminal also works with MOSAIC 1.0.3, 1.0.2, 1.0.1, 1.0.0, 0.7.6, 0.7.5, 0.7.4, 0.7.3, 0.7.2 and
 0.7.2rc2. The selected installation determines which model formats and
 device settings are available.
 
@@ -26,11 +26,14 @@ result available under **3** until another calculation succeeds.
 Use `mosaic-tui path/to/fc.npz` to open an archive or `python -m mosaic tui`
 to browse files.
 
-The launcher passes its own Python executable to the native program.
-It works by absolute path without activation and ignores other commands on
-`PATH`. Use `--mosaic` or `--python` to override that choice for a session.
-For model calculations install the model runtime in the same environment,
-or change environments with **e** before planning.
+Run `mosaic setup ~/models` once. On the folder screen, press **d** to
+change the folder and **s** to save it. Choose a model to use its environment.
+If one is missing, **Set up and use** installs its packages in a separate
+venv and continues to **Build settings**. Press **l** for the install log.
+
+Use **e** for a manual override and enter `auto` to restore selection.
+Starting with `--python` or `--mosaic` pins a specific installation for
+the session. [Existing environments](../docs/models.md#model-environments)
 
 Leave **Acceleration** on **auto**. The terminal shows **Optimization**
 when an eligible MACE or NequIP calculation can use one of the optimized

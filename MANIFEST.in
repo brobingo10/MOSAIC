@@ -1,5 +1,6 @@
 include CITATION.cff
 include CHANGELOG.md
+include install.py
 include docs/models.md docs/phonons.md docs/ase.md docs/terminal.png
 include examples/models_*.json
 include examples/*.py examples/*.extxyz examples/*.ipynb

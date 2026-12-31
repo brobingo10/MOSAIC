@@ -46,6 +46,8 @@ pub enum Action {
     Filter,
     Environment,
     Folder,
+    SaveFolder,
+    CreateEnv,
     Scan,
     Model,
     ModelInfo,
@@ -175,7 +177,10 @@ pub struct Panel {
 
 pub enum Done {
     Loaded(Source),
-    Version(Backend, String, Devices),
+    Version(Backend, String, Devices, bool),
+    Runtime(Backend, Option<Devices>, Value, String),
+    SetupNeeded(String, String),
+    FolderSaved(bool),
     Inventory(PathBuf, Vec<Value>),
     Planned(Plan),
     Saved(Value),
@@ -194,6 +199,7 @@ impl Work {
             PlanBuild => "plan",
             Build => "build",
             Scan => "scan",
+            CreateEnv => "environment setup",
             Desktop => "viewer",
             SavePng => "PNG export",
             _ => "request",
@@ -203,6 +209,9 @@ impl Work {
 
 pub struct App {
     pub env: Backend,
+    pub launcher: Option<Backend>,
+    pub runtime_label: String,
+    manual: bool,
     pub version: String,
     pub devices: Devices,
     analysis_preference: Option<String>,
@@ -292,6 +301,9 @@ impl App {
         };
         Ok(Self {
             env,
+            launcher: None,
+            runtime_label: String::new(),
+            manual: false,
             version: String::new(),
             devices: Devices::default(),
             analysis_preference: None,
@@ -426,6 +438,8 @@ impl App {
             Filter => "Filter files",
             Environment => "Change environment",
             Folder => "Change model folder",
+            SaveFolder => "Save as default",
+            CreateEnv => "Set up and use",
             Scan if self.screen == Models => "Rescan folder",
             Scan => "Scan model folder",
             Model => "Choose model",
@@ -572,7 +586,13 @@ impl App {
                 vec![Ifc, Structure, Example, Environment],
                 vec![Files, PathEntry, Filter],
             ],
-            Library => vec![vec![Folder, Scan, Environment]],
+            Library => {
+                let mut actions = vec![Folder, Scan, Environment];
+                if self.can_save_folder() {
+                    actions.push(SaveFolder);
+                }
+                vec![actions]
+            }
             Models => vec![
                 vec![Model],
                 vec![ModelInfo, Filter, Folder, Scan, Environment],
@@ -744,12 +764,17 @@ impl App {
     ) {
         let env = self.env.clone();
         let version = self.version.clone();
+        let auto = self.launcher.is_some() && !self.manual;
+        let unchecked = self.devices.unchecked();
         let job = Job::spawn(title, move |io| {
             let first = version.is_empty() && !matches!(a, Environment | Desktop | SavePng);
             let version = if first { env.version(io)? } else { version };
-            let devices = (first || a == Scan)
-                .then(|| env.devices(&version, io))
-                .transpose()?;
+            // On the library screen, defer PyTorch until a model is chosen.
+            let deferred = auto && matches!(a, Scan | SaveFolder | Model | CreateEnv);
+            let devices = (!deferred
+                && (first || a == Scan || (unchecked && matches!(a, Ifc | Example | Calculate))))
+            .then(|| env.devices(&version, io))
+            .transpose()?;
             Ok((task(env, io)?, version, devices))
         });
         self.work = Some(Work { job, action: a });
@@ -831,7 +856,44 @@ impl App {
                 self.fresh_stem();
                 self.show(Phonons, Calculate);
             }
-            Done::Version(env, v, devices) => {
+            Done::FolderSaved(overridden) => {
+                self.focus = Scan;
+                self.notice = if overridden {
+                    "Default saved. MOSAIC_MODEL_DIR still takes priority."
+                } else {
+                    "Default model folder saved."
+                }
+                .into();
+            }
+            Done::SetupNeeded(family, torch) => {
+                let build = match torch.as_str() {
+                    "cu128" => "CUDA 12.8",
+                    "cpu" => "CPU",
+                    _ => "default",
+                };
+                self.panel(
+                    &format!("Set up {family}?"),
+                    format!("Install {family} and PyTorch ({build}) in a separate environment. MOSAIC will reuse it next time.\n\nThe download can take several GB. Weights stay on disk until you plan a build."),
+                    vec![CreateEnv, Environment, Back],
+                    false,
+                );
+            }
+            Done::Runtime(env, devices, model, label) => {
+                self.runtime_label = label;
+                if let Some(devices) = devices {
+                    let changed = self.env != env;
+                    if changed {
+                        self.invalidate();
+                    }
+                    self.env = env;
+                    self.set_devices(devices, changed);
+                }
+                self.select_model(model);
+                self.notice = "Environment selected automatically.".into();
+            }
+            Done::Version(env, v, devices, manual) => {
+                self.runtime_label.clear();
+                self.manual = manual;
                 self.version = v;
                 self.env = env;
                 self.set_devices(devices, true);
@@ -996,7 +1058,7 @@ impl App {
             || lower.contains("model changed")
         {
             (msg, Scan)
-        } else if a == Scan {
+        } else if matches!(a, Scan | SaveFolder) {
             (msg, Folder)
         } else if build && code == "missing_dependency" {
             (msg, Environment)
@@ -1081,6 +1143,7 @@ impl App {
         let value = match a {
             PathEntry => String::new(),
             Filter => self.filter().into(),
+            Environment if self.automatic() => "auto".into(),
             Environment => self.env.program.display().to_string(),
             BuildDevice => m.unwrap().device.clone(),
             Device => s.device.clone(),
@@ -1124,11 +1187,22 @@ impl App {
                 let python = program
                     .file_name()
                     .is_some_and(|f| f.to_string_lossy().starts_with("python"));
-                let backend = Backend { program, python };
+                let manual = v != "auto";
+                let backend = if manual {
+                    Backend {
+                        program,
+                        python,
+                        driver: None,
+                    }
+                } else {
+                    self.launcher.clone().context(
+                        "Restart MOSAIC without --python or --mosaic to use automatic selection.",
+                    )?
+                };
                 self.start(Environment, "Checking MOSAIC version", move |_, io| {
                     let version = backend.version(io)?;
                     let devices = backend.devices(&version, io)?;
-                    Ok(Done::Version(backend, version, devices))
+                    Ok(Done::Version(backend, version, devices, manual))
                 });
             }
             Device | BuildDevice if self.devices.manual() => {
@@ -1256,6 +1330,82 @@ impl App {
         Ok(())
     }
 
+    pub fn automatic(&self) -> bool {
+        self.launcher.is_some() && !self.manual && self.version == env!("CARGO_PKG_VERSION")
+    }
+    pub fn can_save_folder(&self) -> bool {
+        self.folder.is_some()
+            && (self.launcher.is_some() || self.version == env!("CARGO_PKG_VERSION"))
+    }
+    fn find_runtime(&mut self, mut model: Value, create: bool) -> Result<()> {
+        let launcher = self
+            .launcher
+            .clone()
+            .context("Select an environment with e.")?;
+        let family = if model["extras"][0] == "allegro" {
+            "allegro"
+        } else {
+            model["family"].as_str().context("Missing model family")?
+        }
+        .to_owned();
+        ensure!(
+            family.bytes().all(|b| b.is_ascii_lowercase()),
+            "Invalid family"
+        );
+        let mut args = vec![family.clone()];
+        if text(&model, "format").starts_with("safetensors") {
+            args.push("--weights".into());
+        }
+        if create {
+            args.push("--create".into());
+        }
+        let (action, title) = if create {
+            (CreateEnv, "Installing model packages · l for log")
+        } else {
+            (Model, "Finding a model environment")
+        };
+        let unchecked = self.devices.unchecked();
+        self.start(action, title, move |active, io| {
+            let info = launcher.json(io, "env", args)?;
+            let label = info["label"].as_str().unwrap_or(&family).to_owned();
+            if info["source"] == "missing" && !create {
+                return Ok(Done::SetupNeeded(label, text(&info, "torch").into()));
+            }
+            let target = if info["source"] == "current" {
+                launcher
+            } else {
+                Backend {
+                    program: info["python"]
+                        .as_str()
+                        .context("Missing Python interpreter")?
+                        .into(),
+                    driver: Some(
+                        info["driver"]
+                            .as_str()
+                            .context("Missing MOSAIC launcher")?
+                            .into(),
+                    ),
+                    python: true,
+                }
+            };
+            // Preserve the exact inventory identity. Only package metadata
+            // differs across interpreters. Plan and build recheck the files.
+            for (key, value) in model["packages"]
+                .as_object_mut()
+                .context("Missing package list")?
+            {
+                ensure!(info["packages"][key.as_str()].is_string(), "Missing {key}");
+                *value = info["packages"][key.as_str()].clone();
+            }
+            model["runtime"] = "installed".into();
+            model["missing_dependencies"] = Value::Array(vec![]);
+            let devices = (unchecked || target != active)
+                .then(|| target.devices(env!("CARGO_PKG_VERSION"), io))
+                .transpose()?;
+            Ok(Done::Runtime(target, devices, model, label))
+        });
+        Ok(())
+    }
     fn choose_model(&mut self) -> Result<()> {
         let model = self
             .model()
@@ -1277,6 +1427,22 @@ impl App {
             );
             return Ok(());
         }
+        if !model["sha256"].is_string()
+            || matches!(text(&model, "recognition"), "unrecognized" | "unreadable")
+        {
+            self.panel(
+                "Cannot select this model",
+                model["reason"]
+                    .as_str()
+                    .unwrap_or("Choose a readable model recognized by MOSAIC."),
+                vec![ModelInfo, Back],
+                true,
+            );
+            return Ok(());
+        }
+        if self.automatic() && model["family"].is_string() {
+            return self.find_runtime(model, false);
+        }
         if model["runtime"] == "missing" {
             let detail = model["reason"]
                 .as_str()
@@ -1293,19 +1459,10 @@ impl App {
             );
             return Ok(());
         }
-        if !model["sha256"].is_string()
-            || matches!(text(&model, "recognition"), "unrecognized" | "unreadable")
-        {
-            self.panel(
-                "Cannot select this model",
-                model["reason"]
-                    .as_str()
-                    .unwrap_or("Choose a readable model recognized by MOSAIC."),
-                vec![ModelInfo, Back],
-                true,
-            );
-            return Ok(());
-        }
+        self.select_model(model);
+        Ok(())
+    }
+    fn select_model(&mut self, model: Value) {
         let mut selection = Selection::new(
             self.cell.clone().unwrap(),
             self.folder.clone().unwrap(),
@@ -1338,7 +1495,6 @@ impl App {
         }
         self.selection = Some(selection);
         self.show_build_settings();
-        Ok(())
     }
     fn show_build_settings(&mut self) {
         let focus = if self.selection.as_ref().unwrap().needs_head() {
@@ -1592,6 +1748,23 @@ impl App {
                     let (p, m) = models::scan(&env, io, folder)?;
                     Ok(Done::Inventory(p, m))
                 });
+            }
+            SaveFolder => {
+                let folder = self
+                    .folder
+                    .clone()
+                    .context("Choose a model folder first.")?;
+                let launcher = self.launcher.clone().unwrap_or_else(|| self.env.clone());
+                self.start(SaveFolder, "Saving model folder", move |_, io| {
+                    let info = launcher.json(io, "setup", [folder.as_os_str()])?;
+                    Ok(Done::FolderSaved(
+                        info["model_dir"] != info["saved_model_dir"],
+                    ))
+                });
+            }
+            CreateEnv => {
+                let model = self.model().context("Choose a model first.")?.clone();
+                self.find_runtime(model, true)?;
             }
             Model => self.choose_model()?,
             ModelInfo => {
@@ -1857,6 +2030,7 @@ impl App {
             Char('b') if self.screen == Forecast => EditBuild,
             Char('d') if models => Folder,
             Char('r') if models => Scan,
+            Char('s') if self.screen == Library && self.can_save_folder() => SaveFolder,
             Char('i') if matches!(self.screen, Models | Configure) => ModelInfo,
             Char('s') if results => ViewSamples,
             Char('v') if results && self.has_preview() => ViewFigure,
@@ -1957,6 +2131,7 @@ Setup
 o    Enter file path     /    Filter      t    Try the example
 b    Start from a structure      d    Change model folder
 r    Scan folder again       i    View model details
+s    Save default folder on the folder screen
 Choosing a model opens settings. Only planning and building load it.
 
 Phonons
@@ -1988,6 +2163,7 @@ mod tests {
             Backend {
                 program: "mosaic".into(),
                 python: false,
+                driver: None,
             },
             "output".into(),
             None,
@@ -2616,6 +2792,32 @@ mod tests {
         assert!(a.panels[0].body.contains("differentiable energy"));
         assert!(a.work.is_none() && a.selection.is_none());
     }
+    #[test]
+    fn automatic_setup_waits_for_an_explicit_choice() {
+        let mut a = dummy();
+        a.launcher = Some(a.env.clone());
+        a.version = env!("CARGO_PKG_VERSION").into();
+        a.cell = Some("cell.extxyz".into());
+        a.folder = Some("my models".into());
+        a.show(Library, Scan);
+        assert!(a.sections()[0].contains(&SaveFolder));
+        a.show(Models, Model);
+        a.start(Model, "Looking for an environment", |_, _| {
+            Ok(Done::SetupNeeded("MACE".into(), "cpu".into()))
+        });
+        while !a.work.as_ref().unwrap().job.finished() {
+            std::thread::yield_now();
+        }
+        a.tick();
+        assert_eq!(a.current(), CreateEnv);
+        let (screen, _) = render(&a, 80, 24);
+        assert!(screen.contains("Set up MACE?") && screen.contains("Set up and use"));
+        a.activate(Back);
+        assert!(a.work.is_none() && a.selection.is_none() && a.devices.unchecked());
+        a.manual = true;
+        assert!(!a.automatic());
+    }
+
     #[test]
     fn choosing_a_local_fit_goes_straight_to_plan_without_loading() {
         let mut a = dummy();

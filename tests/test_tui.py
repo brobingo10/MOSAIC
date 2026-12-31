@@ -1,5 +1,6 @@
 """Installation-independent checks of the two TUI entry points."""
 
+import os
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -10,6 +11,17 @@ from mosaic import _tui, cli
 
 
 class TestTerminal(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, MOSAIC_MODEL_DIR=""))
+        self.settings = self.enterContext(patch("mosaic._settings.read", return_value={}))
+
+    def test_saved_folder_and_overrides(self):
+        self.settings.return_value = {"model_dir": "/library with spaces"}
+        self.assertEqual(self.launch([])[:2], ["--model-dir", "/library with spaces"])
+        self.assertEqual(self.launch(["--model-dir=other"])[2:], ["--model-dir=other"])
+        with patch.dict(os.environ, MOSAIC_MODEL_DIR="/temporary"):
+            self.assertNotIn("--model-dir", self.launch([]))
+
     def launch(self, args):
         with (
             patch("mosaic._tui.Path.is_file", return_value=True),
@@ -25,7 +37,7 @@ class TestTerminal(unittest.TestCase):
     def test_environment_and_passthrough(self):
         args = ["--no-images", "--output-dir", "folder a", "--", "--python"]
         with patch.object(sys, "executable", "/venv with spaces/bin/python"):
-            self.assertEqual(self.launch(args), ["--python", sys.executable, *args])
+            self.assertEqual(self.launch(args), ["--launcher-python", sys.executable, *args])
 
     def test_overrides(self):
         for args in (["--python=/env/bin/python"], ["--mosaic", "/env a/bin/mosaic"]):
@@ -33,7 +45,7 @@ class TestTerminal(unittest.TestCase):
 
     def test_saved_figure_path(self):
         for name in ("my plots/bands.svg", "my plots/dispersion.png"):
-            self.assertEqual(self.launch([name]), ["--python", sys.executable, name])
+            self.assertEqual(self.launch([name]), ["--launcher-python", sys.executable, name])
 
     def test_missing_binary(self):
         with (

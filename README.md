@@ -20,6 +20,10 @@ python -m pip install --upgrade mosaic-ifc
 mosaic tui --example
 ```
 
+For model work, finish installation with `mosaic setup ~/models`. Replace
+`~/models` with your checkpoint folder. From a source checkout you can install
+and save the folder together with `python install.py ~/models`.
+
 Press **Enter** on **Calculate bands** to save a 287-row CSV and an SVG
 plot in `./mosaic-results`. Press **f** for the file paths and **q** to quit.
 On a terminal with Kitty graphics, press **o** to enlarge the plot,
@@ -113,11 +117,16 @@ print(fc.mesh_frequencies((8, 8, 8)).shape)  # (512, 12)
 
 ## Use your own model
 
-In an environment with your model runtime and MOSAIC installed, run
-
 ```sh
-mosaic tui --structure cell.extxyz --model-dir ./my-potentials
+mosaic setup ~/models
+mosaic tui --structure cell.extxyz
 ```
+
+Choose the folder once. To change it in the terminal, press **d** on the
+folder screen and **s** to save. Use `--model-dir PATH` for a single run.
+MOSAIC finds a matching environment when you choose a model. If needed,
+choose **Set up and use** once. No activation is required.
+[Using existing environments](docs/models.md#model-environments)
 
 **Scan model folder** lists models in the folder and its subfolders without
 loading them. Choose a fit to open **Build settings**. For a multi-head
@@ -128,46 +137,34 @@ Press **Enter** on **Load model and plan**. Review the plan before choosing
 template automatically. Only load files you trust, since some formats can
 run code.
 
-Start a separate environment for each family. The following CPU workflow
-uses a **local** catalogued MACE-OMAT-0-medium file in `my-potentials/`.
-MOSAIC never downloads weights. Supply a single, fully periodic ASE-readable
-structure in Å. Here we reuse the geometry from the previous example.
-The source archive also contains `examples/la.extxyz`.
+For a scripted run, prepare the environment once. This example uses a
+local catalogued MACE-OMAT-0-medium checkpoint and a fully periodic structure
+in Å, such as `examples/la.extxyz` from the source archive. MOSAIC never
+downloads weights.
 
 ```sh
-python3.12 -m venv mace-env
-. mace-env/bin/activate
-python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.10.0'
-python -m pip install 'mosaic-ifc[mace]'
-python -m pip check
-# Example for a job with four CPU cores available
-export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
-export MOSAIC_MODEL_DIR="$PWD/my-potentials"
+mosaic env mace --create
 mosaic models list --json
 mosaic models info mace-omat-0-medium --json
-python -c 'from mosaic import IFCs; IFCs.load("demo.npz").crystal.to_ase().write("cell.extxyz")'
 mosaic plan cell.extxyz --model mace-omat-0-medium --json
 mosaic build cell.extxyz fc.npz --model mace-omat-0-medium --json
 mosaic bands fc.npz --path auto --device cpu -o calculated.csv --json
 mosaic phonons fc.npz --q 0 .375 .3125 --json
 ```
 
-Only plan and build need the model here. You can also run the final
-`phonons` command in the `reader` environment. For your own MACE fit, set `MODEL` to its
-path. In scripts, `--trust-checkpoint` lets you load a file you trust without
+Only plan and build need the model here. For your own MACE fit, set
+`MODEL` to its path. In scripts, `--trust-checkpoint` lets you load a file you trust without
 a checksum. You can still use `--sha256` to require an exact file.
 
 ```sh
-. mace-env/bin/activate
 mosaic identify "$MODEL"
 mosaic plan cell.extxyz --checkpoint "$MODEL" --trust-checkpoint --summary
 mosaic build cell.extxyz private.npz --checkpoint "$MODEL" --trust-checkpoint --summary
 mosaic inspect private.npz --summary
 ```
 
-Use the environment for your fit and repeat selection flags on every
-command. Bare weights need a matching architecture via `--config` or
-a separately authorized `--template`. Add `weights` for safetensors.
+Repeat selection flags on every command. Bare weights need a matching architecture via `--config` or
+a separately authorized `--template`. For safetensors, use `mosaic env ID --create`.
 Check `architecture` and `reason` in `mosaic identify` or press
 **i** on a model in the terminal. **Required** means the file lacks a
 usable constructor. The build settings show which inputs you can supply.
@@ -221,9 +218,9 @@ and forces are **unconstrained**. A live digest identifies model tensors
 checkpoint bytes. Unsupported energy terms and ambiguous selections fail.
 See `docs/ase.md` in the source archive for the supported layouts.
 
-### Other environments
+### Manual environments and the Python API
 
-Run `mosaic backends` for adapter versions. MACE, NequIP and SevenNet pin
+Python code uses its current interpreter. Run `mosaic backends` for adapter versions. MACE, NequIP and SevenNet pin
 incompatible packages. Install them separately. Use CPython 3.12 for the
 tested model profiles. The portable `graph` extra can share the NumPy,
 ASE and matscipy versions used by these profiles and MatterSim.
