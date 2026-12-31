@@ -292,7 +292,7 @@ class MACE(TrainedBackend):
 
     A custom sha256 authorizes unpickling that exact checkpoint. Select a named
     head explicitly for multi-head models. Native e3nn, eV and Å are required.
-    mace_fast=True requests the two-stage density bond response when eligible.
+    mace_fast=True requests the two-stage MACE product response when eligible.
     Other valid inputs retain the generic engine, including its row_batch.
     """
 

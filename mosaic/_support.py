@@ -6,15 +6,63 @@ from math import prod
 import numpy as np
 
 
+class CellLimit(ValueError):
+    """No safe neighbor enumeration in the supplied lattice basis."""
+
+
+def _search_cell(atoms):
+    """Find an equivalent basis only when direct enumeration is unsafe."""
+    cell = atoms.cell.array
+    if np.linalg.svd(cell, compute_uv=False).min() >= 0.5:
+        return atoms, None
+
+    from ase.geometry import minkowski_reduce
+
+    from ._accelerate.lattice import dyadics, inv3
+
+    error = "reduce ill-conditioned cell before constructing the graph"
+    # A basis with all singular values >= 0.5 must have this much volume.
+    if not atoms.pbc.all() or abs(np.linalg.det(cell)) < 0.5**3:
+        raise CellLimit(error)
+    try:
+        reduced, op = minkowski_reduce(cell)
+    except (RuntimeError, ValueError, OverflowError, np.linalg.LinAlgError) as exc:
+        raise CellLimit(error) from exc
+    # Verify the integer change of basis on the exact FP64 input, including
+    # the rounding of the new cell. No positions are wrapped or rescaled.
+    old, new = dyadics(cell, reduced)
+    change = op.astype(object)
+    if (
+        op.dtype.kind != "i"
+        or inv3(change)[1] != 1
+        or not np.array_equal(change @ old, new)
+        or np.linalg.svd(reduced, compute_uv=False).min() < 0.5
+    ):
+        raise CellLimit(error)
+    search = atoms.copy()
+    search.set_cell(reduced, scale_atoms=False, apply_constraint=False)
+    return search, op
+
+
 def periodic_graph(atoms, cutoff, *, pair_cutoffs=None):
     """Uncapped edges. S is the cell of dst relative to src in x_dst - x_src + S A."""
     from matscipy.neighbours import neighbour_list
 
     if not np.isfinite(cutoff) or cutoff <= 0:
         raise ValueError("expected a positive finite cutoff")
-    if np.linalg.svd(atoms.cell.array, compute_uv=False).min() < 0.5:
-        raise ValueError("reduce ill-conditioned cell before constructing the graph")
-    i, j, s, d = neighbour_list("ijSd", atoms, cutoff + 0.5)
+    search, change = _search_cell(atoms)
+    i, j, s, d = neighbour_list("ijSd", search, cutoff + 0.5)
+    if change is not None:
+        # S' A' = (S' U) A. Check all enumerated images, including the
+        # cutoff guard shell, before restoring the caller's signed labels.
+        s = s.astype(np.int64)
+        largest = max(abs(int(k)) for k in change.flat)
+        if 3 * int(np.max(abs(s), initial=0)) * largest >= 2**63:
+            raise CellLimit("lattice image index overflow")
+        original = s @ change
+        if not np.array_equal(original @ atoms.cell.array, s @ search.cell.array):
+            raise CellLimit("inexact image vectors after lattice reduction")
+        s = original
     if np.any(d < 1e-8):
         raise ValueError("coincident atoms or periodic images")
     limit = cutoff if pair_cutoffs is None else pair_cutoffs[atoms.numbers[i], atoms.numbers[j]]

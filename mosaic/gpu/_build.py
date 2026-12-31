@@ -8,7 +8,7 @@ import torch
 
 from mosaic import IFCs
 from mosaic import _omat as omat
-from mosaic._accelerate.eligibility import PROGRAMS, Program
+from mosaic._accelerate.eligibility import PROGRAMS, Program, cuda_ifc_torch
 from mosaic._strategy import select
 from mosaic._support import Support
 from mosaic._trained import default_dtype
@@ -51,9 +51,9 @@ def _identity(b):
             b.convention != "native"
             or b.depth != 5
             or b.model.get_cutoff() != b.cutoff
-            or b.model.get_max_neighbors() is not None
+            or b.model.get_max_neighbors() != b.max_neighbors
         ):
-            raise Unavailable("requires native uncapped five-layer TACE")
+            raise Unavailable("requires native five-layer TACE with unchanged graph settings")
     elif not b._intact():
         raise Unavailable("model changed since restoration")
     if program is Program.ANGULAR and (not b.affine or not b.center_first):
@@ -107,30 +107,35 @@ class Planner:
                 raise Unavailable("TACE paths exceed CUDA workspace model")
             ops = [None] + [AngularPlan(layer.rejector.tp) for layer in list(rep.interactions)[1:]]
             original = "tace"
-        else:
-            original = select(b, p).engine
-            if PROGRAMS[b.name] is Program.DENSITY:
-                # The ordinary product engine keeps its separate PyTorch
-                # qualification. Check the same density layout for full CUDA.
-                reason = omat.ineligible(b, p, cuda_ifc=True)
-                if reason is not None or b.product_layout != "native" or b.engine != "auto":
-                    raise Unavailable(reason or "unqualified MACE path")
-                from ._density import DensityPlan
+        elif PROGRAMS[b.name] is Program.DENSITY:
+            # On the common PyTorch build this proof also establishes
+            # the ordinary product route. Other versions have separate
+            # CUDA-only qualifications and need the ordinary selector.
+            reason = omat.ineligible(b, p, cuda_ifc=True)
+            if reason is not None or b.product_layout != "native" or b.engine != "auto":
+                raise Unavailable(reason or "unqualified MACE path")
+            from ._density import DensityPlan
 
-                ops = DensityPlan(b.model)
+            if not cuda_ifc_torch(b):
+                original = "omat" if omat.classic_layout(b.model) else "product"
             else:
-                from ._affine import prepare
+                original = select(b, p).engine
+            ops = DensityPlan(b.model)
+        else:
+            from ._affine import prepare
 
-                if (
-                    self.mode == "auto"
-                    and self.workspace_bytes is None
-                    and self.host_table_limit is None
-                    and original == "graph"
-                    and b.name == "nequip"
-                    and b.depth == 2
-                ):
-                    raise Unavailable("retain the small translated graph")
-                ops = prepare(b)
+            original = select(b, p).engine
+
+            if (
+                self.mode == "auto"
+                and self.workspace_bytes is None
+                and self.host_table_limit is None
+                and original == "graph"
+                and b.name == "nequip"
+                and b.depth == 2
+            ):
+                raise Unavailable("retain the small translated graph")
+            ops = prepare(b)
         return dev, p, gap, ops, original
 
     def forecast(self, crystal):
@@ -178,7 +183,8 @@ class Planner:
             if PROGRAMS[b.name] is Program.DENSITY and crystal is not None:
                 from . import _signed, _split
 
-                density = _signed.choose(b, crystal, p, budget, info)
+                if omat.classic_layout(b.model):
+                    density = _signed.choose(b, crystal, p, budget, info)
                 if density is None:
                     density = _split.choose(b, p, budget, info)
             elif PROGRAMS[b.name] is Program.ANGULAR:

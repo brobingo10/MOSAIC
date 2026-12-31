@@ -58,6 +58,8 @@ def intertwines(data, orders, s=(1, 1, 1), quarter=False):
 
 def coupling_buffers(model):
     """Identify angular constants and magnetic axes without moving tensors."""
+    from mosaic._omat import product_irreps
+
     for name, t in model.named_buffers():
         match = BASIS.search(name)
         if match:
@@ -76,7 +78,7 @@ def coupling_buffers(model):
             parts = name.split(".")
             k, sector = int(parts[1]), int(parts[-2])
             layer = model.interactions[k]
-            features = layer.linear.irreps_out if k else layer.skip_tp.irreps_out
+            features = product_irreps(layer)
             orders = [ir.l for _, ir in features]
             target_l = model.products[k].linear.irreps_in[sector][1].l
             target = [[target_l]] if target_l else []

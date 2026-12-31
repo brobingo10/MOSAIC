@@ -194,7 +194,7 @@ class _MaceMask:
 
     def atomic_energies_fn(self, attrs):
         offsets = self.model.atomic_energies_fn(attrs)
-        if offsets.shape != (len(self.weights), 1):
+        if offsets.shape != (len(self.weights), len(getattr(self.model, "heads", ("Default",)))):
             raise ArithmeticError("invalid OMAT offset table")
         return offsets * self.weights[:, None]
 

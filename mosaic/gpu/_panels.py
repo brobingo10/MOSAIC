@@ -104,7 +104,7 @@ def images(jet, p, op, return_bytes, types, batch, packet, tile, receiver):
                     prev[lo * width : hi * width] = nxt.layer.linear_up(h.flatten(0, 1)).view(
                         -1, 3, op.fin
                     )
-                    if nxt.product.use_sc:
+                    if nxt.residual and nxt.product.use_sc:
                         z = elemental(nxt.skip, h, types[sites])
                         if skip is None:
                             skip = z.new_empty(p.n, *z.shape[1:])

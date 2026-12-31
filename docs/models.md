@@ -158,7 +158,9 @@ When a MACE fit lists multiple heads, **Build settings** starts on
 **Energy head**. Use **←** and **→** or click the arrows to cycle through
 names in model order. **Enter** advances to the next head. Press **Tab**
 to focus **Load model and plan**. Changing heads requires a new plan.
-Single-head fits use their only head automatically.
+Single-head fits use their only head automatically. A fixed head is eligible
+for optimization even when the file contains several heads. MOSAIC uses
+its output, mask, offset and scaling throughout the calculation.
 
 The selected head determines which energy function MOSAIC differentiates for
 forces and IFCs. Use the head for your intended training target. A name such
@@ -336,7 +338,7 @@ threads. An applicable translation cover can reduce a repeated input first.
 
 | Actual engine | Additional metadata when selected | Work |
 | --- | --- | --- |
-| `omat` | `edge_derivatives` is `cpu` or `torch` | Differentiate angular and radial features separately in a two-layer density model. The first value uses the C contraction and the second uses PyTorch. |
+| `omat` or `product` | `edge_derivatives` is `cpu` or `torch` | Differentiate angular and radial features separately in a two-layer MACE model. The first value uses the C contraction and the second uses PyTorch. |
 | `omat` | `site_batch`, `site_layers`, `site_variant` | Group receivers with equal support sizes. First-layer groups also share an element and a composed projection. The second layer reuses angular coefficients for incoming links. |
 | `omat` | `reduced_polynomial` is true | Reuse equal monomials of the fitted coupling tensors in a split build. |
 | `packed` | `fused_scatter` is true | Accumulate messages directly into receiver slots for the qualified 320-to-192 NequIP or SevenNet layout. |
@@ -352,6 +354,11 @@ eligibility again, so its report describes the calculation that ran.
 A compatible personal fit can qualify. Contractions use the weights of the loaded model. The layout
 and graph limits are conservative, so other compatible models continue to
 use the existing engines.
+
+For `acceleration="rows"`, MOSAIC differentiates the native scalar energy
+on a translated graph. Use `engine="graph"` and an optional `row_batch`
+to group derivative probes. Exact symmetry and graph limits still apply.
+A finite TACE or TECE neighbor limit must accommodate every edge.
 
 For MACE, the planner can split a complete list of directed bonds in
 crystals, irregular cells and finite strips. The derivative packet size
@@ -453,6 +460,12 @@ uses that device's current PyTorch stream and restores the caller's device.
 | `gpu-mace` | `edge_derivatives="torch-cuda"` | Split angular and radial derivatives on full bond lists. When grouping pays for padding, `site_batch` and `site_layers` identify the grouped contractions. |
 | `gpu-nequip` | `fused_scatter="cuda-receiver-lists"` | Construct both receiver maps together. Stream the sender action if the padded rows exceed one angular tile. |
 
+The full-list and split MACE methods accept compatible residual and
+density interactions, optional ZBL and a final readout alone or with an
+earlier linear readout. The signed and incremental methods still require
+the two-readout density layout with ZBL. SevenNet can use a fixed
+modality with native one-hot inputs.
+
 Both MACE routes can split angular and radial derivatives. On the signed
 route, `representative_derivatives` describes the differentiation of the
 independent bonds. Exact image and model checks apply here too. The
@@ -461,7 +474,10 @@ separately. `site_panel_rows` gives the maximum number of padded image
 slots per message packet. Both grouped MACE and NequIP can use a dense
 or sorted receiver index, reported in `receiver_index`. Planning accounts
 for host indexing scratch and additional device storage separately.
-Ineligible cells keep the ordinary CUDA calculation. Explicit `acceleration="cuda"`
+If the terminal shows **Optimization skipped**, check the reported
+engine and device. An ordinary CUDA build still runs on the GPU.
+`optimization_declines` records individual optional methods that failed
+preflight when available. Explicit `acceleration="cuda"`
 still requests the original full-list kernels. With automatic selection,
 a small NequIP cell may retain the translated graph on the selected
 device. Inspect `engine`, `device` and `acceleration_fallback` as well as

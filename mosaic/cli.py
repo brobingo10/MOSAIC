@@ -245,7 +245,7 @@ Use 'mosaic COMMAND --help' for examples and options.""",
                 "--mace-fast",
                 action="store_true",
                 default=None,
-                help="request the two-stage density MACE engine with projected fallback",
+                help="request the two-stage MACE product engine with projected fallback",
             )
             compute.add_argument(
                 "--row-batch",

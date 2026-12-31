@@ -42,7 +42,7 @@ def choose(b, crystal, p, budget, info):
         return prepare(b, crystal, p, budget, info, mace_symmetry.SIGNED, automatic=True)
     except (Unsupported, Unavailable) as exc:
         # This is preflight. The ordinary GPU OMAT program is still valid.
-        _plan.declined(info, exc)
+        _plan.declined(info, exc, method="signed")
         return None
 
 

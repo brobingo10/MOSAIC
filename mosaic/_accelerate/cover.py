@@ -7,6 +7,7 @@ model interface are checked before launching the smaller derivative.
 import numpy as np
 
 from mosaic import Crystal, IFCs
+from mosaic._support import CellLimit
 
 from . import Unsupported
 from .lattice import Cover
@@ -19,21 +20,18 @@ def _edges(p):
 
 def check_cover(c, p, support, *, work_bytes=None, verify_vectors=False):
     """Every big-cell destination receives exactly its primitive edge multiset."""
-    if work_bytes is not None:
-        # primitive() tries one origin per member of the rarest species.
-        # Its exact integer comparison cost depends on their count.
-        rare = int(np.unique(c.numbers, return_counts=True)[1].min())
-        if len(c) * rare > 1 << 20 or 216 * p.length > work_bytes:
-            raise Unsupported("translation search or output budget")
-    elif len(c) > 256:
-        raise Unsupported("translation search budget")
+    # primitive() tries one origin per member of the rarest species.
+    rare = int(np.unique(c.numbers, return_counts=True)[1].min())
+    if len(c) * rare > 1 << 20 or (work_bytes is not None and 216 * p.length > work_bytes):
+        raise Unsupported("translation search or output budget")
     cv = Cover(c.to_ase())
     if cv.m == 1:
         raise Unsupported("no smaller exact period")
     little = Crystal.from_ase(cv.little)
-    if np.linalg.svd(little.cell, compute_uv=False).min() < 0.5:
-        raise Unsupported("primitive cell poorly conditioned for the release")
-    q, _ = support(little)
+    try:
+        q, _ = support(little)
+    except CellLimit as exc:
+        raise Unsupported(str(exc)) from exc
     if q.depth != p.depth:
         raise Unsupported("nonlocal depth declaration")
     if work_bytes is not None:

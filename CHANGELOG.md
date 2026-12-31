@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- Eligible CPU and CUDA builds use the selected MACE head, including
+  residual models without ZBL. CUDA also supports fixed SevenNet modalities.
+- Receiver planning checks both index formats against the available memory.
+  Exact lattice reduction can recover a sheared cell with its original image labels.
+
 ## 1.0.2 · 2027-01-01
 
 - Choose a MACE energy head directly in **Build settings** with **←** and **→**.

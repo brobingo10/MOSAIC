@@ -9,7 +9,7 @@ from torch.nn.functional import one_hot
 from ._trained import ReceiverLayers, default_dtype
 from ._weights import model_source, restore
 from .checkpoints import TECE as MODELS
-from .tace import _environment
+from .tace import _environment, _neighbor_limit
 
 
 def _construct(params, state):
@@ -149,7 +149,6 @@ class TECE(ReceiverLayers):
                 or len(net.energy_readouts) != 1
                 or len(rep.products) != self.depth
                 or len(rep.edge_updates) != self.depth
-                or model.get_max_neighbors() is not None
                 or type(rep.node_embedding).__name__ != "LinearNodeEmbedding"
                 or type(rep.edge_embedding).__name__
                 not in ("IdentityEdgeEmbedding", "LinearEdgeEmbedding", "NonLinearEdgeEmbedding")
@@ -172,6 +171,7 @@ class TECE(ReceiverLayers):
                 raise ValueError("inconsistent TECE elements")
             self.species = {z: i for i, z in enumerate(numbers)}
             self.cutoff = float(model.get_cutoff())
+            self.max_neighbors = _neighbor_limit(model)
             model.reset_target_property(["energy"])
             self._prepare(model)
             self.embedding = _Embedding(net).eval()
@@ -203,6 +203,7 @@ class TaceExport(ReceiverLayers):
         self.describe = backend.describe
         self.device, self.model = backend.device, backend.model
         self.depth, self.cutoff = backend.depth, backend.cutoff
+        self.max_neighbors = backend.max_neighbors
         net = self.model.readout_fn
         self.species = {z: i for i, z in enumerate(net.atomic_numbers.tolist())}
         self.embedding = _Embedding(net).eval()

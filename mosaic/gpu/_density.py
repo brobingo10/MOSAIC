@@ -58,6 +58,8 @@ def dimensions(model):
     geometry reverse depends on both interactions, including the first
     sender basis even though no first-layer mixed derivative is retained.
     """
+    from mosaic._omat import product_irreps
+
     first, last = model.interactions
     up = last.linear_up.irreps_out.dim
     messages = [layer.conv_tp.irreps_out.dim for layer in (first, last)]
@@ -68,10 +70,12 @@ def dimensions(model):
     )
     feature = half = power = coupling = element = panel = 0
     for layer, product in zip((first, last), model.products, strict=True):
-        # See _omat._contraction_limit for the actual polynomial input.
+        # Include both the pre-projection tangent and the actual product
+        # input. A residual skip need not span all magnetic components.
         skip = layer.skip_tp
-        basis = skip.irreps_out if layer is first else layer.linear.irreps_out
-        c, d = basis[0][0], sum(ir.dim for _, ir in basis)
+        basis = product_irreps(layer)
+        c = basis[0][0]
+        d = max(sum(ir.dim for _, ir in rep) for rep in (basis, layer.linear.irreps_out))
         core = product.linear.irreps_in.dim
         feature = max(
             feature,
@@ -93,7 +97,11 @@ def dimensions(model):
         for ins in skip.instructions:
             src, _, out = ins[-1]
             element = max(element, src * out)
-    readout = model.products[-1].linear.irreps_out.dim ** 2
+    width = model.products[-1].linear.irreps_out.dim
+    readout = width**2
+    if hasattr(model, "readouts"):
+        hidden = model.readouts[-1].linear_1.irreps_out.dim
+        readout += (width + 8) * hidden + 4 * len(getattr(model, "heads", ()))
     # Conservative live counts. Include symmetrized and packed U, primal,
     # adjoint and three geometry VJPs, and simultaneous Factored temporaries.
     # Keep independent floors for each phase of the qualified release path.

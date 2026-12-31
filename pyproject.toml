@@ -27,7 +27,11 @@ phonopy = ["phonopy>=4"]
 bands = []
 plots = []
 weights = ["safetensors>=0.5,<1"]
-graph = ["torch==2.10.0", "ase==3.29.0", "matscipy==1.1.1", "numpy==1.26.4"]
+# Portable graphs share the host family's geometry and array stack.
+graph = [
+  "torch==2.10.0", "ase>=3.26.0,<=3.29.0", "matscipy>=1.1.1,<=1.3.0",
+  "numpy>=1.26.4,<=2.2.6",
+]
 schnet = [
   "torch==2.10.0", "ase==3.29.0", "torch-geometric==2.8.1",
   "matscipy==1.1.1", "numpy==1.26.4",

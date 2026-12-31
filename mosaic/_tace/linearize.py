@@ -235,8 +235,9 @@ class Jet:
 
     def __init__(self, model, atoms, b, chunk=512):
         require(
-            model.model.get_cutoff() == model.cutoff and model.model.get_max_neighbors() is None,
-            "fixed cutoff and uncapped graph required",
+            model.model.get_cutoff() == model.cutoff
+            and model.model.get_max_neighbors() == model.max_neighbors,
+            "fixed cutoff and neighbor settings required",
         )
         net = TaceLayers(model, b, atoms.get_volume())
         self.n = len(atoms)

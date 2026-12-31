@@ -82,7 +82,7 @@ def choose(b, p, budget, info):
     try:
         return prepare(b, p, budget, info, group=None)
     except Unsupported as exc:
-        _plan.declined(info, exc)
+        _plan.declined(info, exc, method="split")
         return None
 
 
@@ -134,16 +134,16 @@ def prepare(b, p, budget, info, *, group, shared=True):
         # its mixed derivative uses NequIP's scalar angular specialization.
         if shared:
             try:
-                links, host, keep = _scatter.workspace(p)
+                links, host, keep, use_dense, build = _scatter.plan(p, info)
             except Unsupported:
                 pass
             else:
-                if charge + keep <= available and _plan.host_fits(info, host):
-                    receiver = _scatter.tables
+                if charge + keep <= available:
+                    receiver = build
                     extra += keep
                     metadata.update(
                         incoming_links=links,
-                        receiver_index="dense" if _scatter._dense(p) else "sorted",
+                        receiver_index="dense" if use_dense else "sorted",
                         receiver_host_bytes=host,
                         receiver_workspace_bytes=keep,
                     )

@@ -124,7 +124,7 @@ class Program(Enum):
     ANGULAR = auto()  # affine sender with a geometric tensor product
     FILTER = auto()  # affine sender with a continuous scalar filter
     FIELDS = auto()  # coupled invariant atom, edge and angle variables
-    DENSITY = auto()  # polynomial product with density normalization
+    DENSITY = auto()  # MACE polynomial products, optionally density-normalized
     ACE = auto()  # native gated ACE recursion
 
 
@@ -175,7 +175,7 @@ def cuda_ifc_torch(net):
     )
 
 
-def check(net):
+def check(net, *, mode=None):
     """Shared preflight for full builds, forecasts and incremental roots."""
     from importlib.metadata import PackageNotFoundError, version
 
@@ -184,16 +184,17 @@ def check(net):
         import_module("mosaic." + name), ADAPTERS[name].class_name
     ):
         raise Unsupported("unreviewed adapter")
-    if (
-        getattr(net, "engine", "auto") != "auto"
-        or getattr(net, "row_batch", None) is not None
-        or getattr(net, "mace_fast", False)
-        or getattr(net, "convention", "native") != "native"
-    ):
-        raise Unsupported(
-            "preserve explicit derivative settings. For acceleration use engine='auto', "
-            "automatic batching, native precision and no mace_fast flag."
-        )
+    # An explicit cover runs the requested ordinary engine on the primitive.
+    # Rows use the translated graph and have their own Cartesian probe batch.
+    engine = getattr(net, "engine", "auto")
+    if mode != "cover" and engine != "auto" and not (mode == "rows" and engine == "graph"):
+        raise Unsupported(f"requested engine {engine!r} conflicts with this acceleration method")
+    if getattr(net, "row_batch", None) is not None and mode not in ("cover", "rows"):
+        raise Unsupported("this acceleration method requires automatic row batching")
+    if getattr(net, "mace_fast", False):
+        raise Unsupported("mace_fast fixes the legacy MACE engine selection")
+    if getattr(net, "convention", "native") != "native":
+        raise Unsupported("this acceleration method requires native precision")
     if torch.__version__.split("+")[0] != "2.10.0" and not cuda_ifc_torch(net):
         raise Unsupported(f"unqualified PyTorch version {torch.__version__}")
     if torch.is_inference_mode_enabled() or torch.is_autocast_enabled(net.device.type):
@@ -204,7 +205,9 @@ def check(net):
     if issue:
         raise Unsupported(issue)
     program = PROGRAMS[name]
-    if program in (Program.ANGULAR, Program.FILTER) and not (net.affine and net.center_first):
+    if program in (Program.ANGULAR, Program.FILTER) and (
+        not net.center_first or (mode not in ("rows", "cover") and not net.affine)
+    ):
         raise Unsupported("an affine center-first receiver is required")
     if program is Program.FIELDS and net.field_program != name:
         raise Unsupported("requires a native invariant program")

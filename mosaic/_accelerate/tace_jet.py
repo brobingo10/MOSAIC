@@ -161,8 +161,8 @@ def build(model, atoms, b, *, slab=128):
         slab > 0
         and model.convention == "native"
         and model.model.get_cutoff() == model.cutoff
-        and model.model.get_max_neighbors() is None,
-        "requires native precision, an unchanged cutoff and an uncapped graph",
+        and model.model.get_max_neighbors() == model.max_neighbors,
+        "requires native precision, fixed cutoff and neighbor settings",
     )
     net, layers = periodic(model, b, atoms)
     sites(net, layers, b)

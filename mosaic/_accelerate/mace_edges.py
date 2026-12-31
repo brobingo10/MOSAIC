@@ -334,9 +334,8 @@ class Split:
         )
         # Share the local gradient and row probes with affine messages, but
         # check the native periodic adjoint before taking second derivatives.
-        dr = geometry_gradient(
-            left.r, targets, leaves, constant=((left.pair, grads[left.pair]),), strict=True
-        )
+        constant = () if left.pair is None else ((left.pair, grads[left.pair]),)
+        dr = geometry_gradient(left.r, targets, leaves, constant=constant, strict=True)
         _omat.check(dr, grads[left.r])
         derivative = _omat.ordinary if dr.is_cuda else _omat.grouped_grad
         da, du, left.D, dv, right.D, K = derivative(dr, (*leaves, left.r))
@@ -460,7 +459,8 @@ def _batches(model, p, numbers, plans, available, *, grouped_links):
     """Qualify composition by occupied groups, then price the actual team width."""
     from .mace_projection import Batch, compose
 
-    if not _group(p, numbers, 4):
+    # Elemental projection can be composed only on a nonresidual first step.
+    if not _omat.projected_first(model) or not _group(p, numbers, 4):
         return None, 0
     w, v = (int(max(p.counts[k])) for k in (1, 2))
     # Four common channel maps, then both the element and its composed

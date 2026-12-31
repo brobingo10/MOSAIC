@@ -26,51 +26,109 @@ def select_product(backend, support):
             return "product", "portable MACE products"
     else:
         reason = ineligible(backend, support)
-        if reason is None:
+        if reason is None and classic_layout(backend.model):
             return "omat", "two-stage density MACE product layout"
+        if reason is None:
+            return "product", "two-stage MACE products"
         if backend.engine in ("auto", "product"):
-            reason = polynomial_limit(backend, support)
+            reason = head_limit(backend) or polynomial_limit(backend, support)
             if reason is None:
                 return "product", "local polynomial products"
     return None, reason
 
 
-def ineligible(net, support, *, cuda_ifc=False):
-    """Select the fallback before differentiation. Never retry a failed fast build."""
-    m = net.model
+def projected_first(model):
+    """The composed CPU panels project the first step and add a skip on the second."""
+    first, last = model.interactions
+    return (
+        "Residual" not in _name(first)
+        and "Residual" in _name(last)
+        and not model.products[0].use_sc
+        and model.products[1].use_sc
+    )
+
+
+def classic_layout(model):
+    """The signed and incremental tapes require these exact operators."""
+    return (
+        hasattr(model, "pair_repulsion")
+        and hasattr(model, "scale_shift")
+        and len(model.readouts) == 2
+        and [_name(op) for op in model.interactions]
+        == [
+            "RealAgnosticDensityInteractionBlock",
+            "RealAgnosticDensityResidualInteractionBlock",
+        ]
+        and projected_first(model)
+        and not any(getattr(product, "use_agnostic_product", False) for product in model.products)
+    )
+
+
+def head_limit(net):
+    # _load validated the offsets and the unique trained names. A fitted head
+    # is constant over all sites, including every translated occurrence.
+    heads = list(getattr(net.model, "heads", ("Default",)))
     if (
-        len(net.heads) != 1
-        or net.head_index != 0
-        or net.head != net.heads[0]
-        or net.depth != 2
-        or net.cutoff != float(m.r_max)
-        or len(m.products) != 2
-        or [type(layer).__name__ for layer in m.interactions]
-        != ["RealAgnosticDensityInteractionBlock", "RealAgnosticDensityResidualInteractionBlock"]
-        or [type(layer).__name__ for layer in m.readouts]
-        != ["LinearReadoutBlock", "NonLinearReadoutBlock"]
-        or not hasattr(m, "pair_repulsion")
-        or _name(getattr(m, "pair_repulsion_fn", None)) != "ZBLBasis"
-        or _name(getattr(m, "scale_shift", None)) != "ScaleShiftBlock"
-        or m.products[0].use_sc
-        or not m.products[1].use_sc
+        net.heads != heads
+        or not 0 <= net.head_index < len(heads)
+        or heads[net.head_index] != net.head
     ):
-        return "requires a single-head, two-stage density MACE layout with ZBL"
+        return "MACE energy head does not match the loaded checkpoint"
+    return None
+
+
+def ineligible(net, support, *, cuda_ifc=False):
+    """Requirements of the shared two-interaction tape, before differentiation."""
+    m = net.model
+    reason = head_limit(net)
+    if reason:
+        return reason
+    if net.depth != 2 or len(m.products) != 2 or len(m.interactions) != 2:
+        return "shared MACE layout needs two interactions"
+    if net.cutoff != float(m.r_max):
+        return "MACE cutoff differs from the loaded checkpoint"
+    if len(m.readouts) not in (1, 2):
+        return "unsupported MACE readout placement"
+    if hasattr(m, "scale_shift") and _name(m.scale_shift) != "ScaleShiftBlock":
+        return "unsupported MACE energy scaling"
+    if hasattr(m, "pair_repulsion") and _name(getattr(m, "pair_repulsion_fn", None)) != "ZBLBasis":
+        return "unsupported MACE pair potential"
     reason = polynomial_limit(net, support, cuda_ifc=cuda_ifc)
     if reason:
         return reason
     if support is None and not net._intact():
         return "modified or instrumented model"
+    readout = m.readouts[-1]
+    count = len(net.heads)
+    if (
+        getattr(readout, "num_heads", 1) != count
+        or readout.linear_1.irreps_out.dim % count
+        or readout.linear_2.irreps_out.dim != count
+        or (len(m.readouts) == 2 and m.readouts[0].linear.irreps_out.dim != count)
+    ):
+        return "MACE readout dimensions disagree with the trained heads"
     for layer, product in zip(m.interactions, m.products, strict=True):
+        if _name(layer) == _GATED:
+            return "shared MACE derivatives do not implement gated interactions"
         if (
-            _name(getattr(layer, "density_fn", None)) != "FullyConnectedNet"
-            or _name(layer.conv_tp) != "TensorProduct"
-            or _name(layer.reshape) != "reshape_irreps"
-            or getattr(product, "use_agnostic_product", False)
-            or layer.skip_tp.irreps_in2.dim != len(net.species)
+            "Density" in _name(layer)
+            and _name(getattr(layer, "density_fn", None)) != "FullyConnectedNet"
         ):
-            return "requires elemental products and native density maps"
+            return "unsupported MACE density map"
+        if _name(layer.conv_tp) != "TensorProduct" or _name(layer.reshape) != "reshape_irreps":
+            return "shared MACE derivatives need native tensor products and reshaping"
+        if layer.skip_tp.irreps_in2.dim != len(net.species):
+            return "MACE skip map does not match the fitted species"
     return None
+
+
+def product_irreps(layer):
+    """Representation entering the contraction, independent of layer ordinal."""
+    if _name(layer) == _GATED:
+        return layer.linear_2.irreps_out
+    if "Residual" in _name(layer):
+        return layer.linear.irreps_out
+    return layer.skip_tp.irreps_out
 
 
 def _contraction_limit(layer, product, elements):
@@ -79,12 +137,7 @@ def _contraction_limit(layer, product, elements):
     contractions = product.symmetric_contractions.contractions
     if len(output) != len(contractions) or not len(output):
         return "expected one contraction per output sector"
-    if _name(layer) == _GATED:
-        features = layer.linear_2.irreps_out
-    elif "Residual" in _name(layer):
-        features = layer.linear.irreps_out
-    else:
-        features = layer.skip_tp.irreps_out
+    features = product_irreps(layer)
     channels = output[0][0]
     width = sum(ir.dim for _, ir in features)
     if any(c != channels for c, _ in features):
@@ -136,7 +189,9 @@ def polynomial_limit(net, support=None, *, cuda_ifc=False):
             return "modified or instrumented model"
         if any(len(edges) == 0 for edges in support.edges):
             return "empty receiver neighborhood"
-    if not hasattr(m, "scale_shift") or not (
+    if not hasattr(m, "scale_shift") and _name(m) != "MACE":
+        return "missing MACE energy scaling"
+    if not (
         all(_name(a) == "LinearReadoutBlock" for a in m.readouts[:-1])
         and _name(m.readouts[-1]) == "NonLinearReadoutBlock"
     ):
@@ -485,6 +540,12 @@ def ordinary(g, variables):
     return component_rows(g, variables, batched=False, strict=True)
 
 
+def scale_energy(model, values, heads):
+    """The native MACE energy has identity scaling, unlike ScaleShiftMACE."""
+    scale = getattr(model, "scale_shift", None)
+    return values if scale is None else scale(values, heads)
+
+
 def diagonal_readout(model, h, heads, index=0):
     """Use the diagonal curvature between two fixed scalar linear maps."""
     readout = model.readouts[-1]
@@ -494,7 +555,7 @@ def diagonal_readout(model, h, heads, index=0):
         mask = one_hot(heads, readout.num_heads).to(activation.dtype)
         activation = activation * mask.repeat_interleave(activation.size(1) // readout.num_heads, 1)
     output = readout.linear_2(activation)[:, index]
-    e = model.scale_shift(output, heads)
+    e = scale_energy(model, output, heads)
     (dz,) = torch.autograd.grad(e.sum(), z, create_graph=True)
     (curvature,) = torch.autograd.grad(dz.sum(), z)
     eye = torch.eye(h.size(1), dtype=h.dtype, device=h.device)
@@ -502,7 +563,7 @@ def diagonal_readout(model, h, heads, index=0):
     matrix = (basis[None] * curvature[:, None, :]) @ basis.T
     # An independent nonconstant direction checks the native normalization
     # and the hypothesized diagonal activation on this actual state.
-    e_ref = model.scale_shift(readout(h, heads)[:, index], heads)
+    e_ref = scale_energy(model, readout(h, heads)[:, index], heads)
     (dh,) = torch.autograd.grad(e_ref.sum(), h, create_graph=True)
     v = torch.arange(h.numel(), dtype=h.dtype, device=h.device).sin().view_as(h)
     (hv,) = torch.autograd.grad(dh, h, grad_outputs=v)
@@ -623,7 +684,7 @@ class MaceJet:
                 total = total + lr.pair
             total = total + e
         offsets = model.atomic_energies_fn(self.attrs)[:, self.head_index]
-        energy = (offsets + model.scale_shift(total, self.heads)).sum()
+        energy = (offsets + scale_energy(model, total, self.heads)).sum()
         self.energy = energy.item()
         if shared is None:
             variables = [lr.r for lr in self.layers]
@@ -650,7 +711,9 @@ class MaceJet:
         if cuda:
             self.readout = diagonal_readout(model, h, self.heads, self.head_index)
         else:
-            e = model.scale_shift(model.readouts[-1](h, self.heads)[:, self.head_index], self.heads)
+            e = scale_energy(
+                model, model.readouts[-1](h, self.heads)[:, self.head_index], self.heads
+            )
             (dh,) = torch.autograd.grad(e.sum(), h, create_graph=True)
             self.readout = grouped_grad(dh, (h,))[0]
         check(self.readout, self.readout.transpose(-1, -2))

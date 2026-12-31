@@ -70,16 +70,20 @@ class Group:
     """Exact crystal isometries modulo lattice translations, row convention."""
 
     def __init__(self, c, kind="metric", *, cap=256, sign_checks=None):
-        anchor = 0
-        if kind == "signs" and sign_checks is not None:
-            counts = np.bincount(c.numbers)[c.numbers]
-            anchor = int(counts.argmin())
-            if 8 * len(c) * int(counts[anchor]) > sign_checks:
-                raise Unsupported("signed affine search budget")
-        elif len(c) > 128:
-            raise Unsupported("basis over development budget")
+        # A valid map sends the anchor to another site of its species.
+        # Price all candidate images, even when a witness can reject early.
+        counts = np.bincount(c.numbers)[c.numbers]
+        anchor = int(counts.argmin())
+        trials = 48 if kind == "metric" else 16 if kind.endswith("axes") else 8
+        if kind.startswith("proper_"):
+            trials //= 2
+        limit = (1 << 20) if sign_checks is None else sign_checks
+        if kind != "identity" and trials * len(c) * int(counts[anchor]) > limit:
+            raise Unsupported(
+                "signed affine search budget" if kind == "signs" else "affine search budget"
+            )
         if kind == "metric":
-            ops = rational_affine(c.cell, c.positions, c.numbers)
+            ops = rational_affine(c.cell, c.positions, c.numbers, anchor=anchor)
         elif kind in ("proper_signs", "signs", "proper_axes", "axes"):
             ops = _sign_maps(c, kind.startswith("proper_"), kind.endswith("axes"), anchor=anchor)
         elif kind == "identity":
@@ -97,6 +101,10 @@ class Group:
         for op in ops:
             if len(entries) >= min(cap, 512):
                 raise Unsupported("too many affine operations")
+            # Five live copies of each int64 permutation and 3-vector lift
+            # cover stacking, indexing and composition in table_for.
+            if 160 * (len(entries) + 1) * len(c) > 128 << 20:
+                raise Unsupported("affine action workspace")
             entries.append(op)
         self._assign(entries, kind)
 

@@ -176,7 +176,9 @@ export. See [local model formats and recovery](docs/models.md#what-the-header-ca
 
 In scripts, [choose an energy head](docs/models.md#choose-a-mace-energy-head)
 for multi-head MACE fits with `--head NAME` or `head="NAME"`. Single-head
-fits need no selection.
+fits need no selection. Once selected, the head is fixed for the entire
+calculation. Eligible two-layer MACE fits can use CPU and CUDA optimizations
+with or without density normalization and ZBL repulsion.
 
 Older native MACE fits can load on CPU even if nested e3nn programs were
 saved on CUDA. MOSAIC preserves each saved neighbor average. Selected
@@ -223,7 +225,8 @@ See `docs/ase.md` in the source archive for the supported layouts.
 
 Run `mosaic backends` for adapter versions. MACE, NequIP and SevenNet pin
 incompatible packages. Install them separately. Use CPython 3.12 for the
-tested model profiles.
+tested model profiles. The portable `graph` extra can share the NumPy,
+ASE and matscipy versions used by these profiles and MatterSim.
 
 | Model | Extra | Selection or prerequisite |
 | --- | --- | --- |
@@ -377,8 +380,9 @@ When you name MACE, NequIP or SevenNet in `mosaic.load_backend`, omitting
 Passing `engine="auto"` explicitly still lets the ordinary planner choose.
 When MOSAIC detects the family from the checkpoint, the default stays
 `auto` even with acceleration off. A specified `row_batch` also retains
-the named loader's legacy default. For named MACE, `mace_fast=True` with
-no engine tries OMAT with projected fallback.
+the named loader's legacy default unless you explicitly request
+`acceleration="rows"`. For named MACE, `mace_fast=True` with no engine tries
+the two-layer product engine with projected fallback.
 
 For example, these calls used `mosaic.load_backend("mace", **options)` with
 the MACE-OMAT checkpoint, expanded silicon and `device="cuda:0"`. The

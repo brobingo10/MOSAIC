@@ -243,8 +243,14 @@ def load_backend(
     options.update(device=device, tile=tile)
     # Keep the exact old opt-outs (including the named mace_fast fallback).
     # Selecting a family alone must not bypass the automatic planner.
-    if name == "auto" or (
-        acceleration != "off" and options.get("row_batch") is None and not options.get("mace_fast")
+    if (
+        name == "auto"
+        or acceleration == "rows"
+        or (
+            acceleration != "off"
+            and options.get("row_batch") is None
+            and not options.get("mace_fast")
+        )
     ):
         options.setdefault("engine", "auto")
     with _source(name, checkpoint, model, template, config, sha256, trust_checkpoint) as (

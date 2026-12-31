@@ -71,7 +71,7 @@ def gram_maps(A, *, cap=32768):
                 yield W
 
 
-def rational_affine(cell, positions, numbers):
+def rational_affine(cell, positions, numbers, *, anchor=0):
     A, x = dyadics(cell, positions)
     adj, mod = inv3(A)
     f = x @ adj
@@ -88,14 +88,15 @@ def rational_affine(cell, positions, numbers):
         # The rounded matrix is used for numeric transport only.
         Q = np.array([int(a) / den for a in numerator.flat]).reshape(3, 3)
         t = f @ W
-        for i in np.flatnonzero(z == z[0]):
-            y = t + (f[i] - t[0])
+        for i in np.flatnonzero(z == z[anchor]):
+            y = t + (f[i] - t[anchor])
             pi = scalars([pos.get(tuple(a), -1) for a in y % mod])
             if (pi < 0).any() or not np.array_equal(z[pi], z):
                 continue
             b = (y - f[pi]) // mod
-            if not np.array_equal((x - x[0]) @ numerator.T, den * (x[pi] + b @ A - x[i])):
+            if not np.array_equal((x - x[anchor]) @ numerator.T, den * (x[pi] + b @ A - x[i])):
                 raise ArithmeticError("failed rational affine identity")
+            b -= b[0].copy()
             if np.max(abs(W)) >= 10**7 or np.max(abs(b)) >= 10**7:
                 raise Unsupported("large transport indices")
             yield Q, scalars(W), pi, scalars(b)

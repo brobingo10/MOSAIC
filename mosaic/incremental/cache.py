@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from functools import wraps
 from time import perf_counter
 
 import numpy as np
@@ -12,6 +14,32 @@ from mosaic._trained import default_dtype
 
 from . import guard, masked, omat, receiver, terms
 from .changes import Frame, Unsupported, affected, crystal, identities
+
+
+def _device(backend):
+    """Keep all kernels and scratch on the restored model's CUDA context."""
+    dev = getattr(backend, "device", None)
+    if isinstance(dev, torch.device) and dev.type == "cuda" and dev.index is not None:
+        return torch.cuda.device(dev)
+    return nullcontext()
+
+
+def _with_backend(method):
+    @wraps(method)
+    def call(owner, backend, *args, **kwargs):
+        with _device(backend):
+            return method(owner, backend, *args, **kwargs)
+
+    return call
+
+
+def _with_model(method):
+    @wraps(method)
+    def call(self, *args, **kwargs):
+        with _device(self.backend):
+            return method(self, *args, **kwargs)
+
+    return call
 
 
 def _engine(frame, roots, bank):
@@ -29,6 +57,7 @@ class IFCCache:
     Instantiate immediately after backend restoration. Never mutate the backend.
     """
 
+    @_with_backend
     def __init__(
         self, backend, *, rolling=False, max_fraction=0.5, budget_bytes=512 * 2**20, strict=False
     ):
@@ -68,6 +97,7 @@ class IFCCache:
             self._meta = guard.description(backend)
 
     @classmethod
+    @_with_backend
     def from_ifcs(cls, backend, table, *, ids=None, trusted=False, aggregate=False, **options):
         """Use an existing full result as fixed anchor.
 
@@ -161,6 +191,7 @@ class IFCCache:
             raise Unsupported("model tensor contents changed since cache construction")
         return frame, bounds
 
+    @_with_model
     def inspect(self, atoms, *, ids=None):
         """Report conservative layer invalidation without computing derivatives."""
         if self._frame is None:
@@ -186,6 +217,7 @@ class IFCCache:
             )
         return edit, keep
 
+    @_with_model
     def plan(self, atoms, *, ids=None):
         """Support and required derivative counts, with no mutation or differentiation.
 
@@ -260,6 +292,7 @@ class IFCCache:
         """MOSAIC backend protocol for fixed input ordering."""
         return self.calculate(crystal)
 
+    @_with_model
     def calculate(self, atoms, *, ids=None):
         """Return a complete IFCs. Numerical failures propagate without changing the cache."""
         start = perf_counter()

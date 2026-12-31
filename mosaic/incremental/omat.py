@@ -92,14 +92,14 @@ def _last(frame, roots, fields):
     counts = [len(frame.edges[u]) for u in roots]
     dst = torch.repeat_interleave(torch.arange(n), torch.tensor(counts))
     h0 = w[:, :-1]
-    obj = interface(model, attr, h0, n, src, dst)
+    obj = interface(model, attr, h0, n, src, dst, head=net.head_index)
     r = torch.as_tensor(frame.vectors[ids])
     last, h, readout = _omat.forward(obj, 1, h0[:n], r)
     last.layer = model.interactions[1]
     if not last.residual or last.gate_input is not None or last.pair is not None:
         raise ValueError("incompatible last-layer operator")
-    first_readout = model.readouts[0](h0[:n], obj.heads)[:, 0]
-    offsets = model.atomic_energies_fn(attr[:n])[:, 0]
+    first_readout = model.readouts[0](h0[:n], obj.heads)[:, net.head_index]
+    offsets = model.atomic_energies_fn(attr[:n])[:, net.head_index]
     energy = offsets + model.scale_shift(w[:n, -1] + first_readout + readout, obj.heads)
     variables = (w, last.r, last.total, last.d, last.z, last.core)
     adj = dict(
@@ -108,7 +108,7 @@ def _last(frame, roots, fields):
     seeds, dr = adj[w], adj[last.r]
     _omat.edge_partials(last, adj, dst, False)
     h = h.detach().requires_grad_()
-    out = model.scale_shift(model.readouts[-1](h, obj.heads)[:, 0], obj.heads)
+    out = model.scale_shift(model.readouts[-1](h, obj.heads)[:, net.head_index], obj.heads)
     (dh,) = torch.autograd.grad(out.sum(), h, create_graph=True)
     readout_hessian = _omat.grouped_grad(dh, (h,))[0]
     _omat.check(readout_hessian, readout_hessian.transpose(-1, -2))

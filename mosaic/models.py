@@ -397,7 +397,7 @@ def execution_report(result):
         "edges": support.get("edges"),
         "cutoff_gap_A_capped": info.get("cutoff_gap_A_capped"),
     }
-    for key in ("cuda_route", "cuda_runtime", "optimization_reason"):
+    for key in ("cuda_route", "cuda_runtime", "optimization_reason", "optimization_declines"):
         if key in gpu:
             report[key] = gpu[key]
     if optimization := _optimization(info):

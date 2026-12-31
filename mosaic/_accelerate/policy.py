@@ -37,7 +37,7 @@ def configure(net, mode, workspace, host):
     """Capture identity at loading, before callers have access to the adapter."""
     policy = Policy(mode, workspace, host)
     if net.name in QUALIFIED:
-        if net.name == "tace":
+        if net.name == "tace" or (mode in ("rows", "cover") and net._frozen is None):
             net._frozen = state_signature(net.model)
         net._restored = environment(net)
     if mode != "off" and (
@@ -156,19 +156,15 @@ def _cpu(net, c, support, mode):
     program = PROGRAMS[net.name]
     # Translation is a quotient of the complete objective. Re-plan the
     # primitive afresh. A strict cover uses the generic primitive calculation.
-    cover_work = _CPU_WORK if net.name in ("mace", "nequip") else None
     if mode == "cover" or (
-        auto
-        and p.n > 1
-        and (cover_work is not None or p.n <= 256)
-        and gcd(*map(int, np.unique(c.numbers, return_counts=True)[1])) > 1
+        auto and p.n > 1 and gcd(*map(int, np.unique(c.numbers, return_counts=True)[1])) > 1
     ):
         try:
             cv, little = check_cover(
                 c,
                 p,
                 net._support,
-                work_bytes=cover_work,
+                work_bytes=_CPU_WORK,
                 verify_vectors=program is Program.ANGULAR,
             )
         except Unsupported:
@@ -193,13 +189,16 @@ def _cpu(net, c, support, mode):
                 subengine=child.describe()["engine"],
             )
 
-    if program is Program.DENSITY:
-        from mosaic._omat import ineligible
-
-        reason = ineligible(net, p)
-        if reason:
-            raise Unsupported(reason)
     if mode == "rows":
+        # Rows differentiate the native objective. Only certify the actual
+        # representation and group action, independently of the split tape.
+        if program is Program.DENSITY:
+            from mosaic._omat import head_limit
+
+            reason = head_limit(net)
+            if reason:
+                raise Unsupported(reason)
+
         from mosaic._graph import GraphLimit, Neighborhood
 
         from .rows import graph_rows
@@ -211,16 +210,22 @@ def _cpu(net, c, support, mode):
             graph = Neighborhood(p, induced=net.graph_only, edge_limit=4096)
         except GraphLimit as exc:
             raise Unsupported("translated graph budget") from exc
+        batch = min(net.tile, net.row_batch or 1)
         types = torch.tensor([net.species[z] for z in c.numbers], device=net.device)
         return _cpu_decision(
             net,
             c,
             support,
             "rows",
-            lambda meta: graph_rows(net, c, p, types, meta, graph, group),
+            lambda meta: graph_rows(net, c, p, types, meta, graph, group, batch=batch),
+            probe_batch=batch,
             **_group_info(group),
         )
 
+    # Mixed isolated/connected cells are valid in a scalar graph and an
+    # exact translation cover. The local edge tapes require nonempty rows.
+    if not all(map(len, p.edges)):
+        raise Unsupported("empty receiver")
     if program is Program.DENSITY:
         if not auto:
             raise Unsupported("retain the native polynomial kernel")
@@ -228,7 +233,11 @@ def _cpu(net, c, support, mode):
 
         from . import mace_edges, mace_symmetry
 
-        method = mace_symmetry.prefer(p)
+        reason = _omat.ineligible(net, p)
+        if reason:
+            raise Unsupported(reason)
+        classic = _omat.classic_layout(net.model)
+        method = mace_symmetry.prefer(p) if classic else None
         if method:
             from .mace_links import build
 
@@ -263,10 +272,10 @@ def _cpu(net, c, support, mode):
             net,
             c,
             support,
-            "omat",
+            "omat" if classic else "product",
             build_mace,
             derivative_batch=None,
-            engine_reason="two-stage density MACE product layout",
+            engine_reason="two-stage MACE product layout",
             **details,
         )
     if program is Program.FIELDS or (mode == "invariant" and program is Program.FILTER):
@@ -342,7 +351,7 @@ def _cpu(net, c, support, mode):
                         fused_work_bytes=charge,
                         fused_packet_sites=packet(p, angular(steps[1]).down.irreps_out.dim),
                     )
-            elif narrow(steps, p, width):
+            if not fused and narrow(steps, p, width):
                 active = True
                 fusion.update(active_endpoints=True)
         if charge > _CPU_WORK:
@@ -351,18 +360,17 @@ def _cpu(net, c, support, mode):
             from . import receivers
 
             try:
-                host = receivers.host_bytes(p, cpu=True)
+                host, use_dense = receivers.choice(
+                    p, cpu=True, limit=min(receivers._HOST, _CPU_WORK - charge)
+                )
             except Unsupported as exc:
                 fusion.update(receiver_reason=str(exc))
             else:
-                if charge + host <= _CPU_WORK:
-                    index = receivers.Index
-                    fusion.update(
-                        receiver_index="dense" if receivers.dense(p) else "sorted",
-                        receiver_host_bytes=host,
-                    )
-                else:
-                    fusion.update(receiver_reason="affine indexing workspace")
+                index = partial(receivers.Index, use_dense=use_dense)
+                fusion.update(
+                    receiver_index="dense" if use_dense else "sorted",
+                    receiver_host_bytes=host,
+                )
         packed = mode != "joint" and not (auto and width <= 320 and p.depth <= 3)
         if packed:
             try:
@@ -445,12 +453,12 @@ class Policy:
                 support = net._support(crystal)
                 if support[0].degree <= 2:
                     return _baseline(net, crystal, support, "retain small translated graph")
-            check(net)
+            check(net, mode=self.mode)
             if support is None:
                 support = net._support(crystal)
             p, _ = support
-            if not p.degree or not all(map(len, p.edges)):
-                raise Unsupported("empty receiver")
+            if not p.degree:
+                raise Unsupported("empty graph")
             if net.device.type == "cpu":
                 if self.mode == "cuda" or self.limited:
                     raise Unsupported(

@@ -108,8 +108,8 @@ def _scalar_channels(steps):
 
 
 def narrow(steps, p, width):
-    """Use active inputs with ordinary packed transport on smaller maps."""
-    if p.depth != 2 or width >= 320:
+    """Use the ordinary packed transport independently of the fixed C packet."""
+    if p.depth != 2 or width > 320:
         return False
     channels = _scalar_channels(steps)
     if channels is None:

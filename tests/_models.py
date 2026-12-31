@@ -298,7 +298,7 @@ def run(name, directory):
     return result
 
 
-def architecture(index):
+def architecture(index, *, plain=False, **overrides):
     # e3nn 0.4.4 stores slices alongside its installed angular constants.
     with torch.serialization.safe_globals([slice]):
         from e3nn import o3
@@ -344,7 +344,12 @@ def architecture(index):
     }
     with torch.random.fork_rng(devices=[]), default_dtype(torch.float64):
         torch.random.default_generator.manual_seed(88 + index)
-        model = modules.ScaleShiftMACE(**config)
+        config.update(overrides)
+        if plain:
+            del config["atomic_inter_scale"], config["atomic_inter_shift"]
+            model = modules.MACE(**config)
+        else:
+            model = modules.ScaleShiftMACE(**config)
         with torch.no_grad():
             for layer_ in model.interactions:
                 if hasattr(layer_, "beta"):

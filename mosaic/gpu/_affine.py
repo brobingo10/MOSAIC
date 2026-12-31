@@ -58,23 +58,43 @@ class Layer:
     def __init__(self, step, endpoint):
         self.step = step
         self.endpoint = op = endpoint
-        if op.up_tail or op.down_tail or getattr(step, "modal", -1) >= 0:
-            raise Unavailable("constant suffixes require the native primal")
+        self.skip_width = 0
         if op.attribute_skip:
-            # Only the learned-attribute convention has CUDA qualification.
-            if op.embed is None:
-                raise Unavailable("unqualified elemental CUDA skip")
+            # The same fixed map can contract learned scalars or exact
+            # one-hot element attributes. Check the actual fitted paths.
+            if op.embed is None and op.skip.irreps_in2.dim != op.species_width:
+                raise Unavailable("elemental CUDA skip has the wrong species width")
             try:
-                ElementLinear(op.skip)
+                paths = ElementLinear(op.skip).paths
+                self.skip_width = sum(w.size(1) * w.size(2) for _, _, _, w, _ in paths)
             except ValueError as exc:
                 raise Unavailable(str(exc)) from exc
-        self.up, self.post, self.down = op.up, op.down, op.project
+        self.up, self.post = op.up, op.down
         self.skip, self.attribute_skip = op.skip, op.attribute_skip
         self.radial, self.pair, self.residual = op.radial, op.pair, op.residual
         self.angular = AngularPlan(op.tp)
 
+    def _inputs(self, x, width, primal):
+        # fixed_tail has verified the trailing scalars and trained label.
+        # The same constant is present on every primal edge and site. Its
+        # tangent is zero, including on the padding rows of a receiver.
+        if not width:
+            return x
+        if not primal:
+            return torch.nn.functional.pad(x, (0, width))
+        indicator = x.new_zeros(width)
+        indicator[self.step.modal] = 1
+        return torch.cat((x, indicator.expand(len(x), -1)), dim=1)
+
+    def down(self, x, *, primal=False):
+        op = self.endpoint
+        if not op.down_tail:
+            return op.project(x)
+        # SevenNet divides the sum before appending the one-hot modality.
+        return self.post(self._inputs(x / op.denominator, op.down_tail, primal))
+
     def lift(self, x, src=None):
-        out = self.up(x)
+        out = self.up(self._inputs(x, self.endpoint.up_tail, src is not None))
         if self.endpoint.norm is not None:
             # A bond has one row per sender occurrence. Image tangents
             # have a separate direction axis after each primitive site.
@@ -90,6 +110,8 @@ def prepare(b):
     try:
         operations = [endpoints.angular(s) for s in steps]
         endpoints.shared_basis(operations)
+        if any(op.species_width != operations[0].species_width for op in operations):
+            raise Unsupported("inconsistent input species widths")
     except Unsupported as exc:
         raise Unavailable(str(exc)) from exc
     return [Layer(s, op) for s, op in zip(steps, operations, strict=True)]
@@ -113,6 +135,8 @@ def tape(b, crystal, p, types, layers):
     link = torch.stack((dst, src))
     first = layers[0].endpoint
     data, attrs = first.features(types, link, r)
+    if attrs is None and any(op.attribute_skip for op in layers):
+        attrs = torch.nn.functional.one_hot(types, first.species_width).double()
     angular, radial = data[first.angular_key], data[first.radial_key]
     old = b._inputs(types)[0].detach()
     constant = []
@@ -123,7 +147,7 @@ def tape(b, crystal, p, types, layers):
         w = op.radial(radial)
         op.scale = op.endpoint.normalize(types, r)
         m = op.angular.tp(op.lift(x, src), angular, w)
-        z = op.down(m.new_zeros((n, m.size(1))).index_add_(0, dst, m))
+        z = op.down(m.new_zeros((n, m.size(1))).index_add_(0, dst, m), primal=True)
         skip = op.endpoint.local(old, attrs)
         if skip is not None:
             z = z + skip

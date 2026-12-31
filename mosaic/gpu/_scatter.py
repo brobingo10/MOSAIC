@@ -1,5 +1,7 @@
 """Checked receiver lists for padded CUDA contractions."""
 
+from functools import partial
+
 import numpy as np
 import torch
 
@@ -21,7 +23,7 @@ def choose(b, p, ops, s, budget, info):
     try:
         return prepare(b, p, ops, s, budget, info)
     except Unsupported as exc:
-        _plan.declined(info, exc)
+        _plan.declined(info, exc, method="scatter")
         return None
 
 
@@ -49,41 +51,48 @@ def prepare(b, p, ops, s, budget, info):
             not angular.scalar and not len(getattr(angular, "work", ()))
         ):
             raise Unsupported("incomplete angular transport")
-    links, host, extra = workspace(p)
-    if not _plan.host_fits(info, host):
-        raise Unsupported("receiver host indexing workspace")
+    links, host, extra, use_dense, build = plan(p, info)
     if info["admission_bytes"] + extra > budget:
         raise Unsupported("receiver scatter workspace")
     info.update(
         fused_scatter="cuda-receiver-lists",
         receiver_workspace_bytes=extra,
         receiver_host_bytes=host,
-        receiver_index="dense" if _dense(p) else "sorted",
+        receiver_index="dense" if use_dense else "sorted",
         incoming_links=links,
         admission_bytes=info["admission_bytes"] + extra,
     )
-    return tables
+    return build
 
 
 def workspace(p):
+    return plan(p, {})[:3]
+
+
+def plan(p, info):
     """Base schedule charges one CSR and one layer's pairs and direct map."""
     prev, _, links, _ = _sizes(p)
-    host = receivers.host_bytes(p, limit=_HOST)
+    limit = _HOST
+    if "host_limit_bytes" in info:
+        limit = min(limit, info["host_limit_bytes"] - info["host_table_bytes"])
+    host, use_dense = receivers.choice(p, limit=limit)
+    build = tables if use_dense == _dense(p) else partial(tables, use_dense=use_dense)
     # Allow a second map at depth two and the mixed product endpoints.
     # Deeper stacks materialize only the requested layer's device arrays.
     extra = (4 << 20) + 16 * prev + 48 * len(p.src)
-    return links, host, extra
+    return links, host, extra, use_dense, build
 
 
-def _index(p):
-    return receivers.Index(p, use_dense=_dense(p), tile=_LINK_TILE)
+def _index(p, use_dense=None):
+    if use_dense is None:
+        use_dense = _dense(p)
+    return receivers.Index(p, use_dense=use_dense, tile=_LINK_TILE)
 
 
-def tables(p, device):
+def tables(p, device, *, use_dense=None):
+    index = _index(p, use_dense)
     if p.depth == 2:
-        second = Receivers(p, device)
-        return second.first, second
-    index = _index(p)
+        return tuple(Receivers(p, device, index=index, k=k) for k in (1, 2))
     return _Layers(index, device)
 
 
@@ -102,10 +111,7 @@ def _lookup(p, width, labels, sites, rows):
 class Receivers(Images):
     """Upload one layer or the two-layer pair used by density panels."""
 
-    def __init__(self, p, device, *, index=None, k=2):
-        if index is None:
-            index = _index(p)
-            self.first = Receivers(p, device, index=index, k=1)
+    def __init__(self, p, device, *, index, k):
         self.n, self.device, self.grid_length = p.n, device, p.length
         width, direct, pairs = index.layer(k, center_padding=True)
         self.width, self.count = width, p.n * width

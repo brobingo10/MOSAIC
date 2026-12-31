@@ -25,26 +25,38 @@ def sizes(p):
 def dense(p, limit=_HOST):
     """Compare initializing a dense lookup to sorting and searching unique keys."""
     _, _, links, common = sizes(p)
+    return common + 4 * p.n * p.N <= limit and _prefer_dense(p, links)
+
+
+def _prefer_dense(p, links):
     data = 4 * p.n * p.N
     slots = int(p.total[-1])
     search = 24 * slots + 8 * links * (slots.bit_length() + 2)
-    return common + data <= limit and data <= max(1 << 20, search)
+    return data <= max(1 << 20, search)
 
 
-def host_bytes(p, *, cpu=False, limit=_HOST):
-    """Charge the largest adjacent layers. No link array spans two layers."""
+def choice(p, *, cpu=False, limit=_HOST):
+    """Choose and price one lookup after charging all simultaneously live scratch."""
     prev, last, links, common = sizes(p)
     e = len(p.src)
     if len(p.counts) < 3 or min(prev, last, e, links) < 1 or max(prev, last, e, links) >= 2**31:
         raise Unsupported("receiver index range")
-    index = 4 * p.n * p.N if dense(p, limit) else 24 * p.total[-1]
     # CPU keeps a padded int64 local/edge order, direct indices and pairs.
     # Allow the previous result to stay live until the call returns.
     extra = 2 * (8 * ((p.n + e) * max(p.counts[-2]) + e) + 16 * last) if cpu else 0
-    host = index + common + extra
-    if host > limit:
-        raise Unsupported("receiver planning workspace")
-    return host
+    base = common + extra
+    use_dense = _prefer_dense(p, links)
+    # The cost heuristic can prefer either representation. A user budget
+    # may leave room for just one of them.
+    for use in (use_dense, not use_dense):
+        host = base + (4 * p.n * p.N if use else 24 * p.total[-1])
+        if host <= limit:
+            return host, use
+    raise Unsupported("receiver planning workspace")
+
+
+def host_bytes(p, *, cpu=False, limit=_HOST):
+    return choice(p, cpu=cpu, limit=limit)[0]
 
 
 def lookup(p, width, labels, sites, rows, use_dense):

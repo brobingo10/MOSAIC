@@ -26,6 +26,15 @@ def plan(crystal: Crystal):
     )
 
 
+def _neighbor_limit(model):
+    # TACE 0.2.0 keeps this field even on its uncapped matscipy path. Admit
+    # a finite value only for structures whose full graph fits that limit.
+    cap = model.get_max_neighbors()
+    if cap is not None and (type(cap) is not int or cap < 1):
+        raise ValueError("expected a positive integer max_neighbors or None")
+    return cap
+
+
 def _environment():
     if version("tace") != "0.2.0" or version("e3nn") != "0.6.0":
         raise ValueError("this adapter requires TACE 0.2.0 and e3nn 0.6.0")
@@ -132,13 +141,19 @@ class TACE:
         self.source, self.digest_kind = provenance(checkpoint)
         self.model, self.sha256 = _load(checkpoint, self.device, sha256, trust_checkpoint)
         self.cutoff = float(self.model.get_cutoff())
+        self.max_neighbors = _neighbor_limit(self.model)
         self.constants = match_oeq(self) if convention == "legacy" else (0, 0.0)
 
     def _support(self, crystal):
         if not set(crystal.numbers).issubset(self.model.get_torch_element().zs):
             raise ValueError("unsupported element for this TACE model")
         i, j, s, gap = periodic_graph(crystal.to_ase(), self.cutoff)
-        return Support(len(crystal), i, j, s, self.depth), gap
+        support = Support(len(crystal), i, j, s, self.depth)
+        if self.max_neighbors != _neighbor_limit(self.model):
+            raise ValueError("TACE max_neighbors changed after loading")
+        if self.max_neighbors is not None and support.degree > self.max_neighbors:
+            raise ValueError("periodic radius graph exceeds TACE max_neighbors")
+        return support, gap
 
     def _plan(self, crystal):
         if self._policy is not None:
@@ -193,11 +208,8 @@ class TACE:
         from ._tace.linearize import Jet
 
         atoms = crystal.to_ase()
-        if prepared is None:
-            i, j, s, gap = periodic_graph(atoms, self.cutoff)
-        else:
-            support, gap = prepared
-            i, j, s = support.src, support.dst, support.S
+        support, gap = prepared or self._support(crystal)
+        i, j, s = support.src, support.dst, support.S
         batch = self._batch(atoms)
         src, dst = batch.edge_index.cpu().numpy()
         shifts = batch.edge_shifts.cpu().numpy()

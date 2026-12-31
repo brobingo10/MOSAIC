@@ -23,10 +23,13 @@ class Schedule:
     return_bytes: int
 
 
-def declined(info, reason):
+def declined(info, reason, *, method):
     """Record why a priced plan retained full lists, without changing admission."""
     if "budget_bytes" in info:
         info["optimization_reason"] = str(reason)
+        info.setdefault("optimization_declines", []).append(
+            {"method": method, "reason": str(reason)}
+        )
 
 
 def host_fits(info, extra):
@@ -55,9 +58,18 @@ def _affine(p, ops, s):
         d = op.up.irreps_in.dim if k > 1 else 0
         dnext = ops[k].up.irreps_in.dim if k < p.depth else 0
         tape += e * (24 * (ang.fout + d) + 8 * ang.nw)
-        dims.append((ang, z, d, dnext))
+        # A fixed modality needs one-hot primal concatenations and zero
+        # tangent suffixes. Keep the original unpadded arrays live as well.
+        endpoint = getattr(op, "endpoint", None)
+        up = op.up.irreps_in.dim if getattr(endpoint, "up_tail", 0) else 0
+        down = op.post.irreps_in.dim if getattr(endpoint, "down_tail", 0) else 0
+        tape += 8 * (e * up + n * down)
+        # FixedSkip forms and scales a per-site matrix for each scalar path.
+        if k > 1 and getattr(endpoint, "embed", None) is None:
+            tape += 16 * n * getattr(op, "skip_width", 0)
+        dims.append((ang, z, d, dnext, up, down))
     extra = overlap = links = peak = 0
-    for k, (a, z, d, dnext) in enumerate(dims, 1):
+    for k, (a, z, d, dnext, up, down) in enumerate(dims, 1):
         w = max(p.counts[k])
         v = max(p.counts[k - 1]) if k > 1 else 0
         u = n * w
@@ -66,7 +78,10 @@ def _affine(p, ops, s):
         # At most one sender lift and one raw angular tile. Fixed first
         # layer uses the entire first shell, with no sender input or probes.
         raw = 24 * (u if k == 1 else min(u, s.angular_rows)) * a.fout
-        x = 24 * n * v * (d + a.fin)
+        x = 24 * n * v * (d + a.fin + up)
+        if down:
+            rows = u if k == 1 or u <= s.angular_rows else max(s.angular_rows, e)
+            raw += 24 * rows * (a.fout + down)
         gate = 24 * n * (v * d + w * (z + dnext))
         gram = 72 * n * min(w, s.tile) * w
         vjp = 24 * n * min(w, s.tile) * (4 * z + 2 * dnext)

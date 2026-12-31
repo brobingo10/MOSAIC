@@ -52,7 +52,6 @@ def validate(model):
     if (
         not math.isfinite(cutoff)
         or cutoff <= 0
-        or model.get_max_neighbors() is not None
         or not numbers
         or len(set(numbers)) != len(numbers)
         or not all(1 <= z <= 118 for z in numbers)
@@ -70,7 +69,7 @@ def validate(model):
         or hasattr(rep, "final_norm")
     ):
         raise ValueError(
-            "requires uncapped single-fidelity TACE with fixed elemental edges, ZBL and a final energy readout"
+            "requires single-fidelity TACE with fixed elemental edges, ZBL and a final energy readout"
         )
 
     # Gate packing groups the l=0..5 magnetic coordinates into six sets

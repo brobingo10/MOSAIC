@@ -117,6 +117,10 @@ def eligible(net):
     if policy is not None and (policy.limited or policy.mode != "auto"):
         raise Unsupported("cache requires unconstrained auto or off full builds")
     if name == "mace":
+        if not _omat.classic_layout(net.model):
+            raise Unsupported(
+                "cached MACE layout needs two density steps, two readouts, scaling and ZBL"
+            )
         reason = _omat.ineligible(net, None)
         if reason:
             raise Unsupported(reason)
@@ -124,8 +128,8 @@ def eligible(net):
         raise Unsupported("requires native CPU or CUDA, engine='auto' and automatic row batching")
     if torch.is_inference_mode_enabled() or torch.is_autocast_enabled(net.device.type):
         raise Unsupported("requires standard FP64 differentiation")
-    if torch.__version__.split("+")[0] != "2.10.0" or not net._intact():
-        raise Unsupported("unqualified torch version or changed model")
+    if torch.__version__.split("+")[0] != "2.10.0":
+        raise Unsupported("unqualified PyTorch version for incremental derivatives")
     dev = net.device
     if dev.type == "cuda" and (
         dev.index is None

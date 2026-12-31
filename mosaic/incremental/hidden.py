@@ -43,7 +43,7 @@ def first_pass(net, types, r, src, dst, roots):
     attr = attrs(net, types[order])
     edges = inverse[src], inverse[dst]
     h = net.model.node_embedding(attr)
-    obj = interface(net.model, attr, h, len(sel), *edges)
+    obj = interface(net.model, attr, h, len(sel), *edges, head=net.head_index)
     if torch.max(edges[1]) >= len(sel) or len(torch.unique(sel)) != len(sel):
         raise ValueError("invalid partial front")
     lr, hidden, _y = _omat.forward(obj, 0, h, r)
