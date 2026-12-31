@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Exercise SSH plot viewing, graphics negotiation and offline PNG export in real PTYs."""
+
 import base64
 import os
-from pathlib import Path
 import struct
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 from smoke import ENTER, ESC, RIGHT, Session
 
@@ -49,8 +50,8 @@ class Terminal(Session):
             before, marker, tail = self.pending.partition(b"\x1b_G")
             if not marker:
                 keep = 2 if before.endswith(b"\x1b_") else int(before.endswith(b"\x1b"))
-                super().feed(before[:len(before) - keep])
-                self.pending = before[len(before) - keep:]
+                super().feed(before[: len(before) - keep])
+                self.pending = before[len(before) - keep :]
                 return
             super().feed(before)
             command, end, rest = tail.partition(b"\x1b\\")
@@ -69,7 +70,7 @@ class Terminal(Session):
                 if self.reply == "wrong":
                     ident += 1
                 if self.reply == "slow":
-                    time.sleep(.30)
+                    time.sleep(0.30)
                     self.send("\033[6;20;10t")
                 self.send(f"\033_Gi={ident};OK\033\\")
             elif action == "d":
@@ -105,7 +106,7 @@ class Terminal(Session):
     def picture(self, index):
         until = time.monotonic() + 10
         while len(self.images) <= index and time.monotonic() < until:
-            self.pump(.06)
+            self.pump(0.06)
         assert len(self.images) > index, self.content()
         return dimensions(self.images[index])
 
@@ -120,11 +121,11 @@ def direct(app, folder):
         assert t.picture(0) == (960, 480)
         assert t.queries == 1 and t.params["c"] == "80" and t.params["r"] == "20"
         # An idle client must receive one repaint after the last chunk.
-        t.pump(.65)
+        t.pump(0.65)
         assert t.after_placement.count(b"\033[?25l") == 1
         assert not t.deletes and len(t.images) == 1
         t.send("0")
-        t.pump(.15)
+        t.pump(0.15)
         assert len(t.images) == 1
         t.send("+")
         t.wait("150%")
@@ -164,7 +165,7 @@ def direct(app, folder):
     t = Terminal(args, folder)
     try:
         t.picture(0)
-        t.pump(.4)
+        t.pump(0.4)
         os.close(t.fd)
         t.fd = None
         assert t.process.wait(timeout=4) == 0
@@ -189,11 +190,15 @@ def direct(app, folder):
             if options:
                 t.send("n")
                 t.wait("PNG saved on server")
-                assert (folder / "測定 with spaces-02.png").read_bytes() == plot.with_suffix(".png").read_bytes()
+                assert (folder / "測定 with spaces-02.png").read_bytes() == plot.with_suffix(
+                    ".png"
+                ).read_bytes()
         finally:
             t.close()
     assert plot.read_bytes() == SVG
-    print("Passed direct SVG and PNG, zoom, pan, resize, caching, delayed SSH, disconnect, disabled and unconfirmed graphics.")
+    print(
+        "Passed direct SVG and PNG, zoom, pan, resize, caching, delayed SSH, disconnect, disabled and unconfirmed graphics."
+    )
 
 
 def recovery(app, folder):
@@ -259,7 +264,9 @@ def recovery(app, folder):
             assert (gio_only / "viewer-arguments").read_text().splitlines() == ["open", str(good)]
         finally:
             t.close()
-    print("Passed malformed SVG, refreshed source, failed export and explicit desktop launch recovery.")
+    print(
+        "Passed malformed SVG, refreshed source, failed export and explicit desktop launch recovery."
+    )
 
 
 def results(app, mosaic, folder):
@@ -309,7 +316,9 @@ def results(app, mosaic, folder):
         finally:
             t.close()
     assert (folder / "inline/demo.png").read_bytes() == (folder / "plain/demo.png").read_bytes()
-    print("Passed inline and headless results. PNG export preserves the full chart, CSV, SVG, IFC and selected row.")
+    print(
+        "Passed inline and headless results. PNG export preserves the full chart, CSV, SVG, IFC and selected row."
+    )
 
 
 if __name__ == "__main__":

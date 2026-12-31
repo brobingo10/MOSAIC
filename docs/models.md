@@ -154,7 +154,7 @@ for the metadata filename and any migrated attributes.
 
 ## Private fits and authorization
 
-In the **0.7.6 terminal**, choose your fit and press **Enter** on
+In the **1.0.0 terminal**, choose your fit and press **Enter** on
 **Load model and plan**. Add an original configuration or template only
 when the model needs it. No checksum entry or separate approval is required.
 Review the plan and choose **Build IFCs**. MOSAIC checks that the inputs
@@ -224,9 +224,7 @@ import os
 import mosaic
 
 template = mosaic.load_backend(os.environ["TEMPLATE"], trust_checkpoint=True)
-fit = mosaic.load_backend(
-    os.environ["MODEL"], trust_checkpoint=True, template=template.model
-)
+fit = mosaic.load_backend(os.environ["MODEL"], trust_checkpoint=True, template=template.model)
 print(mosaic.plan("cell.extxyz", fit))
 ```
 
@@ -250,6 +248,13 @@ a head, modality, model key or chemical mapping by file order. A direct
 library model. With neither selector, the existing `MOSAIC_CHECKPOINT` and
 family checkpoint variables still work. The historical weight-free TACE
 estimate remains available when no model or options select a loaded plan.
+
+### TACE precision
+
+Use the default `convention="native"` for TACE validation. The adapter
+promotes checkpoint buffers to FP64. Use `--convention legacy` only to
+reproduce the MOSAIC 0.1 constants. Native-energy validation requires the
+native convention. Keep these results separate.
 
 ## Planning and building in Python
 
@@ -301,15 +306,15 @@ content-detected defaults as `--checkpoint`. Explicit `--backend`,
 ### CPU selection
 
 Automatic selection checks the restored operators and the input structure
-for each build. The following CPU methods currently require one PyTorch
-thread. The planner leaves the thread count under your control. An
-applicable translation cover can still reduce a repeated input first.
+for each build. All of these methods work with one or more PyTorch CPU
+threads. An applicable translation cover can reduce a repeated input first.
 
 | Actual engine | Additional metadata when selected | Work |
 | --- | --- | --- |
 | `omat` | `edge_derivatives` is `cpu` or `torch` | Differentiate angular and radial features separately in a two-layer density model. The first value uses the C contraction and the second uses PyTorch. |
-| `omat` | `site_batch`, `site_layers`, `site_variant` | Combine first-layer contractions for groups of like elements with equal support sizes. |
-| `packed` | `fused_scatter` is true | Accumulate messages directly into receiver slots for the qualified 320-to-192 NequIP layout. |
+| `omat` | `site_batch`, `site_layers`, `site_variant` | Group receivers with equal support sizes. First-layer groups also share an element and a composed projection. The second layer reuses angular coefficients for incoming links. |
+| `omat` | `reduced_polynomial` is true | Reuse equal monomials of the fitted coupling tensors in a split build. |
+| `packed` | `fused_scatter` is true | Accumulate messages directly into receiver slots for the qualified 320-to-192 NequIP or SevenNet layout. |
 | `omat` | `symmetry_method`, `group`, `orbit_sites`, `orbit_edges` | Use exact Cartesian sign changes to evaluate representative sites and directed edges, then return every signed image block. |
 
 Inspect these fields in `mosaic.plan(atoms, backend)` or `fc.metadata`
@@ -319,28 +324,94 @@ include these fields and a short `optimization` label when the planner
 selects one of these methods. The terminal shows that label under
 **Optimization**. Press **f** for the recorded details. The build checks
 eligibility again, so its report describes the calculation that ran.
-A compatible personal fit
-can qualify. Contractions use the weights of the loaded model. The layout
+A compatible personal fit can qualify. Contractions use the weights of the loaded model. The layout
 and graph limits are conservative, so other compatible models continue to
 use the existing engines.
 
-For MACE, the split applies to low coordination in the range measured on
-finite strips. Regular four-neighbour networks retain ordinary OMAT. The
-symmetry method applies separately to dense inputs. It verifies the angular
-couplings in the model, the species, the site permutation and each signed
-edge transformation.
-There is no tolerance for nearly symmetric positions. A perturbation can
-reduce the usable group or remove it entirely. If verification fails, the
-planner keeps ordinary OMAT. The stored table and both phase conventions
-are the same for all these methods.
+For MACE, the planner can split a complete list of directed bonds in
+crystals, irregular cells and finite strips. The derivative packet size
+depends on the angular layout. First-layer grouping also depends on how
+many sites share a species and a support width. `site_transport` and
+`site_polynomial` identify incoming links and a monomial expansion when
+the corresponding CPU contractions are available. Compatible tensor
+products can use PyTorch for the split with other channel widths. When
+there are fewer channels than sender components, the split measures
+the angular operator in several groups.
+
+For larger CPU calculations, `bond_packet_edges` reports the maximum
+number of incoming bonds processed together in each layer when computing
+message derivatives at the receiver. `sender_table_rows` reports the
+size of a shared first-layer tangent table when reuse pays for packing it.
+
+The symmetry method checks the angular couplings, species, site
+permutations, physical bond vectors and signed images. It weighs the
+contractions saved by site, bond and image orbits against reconstruction
+work. `signed_work` records these counts. There is no tolerance for nearly
+symmetric positions. A perturbation can reduce the usable group or remove
+it entirely. Even when the proof fails, the independent full-list split
+can qualify. Otherwise the planner retains ordinary OMAT.
+
+NequIP and SevenNet accumulation depends on the number of physical sender rows reached
+through all directed edges. The CPU kernel evaluates local and edge inputs
+separately, checks its linear action against native differentiation and
+projects one packet of receivers at a time. The plan and IFC metadata give
+the estimated working bytes in `fused_work_bytes` and the maximum sites
+per packet in `fused_packet_sites`. The estimate excludes the loaded model
+and runtime. The planner separately checks the sizes of the padded arrays.
+On smaller scalar-output models, `active_endpoints` indicates that local
+and edge inputs feed the ordinary variable-width packed contraction.
+
+A translation cover for either model requires an exact smaller period
+and a verified image lift within the planning budget. All methods preserve
+the physical table and both phase conventions.
+
+#### Thread settings and reporting
+
+Choose a thread budget for the process before starting work. For example,
+use `OMP_NUM_THREADS=4 MKL_NUM_THREADS=4` in the shell or call
+`torch.set_num_threads(4)` before running PyTorch operations in Python.
+MOSAIC reads the current intra-op budget on each call and leaves it
+unchanged. For several processes sharing a node, budget cores per process.
+Small structures often finish faster with fewer threads.
+
+From a source checkout, compare warmed builds of your own structure in
+fresh processes. This example uses a trusted local MACE checkpoint and a
+job with at least eight cores available.
+
+```sh
+for threads in 1 2 4 8
+do
+    OMP_NUM_THREADS=$threads MKL_NUM_THREADS=$threads OPENBLAS_NUM_THREADS=1 \
+        python -m examples.cpu_threads cell.extxyz my-potentials/mace-omat-0-medium.model
+done
+```
+
+The example times `mosaic.calculate` after loading the model and performing a
+warm-up build. Pass `--validate` to compare the result to derivatives of the
+upstream energy. That separate calculation can take much longer and require
+substantially more memory.
+
+For the methods in the table, `cpu_threads` in the plan and the build is
+the configured PyTorch count. When a native contraction ran, the build
+also records `native_threads`, the largest OpenMP team that entered one
+of those contractions, including the calling thread. This is a maximum for
+the native calls only. PyTorch schedules its own tensor operations.
+
+The optional library can reuse the GNU OpenMP runtime already loaded by
+PyTorch. It splits independent edges, sites or destination slots among
+workers, retaining the accumulation order for repeated contributions to
+a slot. It requests at most 64 workers and never more than the current
+PyTorch and OpenMP limits. Small calls, nested parallel regions and
+systems without that runtime use the serial native kernel. The final
+signed image lift also runs serially. No extra thread pool is created.
 
 When building a Linux x86-64 or AArch64 wheel from source, a C11 compiler
 and a compatible linker can add a small optional CPU library. It has no
 Python or PyTorch binary interface. Installation can proceed without it.
-In that case the eligible split uses PyTorch, site contractions remain
-serial, dense MACE keeps ordinary OMAT and NequIP retains its existing
-selection. The NumPy IFC reader and phonon solver are independent of this
-library.
+Without this library, the eligible full-list split uses PyTorch, site
+contractions remain serial and the CPU signed and fused methods are
+unavailable. The NumPy IFC reader and phonon solver are independent of
+this library.
 
 ### CUDA selection
 
@@ -348,23 +419,95 @@ With `device="cuda:0"` and automatic engine and acceleration selection,
 the existing CUDA planner can make three further choices. These use
 FP64 and run independently of the optional CPU library. The planner
 checks the actual model, graph and available memory on each call.
-It only considers these choices on the supported CUDA stack, with
-default workspace and host table limits.
+Bare `cuda` binds to the current logical device at model load. The build
+uses that device's current PyTorch stream and restores the caller's device.
 
 | Actual engine | Metadata in the plan and returned table | Work |
 | --- | --- | --- |
-| `gpu-mace` | `symmetry_method="signed-joint-links"`, `signed_transform="cuda-gather"`, `group`, `orbit_sites`, `orbit_edges` | In eligible dense five-site cells, differentiate representatives, expand the signed factors and assemble all image blocks on the GPU. |
-| `gpu-mace` | `edge_derivatives="torch-cuda"` | Split angular and radial derivatives on full bond lists in the measured strip and small dense ranges. On narrow supports, `site_batch` and `site_layers` identify grouped contractions. |
-| `gpu-nequip` | `fused_scatter="cuda-receiver-lists"` | Prepare the two receiver maps together for eligible seven- and eight-site cells and use the 320-to-192 scalar CUDA scatter. |
+| `gpu-mace` | `symmetry_method="signed-joint-links"`, `signed_transform="cuda-gather"`, `group`, `orbit_sites`, `orbit_edges` | Differentiate representatives, expand the signed factors and assemble every image block on the GPU. |
+| `gpu-mace` | `edge_derivatives="torch-cuda"` | Split angular and radial derivatives on full bond lists. When grouping pays for padding, `site_batch` and `site_layers` identify the grouped contractions. |
+| `gpu-nequip` | `fused_scatter="cuda-receiver-lists"` | Construct both receiver maps together. Stream the sender action if the padded rows exceed one angular tile. |
 
-The two MACE choices are separate. The signed route checks the species,
-exact image permutations and stored angular tensors before using a sign
-change. Slight displacements can break the symmetry. Ineligible cells
-keep the ordinary CUDA calculation. Explicit `acceleration="cuda"`
+Both MACE routes can split angular and radial derivatives. On the signed
+route, `representative_derivatives` describes the differentiation of the
+independent bonds. Exact image and model checks apply here too. The
+full-list route sizes message packets, site batches and Gram tiles
+separately. `site_panel_rows` gives the maximum number of padded image
+slots per message packet. Both grouped MACE and NequIP can use a dense
+or sorted receiver index, reported in `receiver_index`. Planning accounts
+for host indexing scratch and additional device storage separately.
+Ineligible cells keep the ordinary CUDA calculation. Explicit `acceleration="cuda"`
 still requests the original full-list kernels. With automatic selection,
 a small NequIP cell may retain the translated graph on the selected
 device. Inspect `engine`, `device` and `acceleration_fallback` as well as
 the fields above.
+
+To allow the optimizations with a budget, keep both selectors on auto.
+
+```python
+import mosaic
+from mosaic import models
+
+backend = mosaic.load_backend(
+    "mace",
+    checkpoint=checkpoint,
+    device="cuda:0",
+    engine="auto",
+    acceleration="auto",
+    workspace_bytes=1 << 30,
+    host_table_limit=1 << 30,
+)
+planned = models.execution_report(mosaic.plan(atoms, backend))
+fc = mosaic.calculate(atoms, backend)
+completed = models.execution_report(fc)
+```
+
+In CLI JSON and Python reports, `execution_kind="specialized_cuda"` identifies
+the compiled IFC path. Check `cuda_route` for `signed`, `split`,
+`receiver_lists` or `full_list`. Only a selected optimization has an
+`optimization` label. The original full lists can have an
+`optimization_reason`, for example when the extra workspace does not fit.
+`ordinary_cuda` denotes ordinary PyTorch differentiation on the same device.
+An automatic fallback includes `fallback_reason`. A requested CUDA device
+never silently becomes CPU. Execution errors and out-of-memory failures
+propagate without a retry.
+
+The planner admits the full-list schedule first. It adds the extra cost of
+an optional method only when that method fits. An explicit device workspace
+or host table limit requires a priced build, including when NVRTC is
+unavailable. A rejected budget raises `MemoryError`. Compare
+`memory.admission_bytes` with `memory.budget_bytes`. The workspace estimates
+include a margin for transient tensors and exclude already-live allocations.
+They cannot guarantee space in a fragmented allocator or reserve free memory
+against other processes. `host_table_limit` covers the dense output and
+validation arrays plus any optional receiver or signed index tables.
+Compare `memory.host_admission_bytes` with that limit. The model and CPU
+support graph are separate.
+
+#### IFC runtime checks
+
+For native MACE and NequIP, the GPU must be usable by PyTorch, have
+32-thread warps and support [double-precision atomic addition](https://docs.nvidia.com/cuda/archive/12.8.1/cuda-c-programming-guide/index.html#atomicadd)
+(compute capability 6.0 or higher). The installed
+[NVRTC](https://docs.nvidia.com/cuda/archive/12.8.2/nvrtc/index.html)
+must compile the bundled sources for that exact `sm` target. The driver
+must load the binary and support each kernel's launch width. The compiler
+can differ from the CUDA version used to build PyTorch. Inspect
+`cuda_runtime` for the selected target, driver API, NVRTC, PyTorch and CUDA
+build. GPU discovery alone cannot establish eligibility.
+
+For these two adapters the specialized CUDA IFC path accepts PyTorch
+2.9.1, 2.10.0 and 2.11.0. The release extras still install 2.10.0.
+Tests on the RTX 5090 covered CUDA 12.8 builds of all three and the
+CUDA 13.0 build of 2.10.0. Other GPU architectures need local numerical
+qualification. Keep native MACE 0.3.17 with e3nn 0.4.4 and NequIP 0.19.2
+with e3nn 0.6.0 in separate environments.
+Use eager FP64 differentiation with autocast, inference mode and stream
+capture off. Atomic sums can vary in their last bits, so deterministic
+algorithms mode excludes the specialized kernels. SevenNet and TACE retain
+their original capability 12.0 and PyTorch 2.10.0 with CUDA 12.8 checks.
+The incremental cache and [saved-table solver](phonons.md) have independent
+qualification rules.
 
 The first build in a process includes any necessary runtime compilation.
 This can make a single signed build slower than a full-list build.
@@ -447,3 +590,5 @@ See real CPU responses for [listing](../examples/models_list.json),
 and [a refused strict CUDA request](../examples/models_error.json). These use
 MACE-OMAT and the [four-atom example](../examples/la.extxyz). The example
 library path replaces the temporary location used in the checks.
+These responses use four CPU threads and the portable PyTorch contraction.
+The optional C kernels can change the reported optimization details.

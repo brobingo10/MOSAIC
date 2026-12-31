@@ -150,7 +150,7 @@ def _nequip(training_file, seed=SEED):
     return net, partial(nequip_energy, net, species_map=SPECIES), export
 
 
-def _sevennet():
+def _sevennet(*, skip="nequip", bias=True):
     import sevenn
     from sevenn import _keys as keys
     from sevenn._const import DEFAULT_E3_EQUIVARIANT_MODEL_CONFIG
@@ -171,11 +171,11 @@ def _sevennet():
             keys.SHIFT: [-0.2, 0.15],
             keys.SCALE: [1.1, 0.8],
             keys.TRAIN_SHIFT_SCALE: True,
-            keys.SELF_CONNECTION_TYPE: "nequip",
+            keys.SELF_CONNECTION_TYPE: skip,
             keys.READOUT_AS_FCN: True,
             keys.READOUT_FCN_HIDDEN_NEURONS: [6],
             keys.READOUT_FCN_ACTIVATION: "silu",
-            keys.USE_BIAS_IN_LINEAR: True,
+            keys.USE_BIAS_IN_LINEAR: bias,
         }
     )
     net = build_E3_equivariant_model(config)

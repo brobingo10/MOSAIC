@@ -17,11 +17,12 @@ import numpy as np
 import torch
 
 from mosaic import _omat
-from mosaic._accelerate import Unsupported, certify, mace_symmetry
+from mosaic._accelerate import Unsupported, certify, mace_edges, mace_symmetry
 from mosaic._accelerate.images import encoded
 from mosaic._accelerate.mace_joint import Joint
 from mosaic._accelerate.symmetry import Group
 
+from . import _plan, _split
 from ._images import Grid, Images, Links
 from ._runtime import Unavailable, module, tensors
 
@@ -30,13 +31,38 @@ _BLOCKS = 512 * 1024
 
 def choose(b, crystal, p, budget, info):
     """Inspect signs only where enough CUDA work can be eliminated."""
-    if p.n != 5 or p.depth != 2 or len(p.src) < 220 or p.total[2] < 1350:
+    if p.depth != 2 or not len(p.src):
+        return None
+    # Before discovery, credit even the optimistic saving of *all* rows.
+    # Small contractions cannot pay for certification and grid recovery.
+    potential = sum(w * (w + _split.ROW_COST) for row in p.counts[1:] for w in row)
+    if potential < 8 * _split.SITE_COST:
         return None
     try:
         return prepare(b, crystal, p, budget, info, mace_symmetry.SIGNED, automatic=True)
-    except (Unsupported, Unavailable):
+    except (Unsupported, Unavailable) as exc:
         # This is preflight. The ordinary GPU OMAT program is still valid.
+        _plan.declined(info, exc)
         return None
+
+
+def worthwhile(p, layout, work, tile):
+    """Compare certified work with the serial triangular or batched alternative."""
+    # Charge serial's triangular saving even if batching would fill both
+    # triangles. A reduced Gram still uses the *full* right factor.
+    avoided = work["saved_pairs"] - sum(
+        _split.omitted(w, tile) for row in p.counts[1:] for w in row
+    )
+    gain = avoided + _split.ROW_COST * work["saved_rows"] + 16 * work["saved_edges"]
+    # Fixed model verification and group search, then one packet of
+    # permutations/projectors/dispatch per remaining site, right expansion
+    # per original slot and a bandwidth-bound gather per lifted block.
+    cost = (
+        (4 + len(layout.g.rep)) * _split.SITE_COST
+        + 16 * (p.total[1] + p.total[2])
+        + work["lift"] // 32
+    )
+    return 8 * gain >= 9 * cost
 
 
 def characters():
@@ -138,7 +164,14 @@ class Polynomial:
                 or w.shape != (attrs.size(1), u.size(-1), 128)
             ):
                 raise ValueError("invalid signed CUDA weights")
-        if x.shape != (n, 128, 16) or attrs.shape[0] != n or not 1 <= n <= 5:
+        # grid.y is the receiver. polynomial.cu uses signed int offsets
+        # into the channel-major half-Hessian, the widest result.
+        if (
+            x.shape != (n, 128, 16)
+            or attrs.shape[0] != n
+            or not 1 <= n <= 65535
+            or n * out * 256 * 128 >= 2**31
+        ):
             raise ValueError("invalid signed CUDA input")
         dev = x.device
         ids = _omat.species_indices(attrs)
@@ -193,26 +226,48 @@ def prepare(b, crystal, p, budget, info, method, *, automatic=False):
     if (
         b.device.type != "cuda"
         or b.product_layout == "portable"
-        or p.N > 1000000
-        or not mace_symmetry.prefer(p)
+        or p.depth != 2
         or method not in (mace_symmetry.SIGNED, mace_symmetry.REDUCE)
     ):
         raise Unsupported("outside signed CUDA layout")
-    # Includes the second grid (<= 500,000 blocks), bounded gather and
-    # integer action arrays as well as representative maps and signs.
-    extra = 192 << 20
-    if budget < info["admission_bytes"] + extra:
+    if budget < info["admission_bytes"] + (16 << 20) + 72 * p.length:
         raise Unsupported("signed CUDA workspace")
-    group = SignedGroup(crystal, "signs")
-    if group.order not in (4, 8) or min(map(len, group.stabilizer.values())) < 2:
-        raise Unsupported("no qualifying signed receiver symmetry")
+    group = mace_symmetry.sign_group(crystal, p, SignedGroup)
+    host = mace_symmetry.index_bytes(p, group)
+    if not _plan.host_fits(info, host):
+        raise Unsupported("signed host indexing workspace")
+    # In addition to the full-list forecast, reserve the second grid, a
+    # bounded slab of coordinates, masks, addresses and 3x3 blocks, both
+    # link tables, expansion maps and the signs used in index_select.
+    links = int(np.asarray(p.counts[1])[p.src].sum())
+    gather = 224 * min(_BLOCKS, group.order * p.length)
+    extra = (
+        (16 << 20)
+        + 72 * p.length
+        + gather
+        + 32 * links
+        + 128 * (p.total[2] + p.total[1])
+        + 8 * (5120 * group.order + 512 * p.total[1])
+    )
+    if info["admission_bytes"] + extra > budget or group.order * p.n > _BLOCKS:
+        raise Unsupported("signed CUDA workspace")
     layout = mace_symmetry.Layout(crystal, p, group, directions=False)
-    if automatic and (
-        group.order != 8 or len(group.rep) != p.n or 3 * len(layout.rep) > len(p.src)
-    ):
-        raise Unsupported("insufficient signed CUDA reuse")
+    # The workspace charge above is an upper bound if the FP64 vector
+    # check retains a proper subgroup of the exact affine group.
+    group = layout.g
+    work = mace_symmetry.work(p, layout)
+    if automatic:
+        if not worthwhile(p, layout, work, info["schedule"]["tile"]):
+            raise Unsupported("insufficient signed CUDA reuse")
+        plans = mace_edges.layouts(b, p)
+        extra += _split.edge_workspace(len(layout.rep), plans)
+        if info["admission_bytes"] + extra > budget:
+            raise Unsupported("signed derivative workspace")
+        layout.split = mace_edges.Split(plans)
     layout.plan = mace_symmetry.covariance(b.model, verify=verify)
     if method == mace_symmetry.REDUCE:
+        if len(group.rep) > 65535 or len(group.rep) * 3 * 256 * 128 >= 2**31:
+            raise Unsupported("signed CUDA polynomial indices")
         module("polynomial.cu")
         for product in b.model.products:
             for op in product.symmetric_contractions.contractions.children():
@@ -226,7 +281,10 @@ def prepare(b, crystal, p, budget, info, method, *, automatic=False):
         group=group.order,
         orbit_sites=len(group.rep),
         orbit_edges=len(layout.rep),
+        signed_work=work,
+        representative_derivatives="angular-radial" if layout.split else "joint",
         signed_workspace_bytes=extra,
+        signed_host_bytes=host,
         admission_bytes=info["admission_bytes"] + extra,
     )
     return route
@@ -288,7 +346,7 @@ class Plan:
         if (
             slots.shape != ops.shape
             or slots.ndim != 1
-            or not 1 <= len(slots) <= 65535
+            or not 1 <= len(slots) < 2**31
             or slots.min() < 0
             or slots.max() >= count
             or ops.min() < 0
@@ -307,6 +365,9 @@ class Plan:
         incoming, mixed, ends, columns = [], [], [], []
         previous = total = full = edges = 0
         labels = np.concatenate(p.orders[1])
+        # Reuse one label box. Only rows of this receiver are written.
+        # Recheck the exact label below before accepting any address.
+        lookup = np.full(p.N, -1, dtype=np.int32)
         for i in g.rep:
             for k in (1, 2):
                 f = s.frames[k, i]
@@ -342,10 +403,9 @@ class Plan:
             # second-shell labels are unique and include the first shell.
             query = labels[source] - p.rr[physical[which]]
             target = p.orders[2][i]
-            lookup = np.full(p.N, len(target), dtype=np.int32)
             lookup[target] = np.arange(len(target))
             dst = lookup[query]
-            if dst.max() >= len(target) or not np.array_equal(target[dst], query):
+            if dst.min() < 0 or dst.max() >= len(target) or not np.array_equal(target[dst], query):
                 raise Unsupported("signed incoming image missing from support")
             # Transport into representative slots from *all* physical links.
             loc = np.full(f.size, -1, np.int64)
@@ -412,34 +472,41 @@ class Plan:
         moves = self.action[:, 4 * n :].view(order, 3, 3)
         shifts = self.action[:, n : 4 * n].view(order, n, 3)
         pi = self.action[:, :n]
-        # Coordinates in (group, i, R, j) order. Leave the i and j dimensions
-        # small until the final integer translation. W can mix lattice axes.
-        anchors = shifts[:, None, None, :, :] - shifts[:, :, None, None, :] + dims // 2
-        images = pi[:, :, None, None] * (n * volume) + pi[:, None, None, :]
         acc = torch.empty_like(grid)
         bad = torch.zeros((), device=dev, dtype=torch.bool)
-        # At most 36 MiB of gathered FP64 blocks, even for a skewed cell.
-        tile = max(1, _BLOCKS // (order * n * n))
-        for start in range(0, volume, tile):
-            rows = slice(start, min(start + tile, volume))
-            x = torch.arange(start, rows.stop, device=dev)
-            a = (x // (axes[1] * axes[2])) - axes[0] // 2
-            b = (x // axes[2]) % axes[1] - axes[1] // 2
-            c = x % axes[2] - axes[2] // 2
-            delta = sum(t[None, :, None] * moves[:, None, k, :] for k, t in enumerate((a, b, c)))
-            r = delta[:, None, :, None, :] + anchors
-            invalid = ((r < 0) | (r >= dims)).any(-1)
-            raw = grid.view(n, volume, n, 9)[:, rows]
-            bad |= (invalid.any(0) & (raw != 0).any(-1)).any()
-            # Invalid source rows can only be rectangular padding. Suppress
-            # those contributions before reducing and reject any lost support.
-            r.masked_fill_(invalid[..., None], 0)
-            u, v, w = r.unbind(-1)
-            addr = images + ((u * axes[1] + v) * axes[2] + w) * n
-            values = grid.index_select(0, addr.flatten()).view(order, -1, 9)
-            values.masked_fill_(invalid.view(order, -1, 1), 0.0)
-            acc.view(n, volume, n, 9)[:, rows].copy_(values.mul_(signs).sum(dim=0).view_as(raw))
-            del r, u, v, w, values
+        # Coordinates have shape (group, i, R, j). Tile the first site
+        # as well as translations, even if a single full n x n slab would
+        # exceed the gather budget. Preflight established order*n <= _BLOCKS.
+        chunk = min(n, _BLOCKS // (order * n))
+        for lo in range(0, n, chunk):
+            sites = slice(lo, min(lo + chunk, n))
+            tile = _BLOCKS // (order * n * (sites.stop - lo))
+            anchors = shifts[:, None, None] - shifts[:, sites, None, None] + dims // 2
+            images = pi[:, sites, None, None] * (n * volume) + pi[:, None, None, :]
+            for start in range(0, volume, tile):
+                rows = slice(start, min(start + tile, volume))
+                x = torch.arange(start, rows.stop, device=dev)
+                a = (x // (axes[1] * axes[2])) - axes[0] // 2
+                b = (x // axes[2]) % axes[1] - axes[1] // 2
+                c = x % axes[2] - axes[2] // 2
+                delta = sum(
+                    t[None, :, None] * moves[:, None, k, :] for k, t in enumerate((a, b, c))
+                )
+                r = delta[:, None, :, None, :] + anchors
+                invalid = ((r < 0) | (r >= dims)).any(-1)
+                raw = grid.view(n, volume, n, 9)[sites, rows]
+                bad |= (invalid.any(0) & (raw != 0).any(-1)).any()
+                # Invalid source rows can only be rectangular padding. Suppress
+                # those contributions before reducing and reject any lost support.
+                r.masked_fill_(invalid[..., None], 0)
+                u, v, w = r.unbind(-1)
+                addr = images + ((u * axes[1] + v) * axes[2] + w) * n
+                values = grid.index_select(0, addr.flatten()).view(order, -1, 9)
+                values.masked_fill_(invalid.view(order, -1, 1), 0.0)
+                acc.view(n, volume, n, 9)[sites, rows].copy_(
+                    values.mul_(signs).sum(dim=0).view_as(raw)
+                )
+                del r, u, v, w, values
         if bad.item():
             raise ArithmeticError("nonzero outside the signed image box")
         return acc.div_(order)
@@ -492,11 +559,14 @@ class Plan:
             "derivative": "signed representative bond derivatives and full image transport",
             "orbit_edges": len(self.layout.rep),
             "orbit_sites": len(self.layout.g.rep),
+            "representative_derivatives": "angular-radial" if self.layout.split else "joint",
             "incoming_links": len(self.links.ids),
         }
 
     def build(self, b, crystal, q, types):
         factor = Polynomial if self.method == mace_symmetry.REDUCE else _omat.Factored
-        jet = Joint(b, crystal, q.support, self.layout, reduce=False, factor=factor)
+        jet = Joint(
+            b, crystal, q.support, self.layout, reduce=False, factor=factor, split=self.layout.split
+        )
         r, h = self.images(jet, q.support, q.operations, q.schedule)
         return jet, r, h

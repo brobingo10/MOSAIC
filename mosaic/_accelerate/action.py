@@ -5,9 +5,11 @@ import torch
 from torch.nn import functional as F
 
 from mosaic._linear import _unbiased
+from mosaic._portable import _SchNetStep
 
 from . import Unsupported
-from .angular import Packed, fixed_tail
+from .angular import Packed
+from .endpoints import angular
 
 
 def tangent_linear(linear, suffix):
@@ -63,12 +65,12 @@ class Action:
         up = self.up(prev)
         width = dz.size(0) // p.n
         if fused:
-            from .nequip_cpu import accumulate
+            from .nequip_cpu import transport
 
-            out = accumulate(self.kernel, up, src, dest, dz.size(0))
+            transport(self.kernel, self.down, p, up, src, dest, dz)
         else:
             out = self._scatter(up, src, dest, dz.size(0))
-        dz += self.down(out.flatten(0, 1)).view_as(dz)
+            dz += self.down(out.flatten(0, 1)).view_as(dz)
         residual = self.skip(prev)
         if residual is not None:
             dz.view(p.n, 3 * width, -1)[:, : prev.size(1)] += residual
@@ -128,63 +130,7 @@ class Action:
 
 def packed_action(step, types, link, r, cached=None, *, fused=False):
     """Small extraction boundary. Numerical transport is shared."""
-    if hasattr(step, "conv"):
-        conv = step.conv
-        if not _unbiased(conv.linear_1, conv.linear_2):
-            raise Unsupported("biased lift")
-        attrs = step.embed({"atom_types": types})["node_attrs"]
-        d = cached
-        if d is None:
-            d = {"atom_types": types, "edge_index": link, "edge_vectors": r, "node_attrs": attrs}
-            for module in step.basis:
-                d = module(d)
-        norm = getattr(conv, "avg_num_neighbors_norm", None)
-        if norm is not None:
-            scale = norm({"atom_types": types, "node_features": r.new_ones(len(types), 1)})[
-                "node_features"
-            ][:, None]
-        elif hasattr(conv, "scatter_norm_factor"):
-            scale = conv.scatter_norm_factor
-            if scale is None:
-                scale = 1.0
-        else:
-            raise Unsupported("unknown normalization")
-        operator = Packed(conv.tp_scatter.tp, d["edge_attrs"], conv.edge_mlp(d["edge_embedding"]))
-        result = Action(
-            lambda t: conv.linear_1(t) * scale,
-            operator,
-            conv.linear_2,
-            lambda t: conv.sc(t, attrs[:, None, :]) if conv.sc is not None else None,
-        )
-        if fused and conv.sc is not None:
-            from .nequip_cpu import fixed_skip
-
-            result.skip = fixed_skip(conv.sc, attrs)
-        result.up_width = conv.tp_scatter.tp.irreps_in1.dim
-        return result
-    if hasattr(step, "block"):
-        embed, intro, up, conv, down, _ = step.block
-        if not _unbiased(getattr(intro, "linear", None)):
-            raise Unsupported("biased local map")
-        pre = tangent_linear(up.linear, fixed_tail(up, step.modal, step.nmodal))
-        post = tangent_linear(down.linear, fixed_tail(down, step.modal, step.nmodal))
-        d = embed({"edge_index": link, "edge_vec": r}) if cached is None else cached
-        operator = Packed(
-            conv.convolution, d[conv.key_filter], conv.weight_nn(d[conv.key_weight_input])
-        )
-        attrs = F.one_hot(types, step.width).double()[:, None, :]
-
-        def skip(x):
-            return (
-                intro.fc_tensor_product(x, attrs)
-                if hasattr(intro, "fc_tensor_product")
-                else intro.linear(x)
-            )
-
-        result = Action(pre, operator, lambda t: post(t / conv.denominator), skip)
-        result.up_width = conv.convolution.irreps_in1.dim
-        return result
-    if hasattr(step, "sender"):
+    if type(step) is _SchNetStep:
         if cached is None:
             length = r.norm(dim=1)
             weights = (
@@ -201,4 +147,26 @@ def packed_action(step, types, link, r, cached=None, *, fused=False):
         )
         result.up_width = weights.size(1)
         return result
-    raise Unsupported("no packed action")
+
+    op = angular(step)
+    data, attrs = op.features(types, link, r, cached)
+    weights = op.radial(data[op.radial_key])
+    kernel = Packed(op.tp, data[op.angular_key], weights)
+    scale = op.normalize(types, r)
+    pre = tangent_linear(op.up, op.up_tail)
+    post = tangent_linear(op.down, op.down_tail)
+    if op.norm is not None:
+        scale = scale[:, None]
+    up = pre if op.norm is None and op.scale == 1.0 else lambda t: pre(t) * scale
+    down = post if op.denominator is None else lambda t: post(t / op.denominator)
+
+    def skip(x):
+        return op.local(x, attrs[:, None, :] if op.attribute_skip else None)
+
+    result = Action(up, kernel, down, skip)
+    if fused and op.attribute_skip:
+        from .nequip_cpu import fixed_skip
+
+        result.skip = fixed_skip(op.skip, attrs)
+    result.up_width = op.tp.irreps_in1.dim
+    return result

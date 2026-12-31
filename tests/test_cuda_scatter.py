@@ -109,7 +109,12 @@ class ScatterCUDA(unittest.TestCase):
         ops, s = plan.operations, plan.schedule
         info = {"admission_bytes": 1}
         self.assertIsNone(_scatter.choose(b, p[0], ops, s, 1, info))
-        self.assertIsNone(_scatter.choose(b, p[0], ops, replace(s, angular_rows=1), 2**30, info))
+        self.assertIsNone(_scatter.choose(b, p[0], ops, replace(s, angular_rows=0), 2**30, info))
+        # Both address builders can drive one physical message row at a time.
+        self.assertIs(
+            _scatter.choose(b, p[0], ops, replace(s, angular_rows=1), 2**30, dict(info)),
+            _scatter.tables,
+        )
         with patch.object(ops[1].angular, "scalar", False):
             self.assertIsNone(_scatter.choose(b, p[0], ops, s, 2**30, info))
         self.assertEqual(info, {"admission_bytes": 1})

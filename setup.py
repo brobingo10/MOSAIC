@@ -92,6 +92,8 @@ if PLATFORM in {"linux-x86_64", "linux-aarch64"}:
                 "-fno-fast-math",
                 "-ffp-contract=off",
                 "-ffreestanding",
+                # Keep C11 counters inline without libgcc atomic helpers.
+                *(["-mno-outline-atomics"] if PLATFORM == "linux-aarch64" else []),
             ],
             extra_link_args=["-nostdlib", "-Wl,-z,defs"],
         )

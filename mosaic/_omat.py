@@ -8,6 +8,7 @@ import numpy as np
 import torch
 from torch.nn.functional import one_hot
 
+from ._accelerate.joint import component_rows, geometry_gradient
 from ._tace.angular import channel_back
 from ._tace.lifted import Accumulator, add_triangular
 from .ifc import IFCs
@@ -34,7 +35,7 @@ def select_product(backend, support):
     return None, reason
 
 
-def ineligible(net, support):
+def ineligible(net, support, *, cuda_ifc=False):
     """Select the fallback before differentiation. Never retry a failed fast build."""
     m = net.model
     if (
@@ -55,7 +56,7 @@ def ineligible(net, support):
         or not m.products[1].use_sc
     ):
         return "requires a single-head, two-stage density MACE layout with ZBL"
-    reason = polynomial_limit(net, support)
+    reason = polynomial_limit(net, support, cuda_ifc=cuda_ifc)
     if reason:
         return reason
     if support is None and not net._intact():
@@ -120,12 +121,15 @@ def _weights(op):
 _GATED = "RealAgnosticResidualNonLinearInteractionBlock"
 
 
-def polynomial_limit(net, support=None):
+def polynomial_limit(net, support=None, *, cuda_ifc=False):
     """Admit only the native algebra implemented here, independently of the file name."""
     if getattr(net, "_operator_limit", None):
         return net._operator_limit
     if torch.__version__.split("+")[0] != "2.10.0":
-        return "unqualified PyTorch version"
+        from ._accelerate.eligibility import cuda_ifc_torch
+
+        if not cuda_ifc or not cuda_ifc_torch(net):
+            return "unqualified PyTorch version"
     m = net.model
     if support is not None:
         if not net._intact():
@@ -339,9 +343,14 @@ class Factored:
         cubic = (b * weights(self.high[0])[:, None]).flatten(1) @ self.w if self.high else 0
 
         def restore(x):
-            return (
-                x.view(n * c, self.out, -1).index_select(2, self.index).view(n * c, self.out * d, d)
-            )
+            packed = x.view(n * c, self.out, -1)
+            if x.device.type == "cpu":
+                # Parallelize across channels. The index is a broadcast view,
+                # so only the restored matrix needs additional storage.
+                full = packed.gather(2, self.index.expand(n * c, self.out, -1))
+            else:
+                full = packed.index_select(2, self.index)
+            return full.view(n * c, self.out * d, d)
 
         half = restore(quad + 3 * cubic)
         deriv = linear + torch.bmm(restore(2 * quad + 3 * cubic), b).view_as(linear)
@@ -351,13 +360,18 @@ class Factored:
 
 def grouped_grad(g, variables):
     """One batch of components, summing over independent edges or readouts."""
-    seed = torch.eye(g.size(1), dtype=g.dtype, device=g.device)
-    parts = torch.autograd.grad(g.sum(0), variables, grad_outputs=seed, is_grads_batched=True)
-    return [part.transpose(0, 1).contiguous() for part in parts]
+    return component_rows(g, variables, strict=True)
 
 
+@torch.no_grad()
 def check(x, y):
-    if not torch.allclose(x, y, rtol=0, atol=1e-9):
+    if x.device.type == "cpu" and x.numel():
+        # The absolute tolerance needs only one parallel reduction. Ordered
+        # comparison also rejects a nonfinite residual.
+        valid = (x - y).abs_().amax() <= 1e-9
+    else:
+        valid = torch.allclose(x, y, rtol=0, atol=1e-9)
+    if not valid:
         raise ArithmeticError("inconsistent OMAT local derivatives")
 
 
@@ -390,7 +404,7 @@ def polynomial(product, features, attrs, factor):
     return torch.cat(values, dim=1), operators
 
 
-def forward(obj, k, h, v, *, shared=None, elemental=ElementLinear):
+def forward(obj, k, h, v, *, shared=None, elemental=ElementLinear, factor=Factored):
     model, attrs, n = obj.model, obj.attrs, obj.n
     layer, product = model.interactions[k], model.products[k]
     r, lengths, radial, cutoff, angular = geometry(obj, v) if shared is None else shared
@@ -429,7 +443,7 @@ def forward(obj, k, h, v, *, shared=None, elemental=ElementLinear):
         a = z if residual else skip(z, attrs)
     features = layer.reshape(a)
     channels, width = features.shape[-2:]
-    core, operators = polynomial(product, features, attrs, Factored)
+    core, operators = polynomial(product, features, attrs, factor)
     y = product.linear(core)
     if residual and product.use_sc:
         y = y + (layer.skip_tp(h) if gated else skip(h, attrs))
@@ -468,12 +482,7 @@ def forward(obj, k, h, v, *, shared=None, elemental=ElementLinear):
 
 def ordinary(g, variables):
     """Independent scalar seeds for CUDA TorchScript graphs without vmap support."""
-    reduced = g.sum(0)
-    results = [
-        torch.autograd.grad(value, variables, retain_graph=j + 1 < len(reduced))
-        for j, value in enumerate(reduced.unbind())
-    ]
-    return [torch.stack(parts, 1) for parts in zip(*results, strict=True)]
+    return component_rows(g, variables, batched=False, strict=True)
 
 
 def diagonal_readout(model, h, heads, index=0):
@@ -502,19 +511,25 @@ def diagonal_readout(model, h, heads, index=0):
     return matrix
 
 
+def message_gradient(layers, r, dst, pair, grads):
+    """Gather independent message and density duals for one geometry tape.
+
+    Each sender occurrence is held fixed in r. This requires a separate
+    geometry leaf per layer or a detached state at the layer boundary.
+    Order two differentiates at the gathered sender, before index reversal.
+    """
+    targets, duals = [], []
+    for lr in layers:
+        targets.extend((lr.m, lr.rho))
+        duals.extend(grads[t][dst].detach().requires_grad_() for t in (lr.total, lr.d))
+    constant = () if pair is None else ((pair, grads[pair]),)
+    dr = geometry_gradient(r, targets, duals, constant=constant, strict=True)
+    check(dr, grads[r])
+    return dr, duals
+
+
 def edge_partials(lr, grads, idx, serial):
-    """Each edge sees its own independent copy of the receiver adjoint."""
-
-    def leaf(x):
-        return grads[x][idx].detach().requires_grad_()
-
-    a, d = leaf(lr.total), leaf(lr.d)
-    targets, duals = (lr.m, lr.rho), (a, d)
-    if lr.pair is not None:
-        targets += (lr.pair,)
-        duals += (grads[lr.pair],)
-    (dr,) = torch.autograd.grad(targets, lr.r, grad_outputs=duals, create_graph=True)
-    check(dr, grads[lr.r])
+    dr, (a, d) = message_gradient((lr,), lr.r, idx, lr.pair, grads)
     inputs = (a, d, lr.r, lr.x) if lr.k else (a, d, lr.r)
     lr.J, lr.D, lr.K, *mixed = (ordinary if serial else grouped_grad)(dr, inputs)
     lr.B = mixed[0] if mixed else None
@@ -522,24 +537,57 @@ def edge_partials(lr, grads, idx, serial):
     local_hessian(lr, grads)
 
 
-def local_hessian(lr, grads):
+def _curvatures(lr, adjoint):
+    """Unpack the product adjoint in the order used by polynomial()."""
+    shift = 0
+    for jac, half in lr.ops:
+        f = lr.channels * jac.shape[2]
+        adj = adjoint[:, shift : shift + f].reshape(*jac.shape[:-1])
+        yield adj[..., None, None], half
+        shift += f
+    if shift != lr.core.shape[1]:
+        raise ValueError("wrong angular layout")
+
+
+def local_hessian(lr, grads, *, compact=False):
     """Finish the polynomial and density response at fixed receiver adjoints."""
     lr.az = grads[lr.z].detach()
     if lr.gate_value is not None:
         lr.gate_adjoint = grads[lr.gate_value].detach()
     del lr.gate_value
     lr.z, lr.d = lr.z.detach(), lr.d.detach()
-    hess = []
-    shift = 0
-    for jac, half in lr.ops:
-        f = lr.channels * jac.shape[2]
-        adj = grads[lr.core][:, shift : shift + f].reshape(*jac.shape[:-1])
-        hess.append(2 * (adj[:, :, :, None, None] * half).sum(2))
-        shift += f
-    if shift != lr.core.shape[1]:
-        raise ValueError("wrong angular layout")
-    lr.hess = sum(hess)
-    check(lr.hess, lr.hess.transpose(-1, -2))
+    parts = _curvatures(lr, grads[lr.core])
+    if lr.z.device.type == "cpu" and (not compact or torch.get_num_threads() > 1):
+        # Contract channels independently. Keep one accumulated curvature
+        # and at most one additional slab of outputs alongside the tape.
+        h = None
+        for adj, half in parts:
+            n, c, outputs, d, _ = half.shape
+            if h is None:
+                h = half.new_zeros(n, c, d, d)
+            h.view(n * c, 1, d * d).baddbmm_(
+                adj.reshape(n * c, 1, outputs), half.reshape(n * c, outputs, d * d)
+            )
+        lr.hess = h.mul_(2)
+        for block in h.split(max(1, 2**18 // h[0].numel())):
+            check(block, block.mT)
+    elif compact:
+        # Each output component has a scalar adjoint per (site, channel).
+        # Accumulate directly, avoiding a second full half-Hessian tape.
+        h = None
+        for adj, half in parts:
+            for a, b in zip(adj.unbind(2), half.unbind(2), strict=True):
+                if h is None:
+                    h = a * b
+                else:
+                    h.addcmul_(a, b)
+        lr.hess = h.mul_(2)
+        # allclose creates several temporaries. Check every site in slabs.
+        for block in h.split(max(1, 2**18 // h[0].numel())):
+            check(block, block.mT)
+    else:
+        lr.hess = sum(2 * (adj * half).sum(2) for adj, half in parts)
+        check(lr.hess, lr.hess.transpose(-1, -2))
     lr.jac = [j for j, _ in lr.ops]
     del lr.ops, lr.r, lr.x, lr.pair, lr.m, lr.rho, lr.core, lr.total
 
@@ -563,10 +611,13 @@ class MaceJet:
         self.r = x[self.src] - x[self.dst] - self.shift @ x.new_tensor(crystal.cell)
         h = model.node_embedding(self.attrs)
         shared = geometry(self, self.r) if split is not None else None
+        factor = getattr(split, "factor", Factored)
         self.layers = []
         total = 0
         for k in range(backend.depth):
-            lr, h, e = forward(self, k, h, self.r, shared=shared, elemental=elemental)
+            lr, h, e = forward(
+                self, k, h, self.r, shared=shared, elemental=elemental, factor=factor
+            )
             self.layers.append(lr)
             if lr.pair is not None:
                 total = total + lr.pair
@@ -758,6 +809,10 @@ def transport(lr, p, edges, mapped, prev, acc, left, right, col, msg, batch, gro
     for target, scale in ((left[col], 2.0), (left[:1], -2.0)):
         ix = target[:, None] + right[idx]
         acc.grid.index_add_(0, ix.flatten(), cart, alpha=scale)
+    # Only the linear sender variation is interchangeable. Both mixed
+    # endpoints above apply to every implementation.
+    if (push := getattr(lr, "sender_transport", None)) is not None:
+        return push(lr, edge, mapped, rows, msg)
     if grouped:
         return angles(lr, edge, idx, slots, rows, msg, batch)
     x = rows.flatten(0, 1)
@@ -771,6 +826,10 @@ def transport(lr, p, edges, mapped, prev, acc, left, right, col, msg, batch, gro
         msg.index_add_(0, receive[here], z.view(-1, 3, z.size(1)))
 
 
+def message_width(lr):
+    return lr.bonds.width if hasattr(lr, "bonds") else lr.J.size(-1)
+
+
 def incoming(jet, lr, p, i, previous, acc, msg, rho, batch, grouped):
     """Assemble the actual receiver in its original order, including the central slot."""
     k = lr.k + 1
@@ -778,22 +837,47 @@ def incoming(jet, lr, p, i, previous, acc, msg, rho, batch, grouped):
     c, mapped = p.gather(k, i)
     col = torch.as_tensor(c, dtype=torch.long, device=jet.device)
     index = torch.as_tensor(edges, device=jet.device)
-    msg[col] = lr.J[index]
+    if hasattr(lr, "bonds"):
+        lr.bonds.deposit(jet, lr, index, col, msg)
+    else:
+        msg[col] = lr.J[index]
     rho[col] = lr.D[index]
     msg[0] = -msg[col].sum(0)
     rho[0] = -rho[col].sum(0)
     left, right = [torch.as_tensor(v, device=jet.device) for v in p.pairs(k, i)]
-    if k > 1:
-        transport(lr, p, edges, mapped, previous, acc, left, right, col, msg, batch, grouped)
+    if k > 1 and len(edges):
+        # Both endpoint deposits and the sender sum are additive in edges.
+        # Always give a packet its own physical columns and sender maps.
+        span = lr.sender_batch(mapped) if hasattr(lr, "sender_batch") else len(edges)
+        for low in range(0, len(edges), span):
+            sl = slice(low, low + span)
+            transport(
+                lr,
+                p,
+                edges[sl],
+                mapped[sl],
+                previous,
+                acc,
+                left,
+                right,
+                col[sl],
+                msg,
+                batch,
+                grouped,
+            )
     return left, right
 
 
 @torch.no_grad()
 def images(jet, p, tile, batch, grouped, *, site_batches=None):
     acc = Accumulator(p, jet.device)
-    acc.edges(jet)
+    streamed = hasattr(jet.layers[0], "bonds")
+    if not streamed:
+        acc.edges(jet)
     previous, skip = [], []
     for k, lr in enumerate(jet.layers, 1):
+        if (setup := getattr(lr, "sender_setup", None)) is not None:
+            setup(lr, p, previous)
         next_state, next_skip = [None] * p.n, [None] * p.n
         schedule = site_batches[k - 1] if site_batches is not None else None
         if schedule is not None:
@@ -803,10 +887,11 @@ def images(jet, p, tile, batch, grouped, *, site_batches=None):
                 jet, lr, p, previous, skip, next_state, next_skip, acc, batch, schedule
             ):
                 add_triangular(acc, left, right, a, b, tile, 1)
+                del a, b
         else:
             for i in range(p.n):
                 s = p.counts[k][i]
-                msg = jet.r.new_zeros((s, 3, lr.J.size(-1)))
+                msg = jet.r.new_zeros((s, 3, message_width(lr)))
                 rho = jet.r.new_zeros((s, 3, 1))
                 left, right = incoming(jet, lr, p, i, previous, acc, msg, rho, batch, grouped)
                 h, a, b = site(
@@ -828,7 +913,16 @@ def images(jet, p, tile, batch, grouped, *, site_batches=None):
                             else element(next_lr, h, jet.attrs[i])
                         )
                 add_triangular(acc, left, right, a, b, tile, 1)
+                del msg, rho, h, a, b
+        if streamed:
+            if not lr.bonds.visited.all():
+                raise ArithmeticError("incomplete receiver bond derivatives")
+            del lr.bonds
         previous, skip = next_state, next_skip
+    if streamed:
+        # The edge Hessian now includes the mixed orders from both layers.
+        check(jet.K, jet.K.mT)
+        acc.edges(jet)
     return acc.finish(quadratic=True)
 
 

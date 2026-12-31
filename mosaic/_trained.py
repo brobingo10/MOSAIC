@@ -4,6 +4,7 @@ import math
 from contextlib import contextmanager
 from importlib.metadata import version
 from itertools import chain
+from threading import Condition, get_ident
 
 import numpy as np
 import torch
@@ -15,15 +16,43 @@ from ._weights import provenance
 from .backends import _record_execution
 from .ifc import Crystal, IFCs
 
+# The PyTorch default dtype is process-wide. Concurrent FP64 plans and
+# builds can share it, but only the last user may restore the old default.
+_dtype_changed = Condition()
+_dtype_users = {}
+_INACTIVE = object()
+_original_dtype = None
+
+
+def _switch_dtype(owner, dtype):
+    global _original_dtype
+    with _dtype_changed:
+        # Suspend a nested caller's old claim before waiting for a different
+        # dtype. A second nested caller must be able to do the same.
+        if _dtype_users.pop(owner, None) is not None and not _dtype_users:
+            torch.set_default_dtype(_original_dtype)
+            _dtype_changed.notify_all()
+        if dtype is not _INACTIVE:
+            _dtype_changed.wait_for(lambda: not _dtype_users or torch.get_default_dtype() == dtype)
+            if not _dtype_users:
+                _original_dtype = torch.get_default_dtype()
+                torch.set_default_dtype(dtype)
+            _dtype_users[owner] = dtype
+
 
 @contextmanager
 def default_dtype(dtype):
-    previous = torch.get_default_dtype()
+    owner = get_ident()
+    with _dtype_changed:
+        previous = _dtype_users.get(owner, _INACTIVE)
+    if previous is dtype:
+        yield
+        return
     try:
-        torch.set_default_dtype(dtype)
+        _switch_dtype(owner, dtype)
         yield
     finally:
-        torch.set_default_dtype(previous)
+        _switch_dtype(owner, previous)
 
 
 def state_signature(model):

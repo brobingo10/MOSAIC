@@ -1,16 +1,18 @@
 """Capabilities of the audited native adapters, separate from size heuristics."""
 
+from enum import Enum, auto
 from importlib import import_module
 
 import numpy as np
 import torch
 
-from mosaic._linear import _unbiased
+from mosaic._portable import _SchNetStep
 from mosaic._registry import ADAPTERS
 from mosaic._trained import state_signature
 
 from . import Unsupported
-from .angular import fixed_tail, path_layout
+from .angular import path_layout
+from .endpoints import angular
 
 
 def _bindings(value):
@@ -112,26 +114,31 @@ def _schnet(net):
 def packed_layout(steps):
     """Preflight before any numerical differentiation."""
     for step in steps[1:]:
-        if hasattr(step, "conv"):
-            conv = step.conv
-            if not _unbiased(conv.linear_1, conv.linear_2) or (
-                getattr(conv, "avg_num_neighbors_norm", None) is None
-                and not hasattr(conv, "scatter_norm_factor")
-            ):
-                raise Unsupported("unknown angular endpoint")
-            path_layout(conv.tp_scatter.tp)
-        elif hasattr(step, "block"):
-            _, intro, up, conv, down, _ = step.block
-            fixed_tail(up, step.modal, step.nmodal)
-            fixed_tail(down, step.modal, step.nmodal)
-            if (
-                not _unbiased(up.linear, down.linear, getattr(intro, "linear", None))
-                or getattr(intro, "key_operand", "node_attr") != "node_attr"
-            ):
-                raise Unsupported("biased or unqualified endpoint")
-            path_layout(conv.convolution)
-        elif not hasattr(step, "sender"):
-            raise Unsupported("unknown packed action")
+        if type(step) is not _SchNetStep:
+            path_layout(angular(step).tp)
+
+
+class Program(Enum):
+    """Native decomposition established by check(), before layout and cost tests."""
+
+    ANGULAR = auto()  # affine sender with a geometric tensor product
+    FILTER = auto()  # affine sender with a continuous scalar filter
+    FIELDS = auto()  # coupled invariant atom, edge and angle variables
+    DENSITY = auto()  # polynomial product with density normalization
+    ACE = auto()  # native gated ACE recursion
+
+
+# No inference from names, dimensions or a checkpoint-supplied flag in the
+# numerical operators. Only a reviewed adapter can supply a decomposition.
+PROGRAMS = {
+    "nequip": Program.ANGULAR,
+    "sevennet": Program.ANGULAR,
+    "schnet": Program.FILTER,
+    "chgnet": Program.FIELDS,
+    "mattersim": Program.FIELDS,
+    "mace": Program.DENSITY,
+    "tace": Program.ACE,
+}
 
 
 def preserve_tace_graph(net, c, p):
@@ -159,6 +166,15 @@ QUALIFIED = {
 }
 
 
+def cuda_ifc_torch(net):
+    """Additional full-build qualifications do not extend to other adapters or CPU."""
+    return (
+        net.name in ("mace", "nequip")
+        and net.device.type == "cuda"
+        and torch.__version__.split("+")[0] in ("2.9.1", "2.11.0")
+    )
+
+
 def check(net):
     """Shared preflight for full builds, forecasts and incremental roots."""
     from importlib.metadata import PackageNotFoundError, version
@@ -178,8 +194,8 @@ def check(net):
             "preserve explicit derivative settings. For acceleration use engine='auto', "
             "automatic batching, native precision and no mace_fast flag."
         )
-    if torch.__version__.split("+")[0] != "2.10.0":
-        raise Unsupported("unqualified PyTorch version")
+    if torch.__version__.split("+")[0] != "2.10.0" and not cuda_ifc_torch(net):
+        raise Unsupported(f"unqualified PyTorch version {torch.__version__}")
     if torch.is_inference_mode_enabled() or torch.is_autocast_enabled(net.device.type):
         raise Unsupported("requires ordinary FP64 differentiation")
     if name == "schnet":
@@ -187,9 +203,10 @@ def check(net):
     issue = getattr(net, "_operator_limit", None)
     if issue:
         raise Unsupported(issue)
-    if name in ("nequip", "sevennet", "schnet") and not (net.affine and net.center_first):
+    program = PROGRAMS[name]
+    if program in (Program.ANGULAR, Program.FILTER) and not (net.affine and net.center_first):
         raise Unsupported("an affine center-first receiver is required")
-    if name in ("chgnet", "mattersim") and net.field_program != name:
+    if program is Program.FIELDS and net.field_program != name:
         raise Unsupported("requires a native invariant program")
     token = getattr(net, "_restored", None)
     if (

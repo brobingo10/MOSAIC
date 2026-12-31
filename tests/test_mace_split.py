@@ -168,6 +168,8 @@ class RealDensity(unittest.TestCase):
         plans = [plan]
         if cpu.library() is not None:
             plans.append(replace(plan, contraction=cpu.split))
+            plans.append(replace(plan, contraction=cpu.split, transport=mace_edges.links))
+            plans.append(replace(plans[-1], grouped_links=True))
         ordinary = calculate(self.a, net)
         with default_dtype(torch.float64), torch.no_grad():
             control = _omat.MaceJet(net, c, types, p, cuda=False)

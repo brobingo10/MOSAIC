@@ -74,7 +74,13 @@ class CatalogRoutes(unittest.TestCase):
                 )
             if family == "mace":
                 self.assertEqual(build["actual_engine"], "omat")
-                self.assertIn("polynomial", build["fallback_reason"])
+                for info in (plan, build):
+                    self.assertEqual(info["acceleration_status"], "selected")
+                    self.assertEqual(info["optimization"], "Split derivatives")
+                    self.assertEqual(
+                        info["edge_derivatives"], expected.metadata["edge_derivatives"]
+                    )
+                    self.assertIsNone(info["fallback_reason"])
                 args = [
                     "plan",
                     CELL,

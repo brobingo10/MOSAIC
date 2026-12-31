@@ -13,7 +13,15 @@ from mosaic._strategy import select
 from mosaic._trained import default_dtype, state_signature
 
 from . import Unsupported
-from .eligibility import QUALIFIED, check, environment, packed_layout, preserve_tace_graph
+from .eligibility import (
+    PROGRAMS,
+    QUALIFIED,
+    Program,
+    check,
+    environment,
+    packed_layout,
+    preserve_tace_graph,
+)
 
 # Limit additional CPU discovery and lifted work. This is a preference, not an RSS cap.
 _CPU_WORK = 512 << 20
@@ -59,8 +67,21 @@ def _baseline(net, c, support, reason):
 
 
 def _cpu_decision(net, c, support, route, call, **details):
+    from .cpu import team_sizes
+
     p, gap = support
     info = dict(engine=route, cutoff_gap_A_capped=gap, **details)
+    if any(
+        key in details
+        for key in (
+            "edge_derivatives",
+            "symmetry_method",
+            "fused_scatter",
+            "active_endpoints",
+            "receiver_index",
+        )
+    ):
+        info["cpu_threads"] = torch.get_num_threads()
 
     def describe():
         return dict(
@@ -77,8 +98,11 @@ def _cpu_decision(net, c, support, route, call, **details):
             dtype="float64",
             **info,
         )
-        with default_dtype(torch.float64):
-            return call(meta)
+        with default_dtype(torch.float64), team_sizes() as sizes:
+            fc = call(meta)
+        if sizes:
+            fc.metadata["native_threads"] = max(sizes)
+        return fc
 
     return Decision(describe, run)
 
@@ -93,10 +117,14 @@ def _action(net, c, p):
     from .certify import angular_law
     from .symmetry import Group
 
-    kind = "metric" if net.name in ("schnet", "chgnet", "mattersim") else angular_law(net)
+    program = PROGRAMS[net.name]
+    kind = "metric" if program in (Program.FILTER, Program.FIELDS) else angular_law(net)
     group = Group(c, kind)
     if group.order == 1:
         raise Unsupported("no reducing point action")
+    if program in (Program.ANGULAR, Program.DENSITY):
+        group, maps, _ = group.evaluated_edges(c, p)
+        return group, maps
     return group, group.edge_permutations(p)
 
 
@@ -106,24 +134,48 @@ def _group_info(group):
     return {"law": group.kind, "group": group.order, "orbit_sites": len(group.rep)}
 
 
+def _prefer_receiver_maps(steps, active):
+    """Bulk gathers paid off with narrow active inputs and receiver division."""
+    from .endpoints import angular
+
+    return active and angular(steps[-1]).denominator is not None
+
+
+def _prefer_active(p, width):
+    # The narrow and fixed-width transports have their own layout, incidence
+    # and memory checks. Both normalization conventions have CPU evidence.
+    return p.depth == 2 and width <= 320
+
+
 def _cpu(net, c, support, mode):
     from .angular import hidden_layout
     from .cover import check_cover, lift
 
     p, _ = support
     auto = mode == "auto"
+    program = PROGRAMS[net.name]
     # Translation is a quotient of the complete objective. Re-plan the
     # primitive afresh. A strict cover uses the generic primitive calculation.
+    cover_work = _CPU_WORK if net.name in ("mace", "nequip") else None
     if mode == "cover" or (
-        auto and 1 < p.n <= 256 and gcd(*map(int, np.unique(c.numbers, return_counts=True)[1])) > 1
+        auto
+        and p.n > 1
+        and (cover_work is not None or p.n <= 256)
+        and gcd(*map(int, np.unique(c.numbers, return_counts=True)[1])) > 1
     ):
         try:
-            cv, little = check_cover(c, p, net._support)
+            cv, little = check_cover(
+                c,
+                p,
+                net._support,
+                work_bytes=cover_work,
+                verify_vectors=program is Program.ANGULAR,
+            )
         except Unsupported:
             if not auto:
                 raise
         else:
-            if net.name == "tace":
+            if program is Program.ACE:
                 preserve_tace_graph(net, c, p)
             child = (
                 net._policy.resolve(net, little)
@@ -141,7 +193,7 @@ def _cpu(net, c, support, mode):
                 subengine=child.describe()["engine"],
             )
 
-    if net.name == "mace":
+    if program is Program.DENSITY:
         from mosaic._omat import ineligible
 
         reason = ineligible(net, p)
@@ -152,7 +204,7 @@ def _cpu(net, c, support, mode):
 
         from .rows import graph_rows
 
-        if net.name == "tace":
+        if program is Program.ACE:
             raise Unsupported("use the dedicated TACE point lift")
         group, _ = _action(net, c, p)
         try:
@@ -169,7 +221,7 @@ def _cpu(net, c, support, mode):
             **_group_info(group),
         )
 
-    if net.name == "mace":
+    if program is Program.DENSITY:
         if not auto:
             raise Unsupported("retain the native polynomial kernel")
         from mosaic import _omat
@@ -180,19 +232,26 @@ def _cpu(net, c, support, mode):
         if method:
             from .mace_links import build
 
-            s = mace_symmetry.prepare(net, c, p, method)
-            return _cpu_decision(
-                net,
-                c,
-                support,
-                "omat",
-                partial(build, net, c, p, s, method),
-                symmetry_method=method,
-                orbit_edges=len(s.rep),
-                derivative_batch=None,
-                engine_reason="two-stage density MACE product layout",
-                **_group_info(s.g),
-            )
+            try:
+                s = mace_symmetry.prepare(net, c, p, method)
+            except Unsupported:
+                # The independent full-list split requires no symmetry.
+                pass
+            else:
+                return _cpu_decision(
+                    net,
+                    c,
+                    support,
+                    "omat",
+                    partial(build, net, c, p, s, method),
+                    symmetry_method=method,
+                    orbit_edges=len(s.rep),
+                    signed_work=mace_symmetry.work(p, s),
+                    representative_derivatives="angular-radial" if s.split else "joint",
+                    derivative_batch=None,
+                    engine_reason="two-stage density MACE product layout",
+                    **_group_info(s.g),
+                )
 
         split, site_batches, details = mace_edges.select(net, p, c.numbers)
 
@@ -210,7 +269,7 @@ def _cpu(net, c, support, mode):
             engine_reason="two-stage density MACE product layout",
             **details,
         )
-    if net.name in ("chgnet", "mattersim") or (mode == "invariant" and net.name == "schnet"):
+    if program is Program.FIELDS or (mode == "invariant" and program is Program.FILTER):
         if mode not in ("auto", "invariant", "paired"):
             raise Unsupported("requires an invariant field program")
         from .invariants import ScalarTape
@@ -250,9 +309,12 @@ def _cpu(net, c, support, mode):
         )
     if mode not in ("auto", "joint", "point", "packed", "paired"):
         raise Unsupported("requires an affine or TACE route")
-    tace = net.name == "tace"
+    tace = program is Program.ACE
     packed = False
     fused = False
+    active = False
+    fusion = {}
+    index = None
     if tace:
         if mode == "packed" or _work(p, 2304) > _CPU_WORK:
             raise Unsupported("dedicated TACE layout or work estimate")
@@ -265,13 +327,43 @@ def _cpu(net, c, support, mode):
             for s in steps[:-1]
         ]
         width = max(widths, default=1)
-        if _work(p, width) > _CPU_WORK:
-            raise Unsupported("affine work estimate")
-        packed = mode != "joint" and not (auto and width <= 320 and p.depth <= 3)
-        if auto and net.name == "nequip" and width == 320 and p.depth == 2:
-            from .nequip_cpu import eligible
+        charge = _work(p, width)
+        if auto and program is Program.ANGULAR and _prefer_active(p, width):
+            from .endpoints import angular
+            from .nequip_cpu import eligible, narrow, packet, work
 
-            fused = eligible(steps, p)
+            if width == 320 and eligible(steps, p):
+                fused_charge = work(steps, p)
+                if fused_charge <= _CPU_WORK:
+                    charge = fused_charge
+                    fused = True
+                    fusion.update(
+                        fused_scatter=True,
+                        fused_work_bytes=charge,
+                        fused_packet_sites=packet(p, angular(steps[1]).down.irreps_out.dim),
+                    )
+            elif narrow(steps, p, width):
+                active = True
+                fusion.update(active_endpoints=True)
+        if charge > _CPU_WORK:
+            raise Unsupported("affine work estimate")
+        if auto and p.depth >= 2 and _prefer_receiver_maps(steps, active):
+            from . import receivers
+
+            try:
+                host = receivers.host_bytes(p, cpu=True)
+            except Unsupported as exc:
+                fusion.update(receiver_reason=str(exc))
+            else:
+                if charge + host <= _CPU_WORK:
+                    index = receivers.Index
+                    fusion.update(
+                        receiver_index="dense" if receivers.dense(p) else "sorted",
+                        receiver_host_bytes=host,
+                    )
+                else:
+                    fusion.update(receiver_reason="affine indexing workspace")
+        packed = mode != "joint" and not (auto and width <= 320 and p.depth <= 3)
         if packed:
             try:
                 packed_layout(steps)
@@ -288,6 +380,9 @@ def _cpu(net, c, support, mode):
         except Unsupported:
             if not auto:
                 raise
+    # A full-list packed transport can use active endpoints without
+    # triggering the separate point-group search for wider models.
+    packed = packed or fused or active
     products = None
     if mode == "paired":
         from .twosided import Products
@@ -305,16 +400,23 @@ def _cpu(net, c, support, mode):
 
         types = torch.tensor([net.species[z] for z in c.numbers], device=net.device)
         return response(
-            net, c, p, types, meta, group, packed=packed or fused, fused=fused, products=products
+            net,
+            c,
+            p,
+            types,
+            meta,
+            group,
+            packed=packed,
+            fused=fused,
+            active=active,
+            index=index,
+            products=products,
         )
 
-    route = "point" if group is not None else "packed" if packed or fused else "joint"
+    route = "point" if group is not None else "packed" if packed else "joint"
     if products:
         route = "paired"
-    details = _group_info(group)
-    if fused:
-        details["fused_scatter"] = True
-    return _cpu_decision(net, c, support, route, execute, **details)
+    return _cpu_decision(net, c, support, route, execute, **_group_info(group), **fusion)
 
 
 @dataclass(frozen=True)

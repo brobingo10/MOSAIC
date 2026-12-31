@@ -1,10 +1,77 @@
 """Private interface to the optional, build-time CPU contractions."""
 
 import ctypes
+import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
 import torch
+
+_sizes = ContextVar("mosaic_cpu_team_sizes", default=None)
+
+
+@contextmanager
+def team_sizes():
+    """Collect actual native team sizes for this build, including serial calls."""
+    sizes = []
+    token = _sizes.set(sizes)
+    try:
+        yield sizes
+    finally:
+        _sizes.reset(token)
+
+
+class _Team(ctypes.Structure):
+    _fields_ = [
+        ("parallel", ctypes.c_void_p),
+        ("threads", ctypes.c_int),
+        ("used", ctypes.c_int),
+    ]
+
+
+@lru_cache(maxsize=1)
+def _openmp():
+    """Look up GNU OpenMP only in the dependencies already loaded by PyTorch."""
+    try:
+        path = torch._C.__file__
+        if not path:
+            return None
+        runtime = ctypes.CDLL(path, mode=os.RTLD_NOLOAD)
+        runtime.GOMP_parallel.restype = None
+        runtime.omp_in_parallel.argtypes = []
+        runtime.omp_get_max_threads.argtypes = []
+    except (AttributeError, OSError):
+        return None
+    return runtime
+
+
+def _team(limit):
+    """Leave small calls, nested regions and non-GNU runtimes on the serial kernel.
+
+    The work limits below allow a worker per 64 angular edge outputs, 256
+    scatter entries, 16 image links or one polynomial site. The absolute
+    bound matches the fixed-size task status array in the C dispatcher.
+    """
+    count = min(limit, torch.get_num_threads(), 64)
+    if count < 2:
+        return None
+    runtime = _openmp()
+    if runtime is None or runtime.omp_in_parallel():
+        return None
+    count = min(count, runtime.omp_get_max_threads())
+    if count > 1:
+        return _Team(ctypes.cast(runtime.GOMP_parallel, ctypes.c_void_p), count, 0)
+    return None
+
+
+def _run(kernel, limit, *args):
+    team = _team(limit)
+    status = kernel(*args, team)
+    if (sizes := _sizes.get()) is not None:
+        sizes.append(team.used if team is not None else 1)
+    return status
 
 
 @lru_cache(maxsize=1)
@@ -13,7 +80,7 @@ def library():
         lib = ctypes.CDLL(str(Path(__file__).with_name("_kernels.so")))
         lib.mosaic_cpu_abi.argtypes = []
         lib.mosaic_cpu_abi.restype = ctypes.c_int
-        if lib.mosaic_cpu_abi() != 1:
+        if lib.mosaic_cpu_abi() != 2:
             return None
         for name, pointers, sizes in (
             ("mace_split", 9, 4),
@@ -24,6 +91,8 @@ def library():
         ):
             fn = getattr(lib, name)
             fn.argtypes = [ctypes.c_void_p] * pointers + [ctypes.c_int64] * sizes
+            if name != "mace_lift":
+                fn.argtypes = [*fn.argtypes, ctypes.POINTER(_Team)]
             fn.restype = ctypes.c_int
     except (OSError, AttributeError):
         return None
@@ -87,8 +156,17 @@ def split(plan, x, g, w, dw, maps, *, mixed):
     J = x.new_empty(e, 3, v * c)
     B = x.new_empty(e, 3, u * c) if mixed else None
     L = x.new_empty(e, 3, 3)
-    error = library().mace_split(
-        *inputs, J.data_ptr(), B.data_ptr() if mixed else None, L.data_ptr(), e, u, v, p
+    error = _run(
+        library().mace_split,
+        min(e, e * v // 64),
+        *inputs,
+        J.data_ptr(),
+        B.data_ptr() if mixed else None,
+        L.data_ptr(),
+        e,
+        u,
+        v,
+        p,
     )
     if error:
         raise ArithmeticError(f"invalid MACE split layout or values ({error})")
@@ -117,7 +195,9 @@ def scatter(x, scalar, vector, src, dest, slots):
         (dest, torch.long, (e, m)),
     )
     out = x.new_zeros(slots, 3, 192)
-    error = library().nequip_scatter(*args, out.data_ptr(), n, e, m, slots)
+    error = _run(
+        library().nequip_scatter, min(slots, e * m // 256), *args, out.data_ptr(), n, e, m, slots
+    )
     if error:
         raise ArithmeticError(f"invalid NequIP scatter addresses or values ({error})")
     return out
@@ -129,7 +209,8 @@ def links(plan, x, kernel, weights, index, msg):
     n, p, t = len(index), len(plan.paths), len(msg)
     m = len(x)
     if (
-        not 1 <= m <= 65536
+        not 1 <= e <= 4096
+        or not 1 <= m <= 65536
         or not 1 <= t <= 2048
         or not 1 <= n <= 1048576
         or plan.channels != 128
@@ -147,7 +228,7 @@ def links(plan, x, kernel, weights, index, msg):
         (paths, torch.long, (p, 4)),
         (msg, d, (t, 3, v * 128)),
     )
-    error = library().mace_links(*args, e, u, v, p, n, m, t)
+    error = _run(library().mace_links, min(t, n // 16), *args, e, u, v, p, n, m, t)
     if error:
         raise ArithmeticError(f"invalid MACE link addresses or values ({error})")
 
@@ -174,8 +255,17 @@ def monomials(x, weights, rules, species, outputs):
     v = x.new_zeros(n, outputs, 128)
     J = x.new_zeros(n, outputs, 16, 128)
     H = x.new_zeros(n, outputs, 16, 16, 128)
-    error = library().mace_monomials(
-        *args, v.data_ptr(), J.data_ptr(), H.data_ptr(), n, outputs, t, k
+    error = _run(
+        library().mace_monomials,
+        n,
+        *args,
+        v.data_ptr(),
+        J.data_ptr(),
+        H.data_ptr(),
+        n,
+        outputs,
+        t,
+        k,
     )
     if error:
         raise ArithmeticError(f"invalid MACE monomial plan or values ({error})")

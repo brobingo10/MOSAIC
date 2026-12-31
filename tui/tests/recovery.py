@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Test real base-only recovery and simulate a backend crash and cancellation."""
-from smoke import ENTER, ESC, RIGHT, TAB, UP, Session, table
+
 import json
 import sys
 import tempfile
 from pathlib import Path
 
+from smoke import ENTER, ESC, RIGHT, TAB, UP, Session, table
+
 
 def minimal(binary, program, folder):
-    t = Session([binary, "--python", program, "--example", "--no-images"],folder)
-    out = folder/"mosaic-results"
+    t = Session([binary, "--python", program, "--example", "--no-images"], folder)
+    out = folder / "mosaic-results"
     try:
         t.wait("Enter Calculate bands")
         t.press()
@@ -26,24 +28,24 @@ def minimal(binary, program, folder):
         t.wait("CSV only.")
         t.press()
         t.wait("Row 1 of 82")
-        assert len(table(out/"demo.csv")) == 82 and not list(out.glob("*.svg"))
-        t.send("2"+UP+UP+ENTER+"demo"+ENTER+"2")
+        assert len(table(out / "demo.csv")) == 82 and not list(out.glob("*.svg"))
+        t.send("2" + UP + UP + ENTER + "demo" + ENTER + "2")
         t.press()
         t.wait("already exists")
-        assert len(table(out/"demo.csv")) == 82
+        assert len(table(out / "demo.csv")) == 82
         t.send(ESC)
-        t.pump(.2)
+        t.pump(0.2)
         t.send("3")
         t.wait("Row 1 of 82")
         t.send("q")
-        t.pump(.15)
+        t.pump(0.15)
     finally:
         t.close()
     print("Real minimal install passed manual path, CSV only and collision recovery.")
 
 
 # This shim never loads weights. Its fourth analysis is deliberately interrupted.
-SHIM='''#!/usr/bin/env python3
+SHIM = """#!/usr/bin/env python3
 import json, os, sys, time, signal
 from pathlib import Path
 cmd = sys.argv[1:]
@@ -71,59 +73,61 @@ if cmd[0] == 'bands':
         sys.exit(3)
 program=Path("program").read_text()
 os.execv(program,[program,*cmd])
-'''
+"""
 
 
 def supervised_child(binary, program, folder):
-    wrapper = folder/"test backend"
+    wrapper = folder / "test backend"
     wrapper.write_text(SHIM)
     wrapper.chmod(0o700)
-    (folder/"program").write_text(str(program))
-    refusal=Path(__file__).parent/'fixtures'/'cuda-budget-error.json'
-    (folder/"refusal").write_bytes(refusal.read_bytes())
-    out=folder/"new results"
-    path=folder/"single q 123? | ; test.npz"
-    path.write_bytes((folder/"mosaic-results/demo.npz").read_bytes())
-    bad=folder/"bad.npz"
+    (folder / "program").write_text(str(program))
+    refusal = Path(__file__).parent / "fixtures" / "cuda-budget-error.json"
+    (folder / "refusal").write_bytes(refusal.read_bytes())
+    out = folder / "new results"
+    path = folder / "single q 123? | ; test.npz"
+    path.write_bytes((folder / "mosaic-results/demo.npz").read_bytes())
+    bad = folder / "bad.npz"
     bad.write_text("invalid")
-    t=Session([binary,"--mosaic",wrapper,"--output-dir",out,"--no-images"],folder)
+    t = Session([binary, "--mosaic", wrapper, "--output-dir", out, "--no-images"], folder)
+
     def calls():
-        return [json.loads(line) for line in (folder/"calls").read_text().splitlines()]
+        return [json.loads(line) for line in (folder / "calls").read_text().splitlines()]
+
     try:
         t.wait("Choose an IFC file")
-        assert not (folder/"calls").exists()
-        t.send("o"+str(bad)+ENTER)
+        assert not (folder / "calls").exists()
+        t.send("o" + str(bad) + ENTER)
         t.wait("could not read")
         t.send(ESC)
-        t.pump(.2)
-        t.send("o\033[200~"+str(path)+"\033[201~"+ENTER+ENTER+ENTER)
+        t.pump(0.2)
+        t.send("o\033[200~" + str(path) + "\033[201~" + ENTER + ENTER + ENTER)
         t.wait("Enter Calculate bands")
-        assert not any(c[0] in ("bands","phonons") for c in calls())
+        assert not any(c[0] in ("bands", "phonons") for c in calls())
         t.wait("cuda:0 · Test GPU")
-        t.send(TAB+TAB+"\033[B\033[B"+RIGHT+"2")
+        t.send(TAB + TAB + "\033[B\033[B" + RIGHT + "2")
         t.wait("CPU")
         t.press()
         t.wait("Row 1 of 287")
         t.send("l")
         t.wait("diagnostic")
         t.send(ESC)
-        t.pump(.2)
-        t.send("g42"+ENTER)
+        t.pump(0.2)
+        t.send("g42" + ENTER)
         t.wait("Jump from X to Y")
-        n=len(calls())
+        n = len(calls())
         t.send("f")
         t.wait("File paths")
         t.send(ESC)
-        t.pump(.2)
-        assert len(calls())==n
+        t.pump(0.2)
+        assert len(calls()) == n
         t.send("2")
         t.press()
         t.wait("status 19")
         t.send(ESC)
-        t.pump(.2)
+        t.pump(0.2)
         t.send("3")
         t.wait("Row 42 of 287")
-        t.send("2"+TAB+TAB+"\033[B\033[B"+RIGHT+RIGHT+"2")
+        t.send("2" + TAB + TAB + "\033[B\033[B" + RIGHT + RIGHT + "2")
         t.wait("cuda:0")
         t.press()
         t.wait("MOSAIC could not use cuda:0")
@@ -132,43 +136,45 @@ def supervised_child(binary, program, folder):
         t.send("\033[F")
         t.wait("--workspace-bytes")
         t.send(ESC)
-        t.pump(.2)
+        t.pump(0.2)
         t.send(ESC)
-        t.pump(.2)
-        assert len([c for c in calls() if c[0]=="bands"])==3
+        t.pump(0.2)
+        assert len([c for c in calls() if c[0] == "bands"]) == 3
         t.send("2")
         t.press()
         t.wait("waiting for cancel")
         t.send("c")
         t.wait("Keep running")
         t.send(ESC)
-        t.pump(.2)
-        t.send("c"+RIGHT+ENTER)
+        t.pump(0.2)
+        t.send("c" + RIGHT + ENTER)
         t.wait("Cancelling")
         t.wait("Cancelled calculation")
-        assert not Path("/proc", (folder/"pid").read_text()).exists()
-        assert len(list(out.glob("*.csv")))==len(list(out.glob("*.svg")))==1
+        assert not Path("/proc", (folder / "pid").read_text()).exists()
+        assert len(list(out.glob("*.csv"))) == len(list(out.glob("*.svg"))) == 1
         assert not list(out.glob(".mosaic-*"))
         t.send("3")
         t.wait("Row 42 of 287")
         t.wait("Previous result")
-        t.send("1o"+str(folder/"mosaic-results/demo.npz")+ENTER)
+        t.send("1o" + str(folder / "mosaic-results/demo.npz") + ENTER)
         t.wait("Enter Calculate bands")
         t.send("3")
         t.wait("Use this IFC file")
         t.send("p")
         t.wait("Enter Calculate bands")
         assert "123?" in t.content()
-        assert not any(c[0] in ("models","plan","build") for c in calls())
+        assert not any(c[0] in ("models", "plan", "build") for c in calls())
         t.send("q")
-        t.pump(.15)
+        t.pump(0.15)
     finally:
         t.close()
-    print("Passed bad IFC, paste, held Enter, stderr flood, failed child, CUDA refusal, cancellation and previous result.")
+    print(
+        "Passed bad IFC, paste, held Enter, stderr flood, failed child, CUDA refusal, cancellation and previous result."
+    )
 
 
-if __name__=="__main__":
-    binary,base,plots=[Path(p).absolute() for p in sys.argv[1:]]
+if __name__ == "__main__":
+    binary, base, plots = [Path(p).absolute() for p in sys.argv[1:]]
     with tempfile.TemporaryDirectory(prefix="recovery ") as root:
-        minimal(binary,base,Path(root))
-        supervised_child(binary,plots,Path(root))
+        minimal(binary, base, Path(root))
+        supervised_child(binary, plots, Path(root))

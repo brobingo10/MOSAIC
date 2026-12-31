@@ -14,16 +14,22 @@ class LocalJet:
     mixed: tuple
 
 
-def component_rows(g, inputs, *, retain=False, batched=True):
-    """All rows of g are independent in these inputs, or in mapped private slots."""
+def component_rows(g, inputs, *, retain=False, batched=True, strict=False):
+    """All rows of g are independent in these inputs, or in mapped private slots.
+
+    Some certified operators have affine terms with zero second derivative.
+    Where the program instead requires every path, preserve autograd's error
+    on a disconnected input. Select scalar seeds before calling a scripted
+    backward that cannot run under vmap.
+    """
     total = g.sum(0)
     width = total.numel()
-    if not total.requires_grad:
+    if not strict and not total.requires_grad:
         return tuple(x.new_zeros(len(x), width, *x.shape[1:]) for x in inputs)
     if batched:
         seed = torch.eye(width, dtype=g.dtype, device=g.device)
         rows = grad(
-            total, inputs, seed, is_grads_batched=True, allow_unused=True, retain_graph=retain
+            total, inputs, seed, is_grads_batched=True, allow_unused=not strict, retain_graph=retain
         )
         return tuple(
             x.new_zeros(len(x), width, *x.shape[1:])
@@ -32,7 +38,7 @@ def component_rows(g, inputs, *, retain=False, batched=True):
             for x, r in zip(inputs, rows, strict=True)
         )
     pieces = [
-        grad(d, inputs, allow_unused=True, retain_graph=retain or k + 1 < width)
+        grad(d, inputs, allow_unused=not strict, retain_graph=retain or k + 1 < width)
         for k, d in enumerate(total)
     ]
     return tuple(
@@ -41,12 +47,15 @@ def component_rows(g, inputs, *, retain=False, batched=True):
     )
 
 
-def joint_geometry(r, outputs, duals, states=(), *, constant=(), retain=False, batched=True):
-    """One gradient in common geometry, then d components for all independent leaves.
+def geometry_gradient(r, outputs, duals, states=(), *, constant=(), strict=False):
+    """Form the common bond gradient with fixed, independently addressable duals.
 
     Terms in constant carry frozen cotangents (e.g. an additive pair). Each
     state and dual is private. A row must depend on at most one geometry row,
-    and the same private state must not enter distinct geometry rows.
+    and the same private state must not enter distinct geometry rows. That
+    locality is a property of the audited operator. Leaf identity alone
+    cannot establish it. Strict programs use one dual row per bond. General
+    affine programs can include separate local intercept slots.
     """
     if len(r.shape) != 2 or not r.is_leaf or not r.requires_grad or r.dtype != torch.float64:
         raise ValueError("expected private geometry leaves")
@@ -58,19 +67,35 @@ def joint_geometry(r, outputs, duals, states=(), *, constant=(), retain=False, b
         for x in leaves
     ):
         raise ValueError("independent FP64 duals and sender leaves required")
-    terms = tuple(zip(outputs, duals, strict=True)) + tuple(constant)
-    if any(out.shape != a.shape or out.dtype != r.dtype or a.dtype != r.dtype for out, a in terms):
-        raise ValueError("wrong dual shape or precision")
+    if strict and any(x.ndim == 0 or len(x) != len(r) for x in leaves[1:]):
+        raise ValueError("expected one private row per bond")
+    constant = tuple(constant)
+    terms = tuple(zip(outputs, duals, strict=True)) + constant
+    if any(
+        out.shape != a.shape
+        or out.dtype != r.dtype
+        or a.dtype != r.dtype
+        or out.device != r.device
+        or a.device != r.device
+        for out, a in terms
+    ):
+        raise ValueError("wrong dual shape, precision or device")
     if any(a.requires_grad for _, a in constant):
         raise ValueError("pair dual must be frozen")
-    active = [(out, a) for out, a in terms if out.requires_grad]
+    active = terms if strict else [(out, a) for out, a in terms if out.requires_grad]
     if active:
         y, w = zip(*active, strict=True)
-        (g,) = grad(y, r, w, create_graph=True, allow_unused=True)
-    else:
-        g = None
-    if g is None:
-        g = torch.zeros_like(r)
+        (g,) = grad(y, r, w, create_graph=True, allow_unused=not strict)
+        if g is not None:
+            return g
+    return torch.zeros_like(r)
+
+
+def joint_geometry(r, outputs, duals, states=(), *, constant=(), retain=False, batched=True):
+    """One gradient in common geometry, then d components for all independent leaves."""
+    states = tuple(states)
+    g = geometry_gradient(r, outputs, duals, states, constant=constant)
+    leaves = (r, *duals, *states)
     K, *parts = component_rows(g, leaves, retain=retain, batched=batched)
     # Batch status on the current stream. Avoid one host synchronization per leaf.
     valid = torch.stack([torch.isfinite(x).all() for x in [g, K, *parts]])

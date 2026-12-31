@@ -117,7 +117,9 @@ def images(jet, p, tile, reduce):
                 for j, values in f.receivers(restored, layout):
                     previous[j] = values.flatten(0, 1)
             deposit(products, f, acc, a, b, tile)
-    if reduce:
+    # The compiled lift uses a small permutation bit mask and clones the
+    # complete grid. The general coset lift freezes only active source blocks.
+    if reduce and p.n <= 8 and p.length <= 500000 and s.g.order <= 8:
         dims = torch.as_tensor(p.out_dims)
         for ops in s.g._chain():
             pi, b, w = (torch.as_tensor(t[ops]) for t in (s.g.pi, s.g.b, s.g.W))
@@ -130,7 +132,7 @@ def images(jet, p, tile, reduce):
 
 def build(net, c, p, s, method, meta):
     reduce = method == REDUCE
-    jet = Joint(net, c, p, s, reduce=reduce)
+    jet = Joint(net, c, p, s, reduce=reduce, split=s.split)
     (r, b), links, log = images(jet, p, net.tile, reduce)
     meta.update(
         energy_eV=jet.energy,

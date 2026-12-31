@@ -72,7 +72,7 @@ def _construct(name, source, options):
         elif str(options["device"]).startswith("cuda"):
             import torch
 
-            check_model_device(torch, options["device"])
+            options["device"] = check_model_device(torch, options["device"])
         return cls(source, **options)
     except ImportError as exc:
         extra = ADAPTERS[name].extra or name
@@ -350,6 +350,10 @@ def _optimization(data):
         return "CUDA receiver lists"
     if data.get("fused_scatter") is True:
         return "Fused scatter"
+    if data.get("active_endpoints"):
+        return "Active endpoints"
+    if data.get("receiver_index"):
+        return "CPU receiver lists"
     return None
 
 
@@ -373,6 +377,10 @@ def execution_summary(result):
     summary = f"{family} | device {device} | {method} | acceleration {status}"
     if optimization := _optimization(data):
         summary += f" | {optimization}"
+    elif data.get("cuda_route") == "full_list":
+        summary += " | CUDA full lists"
+        if data.get("optimization_reason"):
+            summary += f" ({data['optimization_reason']})"
     if reason:
         # Keep the original preflight codes in JSON and existing archives.
         explanation = {

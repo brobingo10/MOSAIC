@@ -21,6 +21,7 @@ pub struct Devices {
 impl Backend {
     pub fn devices(&self, version: &str, io: &Progress) -> Result<Devices> {
         if version != env!("CARGO_PKG_VERSION")
+            && version != "0.7.6"
             && !matches!(version, "0.7.5+local.2" | "0.7.5+local.3" | "0.7.5+local.4")
         {
             // Older CLIs have no inventory. Keep manual device selection, but

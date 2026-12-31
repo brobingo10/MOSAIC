@@ -1,5 +1,6 @@
 """Site-batched density contractions with actual per-site image links."""
 
+import numpy as np
 import torch
 
 from ._images import Grid, Images
@@ -41,49 +42,81 @@ def factors(jet, lr, sites, kinds, msg, rho, skip):
     return h, torch.cat(a, 2), torch.cat(b, 2)
 
 
+def _messages(lr, pos, edges, lo, hi, bound, prev):
+    """Only one site packet of raw J/D. CSR addresses stay global."""
+    first = lo * pos.width
+    count = (hi - lo) * pos.width
+    msg = lr.J.new_zeros(count, 3, lr.J.size(-1))
+    rho = lr.D.new_zeros(count, 3, 1)
+    if edges is None:
+        direct, center = pos.direct, pos.center
+    else:
+        direct, center = pos.direct[edges] - first, pos.center[edges] - first
+    for x, y in ((msg, lr.J), (rho, lr.D)):
+        values = y if edges is None else y[edges]
+        x.index_add_(0, direct, values)
+        x.index_add_(0, center, values, alpha=-1)
+    if bound is not None:
+        bound.add(prev, pos.links, msg, first=first)
+    return msg.view(hi - lo, 3 * pos.width, -1), rho.view(hi - lo, 3 * pos.width, 1)
+
+
 @torch.no_grad()
-def images(jet, p, op, return_bytes, types, batch):
-    """Batch equal-width padded panels. All contractions remain site diagonal."""
+def images(jet, p, op, return_bytes, types, batch, packet, tile, receiver):
+    """Stream receiver packets, with separate site and Cartesian Gram tiles."""
     acc = Grid(p, jet.device, return_bytes=return_bytes)
     acc.edges(jet)
     width = max(p.counts[1])
     prev = jet.r.new_empty(p.n * width, 3, op.fin)
     skip = None
+    if packet < p.n:
+        # Bijective partition by receiver, independent of input edge order.
+        ordered = torch.as_tensor(np.concatenate(p.edges), device=jet.device)
+        cuts = np.cumsum([0, *map(len, p.edges)])
+    positions = receiver(p, jet.device) if receiver is not None else None
     for k, lr in enumerate(jet.layers, 1):
-        pos = Images(p, k, jet.device, padded=True)
-        msg = lr.J.new_zeros(pos.count, 3, lr.J.size(-1))
-        rho = lr.D.new_zeros(pos.count, 3, 1)
-        for x, y in ((msg, lr.J), (rho, lr.D)):
-            x.index_add_(0, pos.direct, y)
-            x.index_add_(0, pos.center, y, alpha=-1)
-        del x, y, lr.J, lr.D
+        pos = positions[k - 1] if positions else Images(p, k, jet.device, padded=True)
+        bound = None
         if k == 2:
+            # This mixed term uses the physical CSR exactly once, including
+            # senders that are outside the receiving packet.
             pos.add_mixed(acc.grid, lr.B.contiguous(), prev)
             del lr.B
-            op.bind(lr.angular, lr.weights).add(prev, pos.links, msg)
-            del prev
+            bound = op.bind(lr.angular, lr.weights)
         else:
             nxt = jet.layers[1]
         del lr.angular, lr.weights
-        msg = msg.view(p.n, 3 * pos.width, -1)
-        rho = rho.view(p.n, 3 * pos.width, 1)
         left, right = pos.pairs.view(2, p.n, pos.width)
-        for lo in range(0, p.n, batch):
-            hi = min(lo + batch, p.n)
-            sites = slice(lo, hi)
-            h, a, b = factors(jet, lr, sites, types[sites], msg[sites], rho[sites], skip)
-            if k == 1:
-                prev[lo * width : hi * width] = nxt.layer.linear_up(h.flatten(0, 1)).view(
-                    -1, 3, op.fin
-                )
-                if nxt.product.use_sc:
-                    z = elemental(nxt.skip, h, types[sites])
-                    if skip is None:
-                        skip = z.new_empty(p.n, *z.shape[1:])
-                    skip[sites] = z
-                    del z
-            acc.add(left[sites], right[sites], torch.bmm(a, b.mT))
-            del h, a, b
+        for start in range(0, p.n, packet):
+            end = min(start + packet, p.n)
+            edges = ordered[cuts[start] : cuts[end]] if packet < p.n else None
+            msg, rho = _messages(lr, pos, edges, start, end, bound, prev)
+            if end == p.n:
+                del lr.J, lr.D
+                if k == 2:
+                    del prev, bound
+            for lo in range(start, end, batch):
+                hi = min(lo + batch, end)
+                sites = slice(lo, hi)
+                local = slice(lo - start, hi - start)
+                h, a, b = factors(jet, lr, sites, types[sites], msg[local], rho[local], skip)
+                if k == 1:
+                    prev[lo * width : hi * width] = nxt.layer.linear_up(h.flatten(0, 1)).view(
+                        -1, 3, op.fin
+                    )
+                    if nxt.product.use_sc:
+                        z = elemental(nxt.skip, h, types[sites])
+                        if skip is None:
+                            skip = z.new_empty(p.n, *z.shape[1:])
+                        skip[sites] = z
+                        del z
+                for r in range(0, pos.width, tile):
+                    stop = min(pos.width, r + tile)
+                    gram = torch.bmm(a[:, 3 * r : 3 * stop], b.mT)
+                    acc.add(left[sites, r:stop], right[sites], gram)
+                    del gram
+                del h, a, b
+            del msg, rho
         jet.layers[k - 1] = None
-        del lr, pos, msg, rho, left, right
+        del lr, pos, left, right
     return acc.finish()

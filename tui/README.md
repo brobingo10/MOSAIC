@@ -3,7 +3,7 @@
 A Rust terminal interface for the installed MOSAIC CLI. The TUI
 delegates model selection, calculations and SVG/PDF export to MOSAIC.
 The native viewer opens plots and saves PNGs without invoking Python.
-The 0.7.6 terminal also works with MOSAIC 0.7.5, 0.7.4, 0.7.3, 0.7.2 and
+The 1.0.0 terminal also works with MOSAIC 0.7.6, 0.7.5, 0.7.4, 0.7.3, 0.7.2 and
 0.7.2rc2. The selected installation determines which model formats and
 device settings are available.
 

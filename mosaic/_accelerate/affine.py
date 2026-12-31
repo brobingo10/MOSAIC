@@ -189,10 +189,13 @@ def response(
     *,
     packed=False,
     fused=False,
+    active=False,
+    index=None,
     audit=False,
     products=None,
 ):
     compact = group is not None
+    maps = index(p) if index is not None else None
     embedding, update = net._inputs(types)
     if audit:
         states, adjoints, energy, forces, r0 = primal(c, p, embedding, update)
@@ -206,7 +209,14 @@ def response(
     r = r0.detach().requires_grad_()
     sender = torch.cat((torch.arange(n, device=types.device), src))
     owner = torch.cat((torch.arange(n, device=types.device), dst))
-    jet, layers, energy = isolate(steps, split_types, embedding, r, src, dst, n, owner, sender)
+    options = {}
+    if fused or active:
+        from .nequip_cpu import endpoints
+
+        options["endpoints"] = endpoints
+    jet, layers, energy = isolate(
+        steps, split_types, embedding, r, src, dst, n, owner, sender, **options
+    )
     if audit:
         for lr, state, adj in zip(layers, states[1:], adjoints, strict=True):
             torch.testing.assert_close(lr.y, state, atol=1e-10, rtol=1e-10)
@@ -229,8 +239,12 @@ def response(
     prev = None
     K = jet.curvature
     for k, (lr, J) in enumerate(zip(layers, jet.jacobians, strict=True), 1):
-        width, direct, order = _local(p, k, net.device)
-        pairs = _pairs(p, k, width, net.device)
+        if maps is None:
+            width, direct, order = _local(p, k, net.device)
+            pairs = _pairs(p, k, width, net.device)
+        else:
+            width, *arrays = maps.cpu(k)
+            direct, order, pairs = map(torch.from_numpy, arrays)
         frames = None
         if group is not None:
             frames = [SlotFrame(group, p, k, i) for i in group.rep]
@@ -257,6 +271,18 @@ def response(
                     )
                     op.check(prev, src, sender, lr.partial, lr.a)
                     stats["angular_probes"].append(getattr(op.kernel, "probes", 0))
+                    if fused or active:
+                        # The native consistency check was the last use of
+                        # the geometry graph. Site VJPs own separate leaves.
+                        for layer in layers:
+                            del (
+                                layer.values,
+                                layer.partial,
+                                layer.a,
+                                layer.h,
+                                layer.pair,
+                                layer.basis,
+                            )
                     if compact and frames is not None:
                         op.incoming(p, k, prev, frames, dz, abbreviated=products is not None)
                     else:

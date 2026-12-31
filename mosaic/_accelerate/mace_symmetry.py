@@ -15,7 +15,7 @@ from . import Unsupported, certify, cpu
 from .angular import sectors
 from .frames import SlotFrame, rotate
 from .images import slot_perms
-from .mace_edges import layout
+from .mace_edges import Split, layout, layouts
 from .symmetry import Group, representatives
 
 SIGNED = "signed-joint-links"
@@ -23,18 +23,54 @@ REDUCE = "reduce-poly-signed-joint-links"
 
 
 def prefer(p):
-    """Inspect exact signs only in the dense full-table validation range."""
-    if (
-        p.depth == 2
-        and 2 <= p.n <= 5
-        and 26 <= p.degree <= 86
-        and 52 <= len(p.src) <= 370
-        and min(p.counts[1]) >= 27
-        and 149 <= max(p.counts[2]) <= 517
-        and p.length <= 500_000
-    ):
+    """Try certification when Gram work can amortize a search and expansion."""
+    if p.depth != 2 or not len(p.src):
+        return None
+    # Per-slot expansion is linear in width. A full site Gram is quadratic.
+    # Use the row-weighted width so one busy receiver is not diluted by
+    # many small environments, or charged at its width for every site.
+    pairs = sum(w * w for w in p.counts[2])
+    if pairs >= 32 * p.total[2]:
         return REDUCE
     return None
+
+
+def sign_group(c, p, cls=Group):
+    """Bound the search, composition table and simultaneous host indices."""
+    if p.depth != 2 or not len(p.src):
+        raise Unsupported("expected two nonempty MACE interactions")
+    # Arbitrary-precision comparisons of dyadic coordinates, then order^2
+    # compositions of permutations and integer affine lifts.
+    cap = math.isqrt((1 << 20) // p.n)
+    g = cls(c, "signs", cap=cap, sign_checks=1 << 20)
+    if g.order < 2:
+        raise Unsupported("no reducing signed action")
+    # Decoding, sorting and checking permutations, edge coordinates, and
+    # incoming links. The temporary dense lookup spans a *single* receiver.
+    if index_bytes(p, g) > 128 << 20:
+        raise Unsupported("signed index workspace")
+    return g
+
+
+def index_bytes(p, g):
+    links = int(np.asarray(p.counts[1])[p.src].sum())
+    return 4 * p.N + 128 * (g.order * (len(p.src) + p.total[2]) + links)
+
+
+def work(p, s):
+    """Count the actual left rows and the *uncompressed* Gram columns."""
+    full = sum(w * w for counts in p.counts[1:] for w in counts)
+    pairs = sum(len(f.rep) * f.size for f in s.frames.values())
+    rows = sum(len(f.rep) for f in s.frames.values())
+    return {
+        "rows": rows,
+        "pairs": pairs,
+        "saved_rows": p.total[1] + p.total[2] - rows,
+        "saved_pairs": full - pairs,
+        "saved_edges": len(p.src) - len(s.rep),
+        "saved_sites": p.n - len(s.g.rep),
+        "lift": p.length * s.g.order,
+    }
 
 
 def _orders(irreps):
@@ -139,7 +175,7 @@ def covariance(model, *, verify=_couplings):
         # separate paths. Simplification preserves the channel order.
         before, after = (leg.simplify() for leg in connection)
         if (
-            spec.channels != 128
+            not spec.compiled
             or (spec.inputs, spec.outputs, len(spec.paths)) != ((1, 16, 4), (4, 40, 10))[k]
             or _orders(tp.irreps_in1) != incoming
             or _orders(tp.irreps_in2) != angular
@@ -198,12 +234,13 @@ class Layout:
     """Align edge representatives with the first-shell prefix of each receiver."""
 
     def __init__(self, c, p, group, *, directions=True):
+        self.split = None
+        group, maps, coords = group.evaluated_edges(c, p)
+        signs = group.Q.diagonal(axis1=1, axis2=2)
+        if np.any(abs(signs) != 1):
+            raise Unsupported("diagonal signs required for signed MACE")
         self.g = g = group
-        maps = g.edge_permutations(p)
-        coords = c.positions[p.src] - c.positions[p.dst] - p.S @ c.cell
-        self.q = torch.tensor(g.Q.diagonal(axis1=1, axis2=2).copy())
-        if not np.array_equal(coords[maps], coords[None] * self.q.numpy()[:, None]):
-            raise Unsupported("physical edge coordinates are not exactly equivariant")
+        self.q = torch.tensor(signs.copy())
         self.frames = {}
         self.pick = {}
         chosen = []
@@ -233,6 +270,9 @@ class Layout:
             pick = self.pick[i] = np.argsort(cols)[old.rep[1:] - 1]
             chosen.extend(p.edges[i][pick])
         self.rep = rep = np.array(chosen, dtype=np.int64)
+        # Keep the certified FP64 displacements. Recomputing the matrix
+        # product on a device can change the order of operations.
+        self.vectors = torch.as_tensor(coords[rep])
         # A slot stabilizer may map the same representative onto one edge
         # several times. Pick a transporter and count physical edges only.
         images = maps[:, rep]
@@ -289,20 +329,38 @@ def prepare(net, c, p, method):
     if (
         method not in (SIGNED, REDUCE)
         or net.device.type != "cpu"
-        or torch.get_num_threads() != 1
         or net.product_layout == "portable"
         or p.depth != 2
-        or not 1 <= p.n <= 8
-        or not 1 <= len(p.src) <= 512
-        or max(p.counts[2]) > 600
-        or p.length > 500000
+        or p.total[1] > 65536
+        or p.degree > 4096
         or cpu.library() is None
     ):
         raise Unsupported("outside signed MACE CPU budget")
-    group = Group(c, "signs")
-    if group.order not in (4, 8) or min(map(len, group.stabilizer.values())) < 2:
-        raise Unsupported("no qualifying signed receiver symmetry")
+    group = sign_group(c, p)
     s = Layout(c, p, group)
+    group = s.g
+    # cpu.links sees the full first-shell packet, but only one receiver's
+    # edges and representative targets at once. Host workspace bounds links.
+    if max(len(f.rep) for f in s.frames.values()) > 2048 or p.degree * max(p.counts[1]) > 1048576:
+        raise Unsupported("signed receiver packet")
+    # Allow three dense tables, persistent sender and skip rows, and the
+    # larger of the reduced reverse tape or a site's uncompressed factors.
+    tape = (768 << 10) * len(s.rep) + (12 << 20) * len(group.rep)
+    factors = 24 * max(p.counts[2]) * (5120 + 6 * 2048)
+    if 216 * p.length + 24 * p.total[1] * 1024 + max(tape, factors) > 512 << 20:
+        raise Unsupported("signed MACE work estimate")
+    costs = work(p, s)
+    full = sum(w * w for counts in p.counts[1:] for w in counts)
+    # A sign changing only empty dimensions can have a large group but
+    # save no contractions. Also avoid expansive, mostly empty grid lifts.
+    if 3 * costs["saved_pairs"] < full or 256 * costs["saved_pairs"] < costs["lift"]:
+        raise Unsupported("insufficient signed MACE reuse")
     s.plan = covariance(net.model)
+    # A signed representative has a single physical edge adjoint, just
+    # like a full-list edge. Keep the wide derivative when the additional
+    # angular coefficients and narrow Jacobians would exhaust the budget.
+    split_bytes = (64 << 20) + 24 * (16 + 14 * 128 + 2) * len(s.rep)
+    if 216 * p.length + 24 * p.total[1] * 1024 + max(tape + split_bytes, factors) <= 512 << 20:
+        s.split = Split(layouts(net, p), contraction=cpu.split)
     s.bind(net.model)
     return s

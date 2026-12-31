@@ -117,7 +117,6 @@ class RealNequIP(unittest.TestCase):
         tp = steps[1].conv.tp_scatter.tp
         with (
             patch.object(nequip_cpu, "prefer", lambda p: True),
-            patch("torch.get_num_threads", return_value=1),
             patch("mosaic._accelerate.cpu.library", return_value=object()),
         ):
             self.assertTrue(nequip_cpu.eligible(steps, p))
@@ -147,7 +146,6 @@ class RealNequIP(unittest.TestCase):
     def test_fused_matches_native_and_unsupported_falls_back(self):
         from pathlib import Path
 
-        import torch
         from ase.io import read
 
         from mosaic import calculate, load_backend, validate
@@ -164,7 +162,7 @@ class RealNequIP(unittest.TestCase):
         self.assertEqual(disabled.metadata["engine"], "joint")
         self.assertNotIn("fused_scatter", disabled.metadata)
         np.testing.assert_array_equal(original.B, disabled.B)
-        if cpu.library() is None or torch.get_num_threads() != 1:
+        if cpu.library() is None:
             return
         with patch.object(nequip_cpu, "prefer", lambda p: True):
             fused = calculate(a, net)

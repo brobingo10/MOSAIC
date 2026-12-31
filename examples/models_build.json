@@ -21,16 +21,20 @@
     "subengine": null,
     "release_engine": null,
     "engine_reason": "two-stage density MACE product layout",
-    "acceleration_status": "fallback",
+    "acceleration_status": "selected",
     "acceleration_reason": null,
-    "fallback_reason": "retain the native polynomial kernel",
+    "fallback_reason": null,
     "mace_fallback": null,
     "memory": {
-      "output_bytes": 86400
+      "output_bytes": 86400,
+      "split_workspace_bytes": 68370304
     },
     "atoms": 4,
     "edges": 16,
     "cutoff_gap_A_capped": 0.12245487409485367,
+    "optimization": "Split derivatives",
+    "cpu_threads": 4,
+    "edge_derivatives": "torch",
     "device_requested": "cpu",
     "engine_requested": null,
     "model_dir": "/example/models",
@@ -38,9 +42,9 @@
     "diagnostics": {
       "atoms": 4,
       "translations": 31,
-      "asr_eV_A2": 3.774758283725532e-15,
+      "asr_eV_A2": 3.2890357104520263e-15,
       "reciprocity_eV_A2": 0.0,
-      "fmax_eV_A": 0.409120429098669
+      "fmax_eV_A": 0.40912042909866925
     }
   },
   "error": null

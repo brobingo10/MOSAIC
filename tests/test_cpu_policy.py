@@ -8,11 +8,15 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 
-def single_thread():
+def check_threads(test, table):
     import torch
 
-    if torch.get_num_threads() != 1:
-        raise unittest.SkipTest("requires one PyTorch thread")
+    from mosaic.models import execution_report
+
+    report = execution_report(table)
+    test.assertEqual(report["cpu_threads"], torch.get_num_threads())
+    test.assertGreaterEqual(report["native_threads"], 1)
+    test.assertLessEqual(report["native_threads"], report["cpu_threads"])
 
 
 def require_library():
@@ -31,7 +35,7 @@ class OptionalLibrary(unittest.TestCase):
         load = cpu.library.__wrapped__
         with patch.object(cpu.ctypes, "CDLL", side_effect=OSError("absent")):
             self.assertIsNone(load())
-        for abi in (0, 1):
+        for abi in (0, 1, 2):
             lib = Mock(spec=["mosaic_cpu_abi"])
             lib.mosaic_cpu_abi.return_value = abi
             with patch.object(cpu.ctypes, "CDLL", return_value=lib):
@@ -46,7 +50,6 @@ class MacePolicy(unittest.TestCase):
 
         import mosaic
 
-        single_thread()
         cls.model = mosaic.load_backend("mace", device="cpu")
         cls.diamond = Atoms(
             "Si2",
@@ -72,6 +75,8 @@ class MacePolicy(unittest.TestCase):
         )
 
     def test_non_overlapping_automatic_programs(self):
+        import torch
+
         import mosaic
         from mosaic._accelerate.mace_symmetry import REDUCE
 
@@ -82,16 +87,18 @@ class MacePolicy(unittest.TestCase):
             self.assertEqual(info["acceleration_status"], "selected")
             self.assertEqual(info["edge_derivatives"], "cpu")
             self.assertNotIn("symmetry_method", info)
-            self.assertEqual(info["site_batch"], 4)
-            self.assertEqual(info["site_layers"], [1])
+            self.assertEqual(info["site_batch"], min(16, max(4, torch.get_num_threads())))
+            self.assertEqual(info["site_layers"], [1, 2])
             self.assertEqual(info["site_variant"], "composed")
+            self.assertTrue(info["reduced_polynomial"])
+            self.assertNotIn("native_threads", info)
         info = mosaic.plan(self.diamond, self.model)
         self.assertEqual(info["symmetry_method"], REDUCE)
         self.assertNotIn("edge_derivatives", info)
         self.assertLess(info["orbit_edges"], 92)
         self.assertEqual(mosaic.plan(self.diamond.repeat((2, 1, 1)), self.model)["engine"], "cover")
 
-    def test_expanded_diamond_keeps_ordinary_omat(self):
+    def test_expanded_diamond_splits_full_list(self):
         import mosaic
 
         # An exact group alone does not meet the measured density threshold.
@@ -100,9 +107,9 @@ class MacePolicy(unittest.TestCase):
         info = mosaic.plan(a, self.model)
         self.assertEqual(info["engine"], "omat")
         self.assertNotIn("symmetry_method", info)
-        self.assertNotIn("edge_derivatives", info)
+        self.assertIn(info["edge_derivatives"], ("cpu", "torch"))
 
-    def test_periodic_four_neighbour_network_keeps_ordinary_omat(self):
+    def test_periodic_four_neighbour_network_splits_full_list(self):
         from ase import Atoms
 
         import mosaic
@@ -119,8 +126,9 @@ class MacePolicy(unittest.TestCase):
         self.assertEqual((support.degree, len(support.src)), (4, 12))
         info = mosaic.plan(a, self.model)
         self.assertEqual(info["engine"], "omat")
-        self.assertIn("polynomial", info["acceleration_fallback"])
-        self.assertNotIn("edge_derivatives", info)
+        self.assertEqual(info["acceleration_status"], "selected")
+        self.assertNotIn("symmetry_method", info)
+        self.assertIn(info["edge_derivatives"], ("cpu", "torch"))
 
     def test_split_and_first_layer_have_independent_preflight(self):
         import mosaic
@@ -132,6 +140,11 @@ class MacePolicy(unittest.TestCase):
             info = mosaic.plan(self.strip(small), self.model)
             self.assertEqual(info["edge_derivatives"], "cpu")
             self.assertNotIn("site_batch", info)
+        with patch("mosaic._accelerate.mace_joint.Polynomial.supports", return_value=False):
+            info = mosaic.plan(atoms, self.model)
+            self.assertEqual(info["edge_derivatives"], "cpu")
+            self.assertNotIn("reduced_polynomial", info)
+            self.assertIn("site_batch", info)
         with patch.object(mace_projection, "compose", side_effect=Unsupported("path order")):
             info = mosaic.plan(atoms, self.model)
             self.assertEqual(info["edge_derivatives"], "cpu")
@@ -140,7 +153,23 @@ class MacePolicy(unittest.TestCase):
         info = mosaic.plan(atoms, self.model)
         self.assertEqual(info["edge_derivatives"], "cpu")
         self.assertNotIn("site_batch", info)
-        self.assertNotIn("edge_derivatives", mosaic.plan(self.strip(85), self.model))
+        self.assertEqual(mosaic.plan(self.strip(85), self.model)["edge_derivatives"], "cpu")
+
+    def test_grouped_link_limits_keep_the_first_projection(self):
+        import mosaic
+        from mosaic._accelerate import mace_edges
+
+        require_library()
+        atoms = self.strip(12)
+        with patch("torch.get_num_threads", return_value=8):
+            wide = mosaic.plan(atoms, self.model)
+            with patch.object(mace_edges, "_EDGE_TILE", 7):
+                tiled = mosaic.plan(atoms, self.model)
+        self.assertEqual(wide["site_layers"], [1, 2])
+        self.assertEqual(tiled["site_layers"], [1])
+        self.assertEqual(tiled["site_batch"], 8)
+        self.assertEqual(tiled["site_transport"], "incoming-links")
+        self.assertLess(tiled["split_workspace_bytes"], wide["split_workspace_bytes"])
 
     def test_automatic_without_compiled_code(self):
         import mosaic
@@ -150,8 +179,10 @@ class MacePolicy(unittest.TestCase):
         with patch.object(cpu, "library", return_value=None):
             info = mosaic.plan(atoms, self.model)
             self.assertEqual(info["edge_derivatives"], "torch")
+            self.assertNotIn("reduced_polynomial", info)
             self.assertNotIn("site_batch", info)
             portable = mosaic.calculate(atoms, self.model)
+            self.assertNotIn("native_threads", portable.metadata)
             disabled = mosaic.plan(self.diamond, self.model)
             self.assertEqual(disabled["engine"], "omat")
             self.assertNotIn("symmetry_method", disabled)
@@ -169,11 +200,21 @@ class MacePolicy(unittest.TestCase):
         a.positions[1] += [0.013, -0.021, 0.007]
         changed = mosaic.plan(a, self.model)
         self.assertEqual(changed["engine"], "omat")
-        self.assertNotIn("symmetry_method", changed)
+        # Inversion still exchanges the two sites of the same species.
+        self.assertEqual(changed["group"], 2)
+        self.assertEqual(changed["orbit_sites"], 1)
+        self.assertEqual(changed["orbit_edges"], 46)
+        self.assertEqual(changed["symmetry_method"], info["symmetry_method"])
         self.assertNotIn("edge_derivatives", changed)
         with patch("torch.get_num_threads", return_value=2):
-            self.assertNotIn("symmetry_method", mosaic.plan(self.diamond, self.model))
-            self.assertNotIn("edge_derivatives", mosaic.plan(self.strip(12), self.model))
+            signed = mosaic.plan(self.diamond, self.model)
+            self.assertEqual(signed["symmetry_method"], info["symmetry_method"])
+            self.assertEqual(signed["cpu_threads"], 2)
+            strip = mosaic.plan(self.strip(12), self.model)
+            self.assertEqual(strip["edge_derivatives"], "cpu")
+            self.assertEqual(strip["cpu_threads"], 2)
+        with patch("torch.get_num_threads", return_value=8):
+            self.assertEqual(mosaic.plan(self.strip(12), self.model)["site_batch"], 8)
         with self.model.model.readouts[0].register_forward_hook(lambda *args: None):
             self.assertNotIn("symmetry_method", mosaic.plan(self.diamond, self.model))
         self.assertEqual(
@@ -191,6 +232,7 @@ class MacePolicy(unittest.TestCase):
         self.assertEqual(mosaic.plan(a, self.model)["group"], 8)
         a.positions[1, 0] = np.nextafter(a.positions[1, 0], np.inf)
         table = mosaic.calculate(a, self.model)
+        check_threads(self, table)
         self.assertEqual(table.metadata["symmetry_method"], REDUCE)
         self.assertEqual(table.metadata["group"], 4)
         self.assertEqual(table.metadata["orbit_edges"], 22)
@@ -203,7 +245,8 @@ class MacePolicy(unittest.TestCase):
                 a.positions[1, axis] = np.nextafter(a.positions[1, axis], np.inf)
         plan = mosaic.plan(a, self.model)
         self.assertEqual(plan["engine"], "omat")
-        self.assertEqual(plan["acceleration_status"], "fallback")
+        self.assertEqual(plan["acceleration_status"], "selected")
+        self.assertEqual(plan["edge_derivatives"], "cpu")
         self.assertNotIn("symmetry_method", plan)
 
     def test_explicit_and_numerical_failures(self):
@@ -216,7 +259,9 @@ class MacePolicy(unittest.TestCase):
         ordinary = mosaic.calculate(n, manual)
         self.assertEqual(ordinary.metadata["engine"], "omat")
         self.assertNotIn("edge_derivatives", ordinary.metadata)
-        auto = mosaic.calculate(n, self.model)
+        with patch("torch.set_num_threads", side_effect=AssertionError("modified thread budget")):
+            auto = mosaic.calculate(n, self.model)
+        check_threads(self, auto)
         self.assertEqual(auto.metadata["versions"], ordinary.metadata["versions"])
         np.testing.assert_array_equal(auto.R, ordinary.R)
         np.testing.assert_allclose(auto.B, ordinary.B, atol=1.0e-10, rtol=0)
@@ -240,7 +285,6 @@ class NequipPolicy(unittest.TestCase):
 
         import mosaic
 
-        single_thread()
         cls.a = bulk("Si", "diamond", a=5.54, cubic=True)
         cls.a.positions += np.random.default_rng(404801).normal(0.0, 0.006, (8, 3))
         cls.model = mosaic.load_backend("nequip", device="cpu")
@@ -257,12 +301,12 @@ class NequipPolicy(unittest.TestCase):
             self.assertNotIn("fused_scatter", plan)
         with patch.object(cpu, "library", lambda: None):
             self.assertEqual(mosaic.plan(a, self.model)["engine"], "joint")
-        with patch("torch.get_num_threads", return_value=3):
-            self.assertEqual(mosaic.plan(a, self.model)["engine"], "joint")
         if cpu.library() is None:
             self.assertEqual(mosaic.plan(a, self.model)["engine"], "joint")
             return
-        info = mosaic.plan(a, self.model)
+        with patch("torch.get_num_threads", return_value=3):
+            info = mosaic.plan(a, self.model)
+        self.assertEqual(info["cpu_threads"], 3)
         self.assertTrue(info["fused_scatter"])
         self.assertEqual(info["engine"], "packed")
         with (
@@ -283,6 +327,7 @@ class NequipPolicy(unittest.TestCase):
         shifts = np.random.default_rng(737).integers(-1, 2, size=(7, 3))
         a.positions += shifts @ a.cell.array
         table = mosaic.calculate(a, self.model)
+        check_threads(self, table)
         self.assertTrue(table.metadata["fused_scatter"])
         actual = {key[:3]: key[3] for key in table.iter_blocks()}
         for i, j, r, block in reference.iter_blocks():

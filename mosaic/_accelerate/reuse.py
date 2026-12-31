@@ -76,23 +76,34 @@ def common_pre(steps, types, edge, r):
     return pre
 
 
-def isolate(steps, types, initial, r, src, dst, n, owner, sender):
+def _full_pre(steps, types, src, dst, r):
+    """Retain the general private center construction, including its intercept."""
+    n = len(types)
     m = len(src)
     basis = torch.arange(n, device=types.device)
     extended = types[torch.cat((basis, basis, dst, src))]
     center = torch.arange(2 * n, 2 * n + m, device=types.device)
     link = torch.stack((center, center + m))
     pre = common_pre(steps, extended, link, r)
-    layers = []
-    old = check_features(initial.detach(), n)
-    for k, step in enumerate(steps):
-        h = old[sender].requires_grad_(k > 0)
+
+    def evaluate(step, h):
         h0 = torch.cat((h[:n], h.new_zeros(n + m, h.size(1)), h[n:]))
         raw, pair, cached = pre(step, h0)
         # Subtract the zero-input intercept once per incident edge.
         messages = raw[center] - raw[n : 2 * n][dst]
-        values = torch.cat((raw[:n], messages))
-        z = raw[:n].detach().index_add(0, dst, messages.detach())
+        return torch.cat((raw[:n], messages)), None if pair is None else pair[center], cached
+
+    return evaluate
+
+
+def isolate(steps, types, initial, r, src, dst, n, owner, sender, *, endpoints=_full_pre):
+    pre = endpoints(steps, types, src, dst, r)
+    layers = []
+    old = check_features(initial.detach(), n)
+    for k, step in enumerate(steps):
+        h = old[sender].requires_grad_(k > 0)
+        values, pair, cached = pre(step, h)
+        z = values[:n].detach().index_add(0, dst, values[n:].detach())
         residual = k > 0 and (hasattr(step, "sender") or getattr(step, "resnet", False))
         x = (torch.cat((z, old), 1) if residual else z).requires_grad_()
         y = check_features(
@@ -101,7 +112,6 @@ def isolate(steps, types, initial, r, src, dst, n, owner, sender):
         if pair is not None:
             if k != len(steps) - 1:
                 raise ValueError("pair term must be terminal")
-            pair = pair[center]
             y = y.index_add(0, dst, pair.detach())
         layers.append(
             SimpleNamespace(

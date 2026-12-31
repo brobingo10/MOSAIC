@@ -110,12 +110,7 @@ def derivatives(j, pair, energy, first, old):
             strict=True,
         )
     )
-    targets, weights = [], []
-    for lr in j.layers:
-        targets.extend((lr.m, lr.rho))
-        weights.extend(adj[t][j.dst].detach().requires_grad_() for t in (lr.total, lr.d))
-    (dr,) = grad((*targets, pair), j.r, grad_outputs=(*weights, adj[pair]), create_graph=True)
-    stock.check(dr, adj[j.r])
+    dr, weights = stock.message_gradient(j.layers, j.r, j.dst, pair, adj)
     j.forces = (
         (stock.aggregate(dr.detach(), j.dst, j.n) - stock.aggregate(dr.detach(), j.src, j.n))
         .cpu()
@@ -136,7 +131,7 @@ class Shared:
         b = backend.model
         if backend.name != "mace":
             raise ValueError("expected MACE")
-        reason = stock.ineligible(backend, support)
+        reason = stock.ineligible(backend, support, cuda_ifc=True)
         if reason:
             raise ValueError(reason)
         self.model = b

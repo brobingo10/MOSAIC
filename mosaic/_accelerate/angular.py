@@ -58,6 +58,26 @@ def path_layout(tp):
     return paths
 
 
+def scalar_channels(tp, paths):
+    """Recognize the scalar and vector-dot packet after path_layout.
+
+    Paths are in output order. Their weight slices still follow instruction
+    order, so swapping the two instructions is valid only for generic uvu.
+    """
+    if len(tp.irreps_in1) != 2 or [(n, ir.dim) for n, ir in tp.irreps_in2] != [(1, 1), (1, 3)]:
+        return None
+    s, v = (n for n, _ in tp.irreps_in1)
+    expected = (Path(0, 0, s, 1, 1, slice(0, s)), Path(1, 1, v, 3, 1, slice(s, s + v)))
+    if (
+        tp.irreps_in1.dim != s + 3 * v
+        or tp.irreps_out.dim != s + v
+        or tuple(paths) != expected
+        or [(i.i_in1, i.i_in2, i.i_out) for i in tp.instructions] != [(0, 0, 0), (1, 1, 1)]
+    ):
+        return None
+    return s, v
+
+
 class Packed:
     def __init__(self, tp, angular, weights):
         self.layout = path_layout(tp)

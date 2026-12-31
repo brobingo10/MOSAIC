@@ -13,7 +13,15 @@ from . import Unsupported
 from .lattice import dyadics, inv3, rational_affine, table_for
 
 
-def _sign_maps(c, proper, quarter=False):
+def bond_vectors(c, p):
+    """FP64 sender minus receiver in the receiver's frame, in evaluation order."""
+    vectors = c.positions[p.src] - c.positions[p.dst] - p.S @ c.cell
+    if not np.isfinite(vectors).all():
+        raise Unsupported("nonfinite directed bond vectors")
+    return vectors
+
+
+def _sign_maps(c, proper, quarter=False, *, anchor=0):
     # For these subgroups all feature actions can be encoded with signs.
     A, x = dyadics(c.cell, c.positions)
     adj, det = inv3(A)
@@ -35,29 +43,45 @@ def _sign_maps(c, proper, quarter=False):
             continue
         W = w // det
         y = f @ W
-        for i in np.flatnonzero(z == z[0]):
-            t = y + f[i] - y[0]
+        witness = (anchor + 1) % len(z)
+        for i in np.flatnonzero(z == z[anchor]):
+            # Most trial origins in a large disordered basis already fail
+            # at one other atom. A successful probe is never a certificate.
+            key = tuple((y[witness] + f[i] - y[anchor]) % det)
+            image = labels.get(key)
+            if image is None or z[image] != z[witness]:
+                continue
+            t = y + f[i] - y[anchor]
             pi = np.array([labels.get(tuple(r), -1) for r in t % det])
             if np.any(pi < 0) or not np.array_equal(z[pi], z):
                 continue
             b = (t - f[pi]) // det
+            if not np.array_equal(x @ Q.T + x[i] - x[anchor] @ Q.T, x[pi] + b @ A):
+                raise ArithmeticError("incorrect signs or lifts")
+            # table_for uses the image of site zero as the affine origin,
+            # regardless of which species was used to enumerate the maps.
+            b = b - b[0]
             if max(np.abs(W).flat) >= 10**7 or max(np.abs(b).flat) >= 10**7:
                 raise Unsupported("large affine indices")
-            if not np.array_equal(x @ Q.T + x[i] - x[0] @ Q.T, x[pi] + b @ A):
-                raise ArithmeticError("incorrect signs or lifts")
             yield Q.astype(float), W.astype(np.int64), pi, b.astype(np.int64)
 
 
 class Group:
     """Exact crystal isometries modulo lattice translations, row convention."""
 
-    def __init__(self, c, kind="metric", *, cap=256):
-        if len(c) > 128:
+    def __init__(self, c, kind="metric", *, cap=256, sign_checks=None):
+        anchor = 0
+        if kind == "signs" and sign_checks is not None:
+            counts = np.bincount(c.numbers)[c.numbers]
+            anchor = int(counts.argmin())
+            if 8 * len(c) * int(counts[anchor]) > sign_checks:
+                raise Unsupported("signed affine search budget")
+        elif len(c) > 128:
             raise Unsupported("basis over development budget")
         if kind == "metric":
             ops = rational_affine(c.cell, c.positions, c.numbers)
         elif kind in ("proper_signs", "signs", "proper_axes", "axes"):
-            ops = _sign_maps(c, kind.startswith("proper_"), kind.endswith("axes"))
+            ops = _sign_maps(c, kind.startswith("proper_"), kind.endswith("axes"), anchor=anchor)
         elif kind == "identity":
             ops = [
                 (
@@ -125,6 +149,30 @@ class Group:
         if not np.all(np.sort(maps, axis=1) == np.arange(len(key))):
             raise Unsupported("graph not preserved")
         return maps
+
+    def evaluated_edges(self, c, p):
+        """Restrict signed Cartesian actions to the evaluated directed bonds.
+
+        Exact dyadic site symmetry need not preserve the FP64 subtraction
+        across a cell face. Signed coordinate permutations act without
+        rounding, so the maps preserving the resulting vectors form a
+        subgroup. Rebuild its site orbits before any local compression.
+        """
+        if self.kind not in ("signs", "proper_signs", "axes", "proper_axes"):
+            raise Unsupported("expected signed Cartesian permutations")
+        if np.any(c.numbers[self.pi] != c.numbers):
+            raise Unsupported("directed bond action changes species")
+        maps = self.edge_permutations(p)
+        coords = bond_vectors(c, p)
+        # Check one operation at a time. No order x edges x 3 workspace.
+        exact = np.empty(self.order, dtype=bool)
+        for g, q in enumerate(self.Q):
+            exact[g] = np.array_equal(coords[maps[g]], coords @ q.T)
+        if exact.sum() < 2:
+            raise Unsupported("physical edge coordinates have no reducing exact action")
+        if exact.all():
+            return self, maps, coords
+        return self.subgroup(exact), maps[exact], coords
 
     def mapping(self, p, k, i, ops):
         """Input slots of i map to slots of pi(i), possibly a different receiver."""

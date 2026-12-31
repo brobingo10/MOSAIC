@@ -1,5 +1,6 @@
-/* Optional serial FP64 contractions. No Python ABI, compiler at run time,
- * fast-math, allocator, threading library or writable global state. */
+/* Optional FP64 contractions. No Python ABI, compiler at run time,
+ * fast-math, allocator, linked thread runtime or writable global state. */
+#include <stdatomic.h>
 #include <stdint.h>
 
 #if (defined(MOSAIC_TARGET_AARCH64) && !defined(__aarch64__)) || \
@@ -11,7 +12,51 @@ typedef int64_t I;
 enum { C = 128, MAX_IN = 4, MAX_OUT = 64, MAX_PATHS = 32 };
 
 int mosaic_cpu_abi(void) {
-    return 1;
+    return 2;
+}
+
+/* Borrow the caller's GNU OpenMP team via its synchronous GOMP_parallel
+ * entry point. Each task owns whole outputs and keeps their summation order.
+ * Dynamic teams may supply fewer workers than requested, even just one. */
+typedef struct {
+    void (*parallel)(void (*)(void *), void *, unsigned, unsigned);
+    int threads, used;
+} Team;
+
+typedef int (*Range)(const void *, I, I);
+enum { MAX_TASKS = 64 };
+typedef struct {
+    const void *args;
+    Range run;
+    I n, tasks;
+    atomic_int next, used;
+    int status[MAX_TASKS];
+} Work;
+
+static void worker(void *arg) {
+    Work *w = arg;
+    atomic_fetch_add_explicit(&w->used, 1, memory_order_relaxed);
+    for (;;) {
+        int i = atomic_fetch_add_explicit(&w->next, 1, memory_order_relaxed);
+        if (i >= w->tasks)
+            break;
+        w->status[i] = w->run(w->args, w->n*i/w->tasks, w->n*(i+1)/w->tasks);
+    }
+}
+
+static int dispatch(Team *team, I n, Range run, const void *args) {
+    if (!team)
+        return run(args, 0, n);
+    if (!team->parallel || team->threads < 1 || team->threads > MAX_TASKS)
+        return -1;
+    int threads = team->threads < n ? team->threads : (int)n;
+    Work w = {.args=args, .run=run, .n=n, .tasks=threads};
+    team->parallel(worker, &w, (unsigned)threads, 0);
+    team->used = atomic_load_explicit(&w.used, memory_order_relaxed);
+    for (int i = 0; i < threads; ++i)
+        if (w.status[i])
+            return w.status[i];
+    return 0;
 }
 
 static int finite_values(const double *x, I n) {
@@ -48,16 +93,26 @@ static int layout(const I *paths, I P, I U, I V, I *begin, I *end) {
     return next == V;
 }
 
+typedef struct {
+    const double *x, *g, *w, *dw, *coeff;
+    const I *paths;
+    double *J, *B, *L;
+    I U, V, P;
+} Split;
+
 /* Model-normalized angular coefficients are [edge, value/dx/dy/dz, U, V].
  * Accumulate g*T(dX,...) and g*T(X,A',W') while writing J. */
-int mace_split(const double *restrict x, const double *restrict g,
-               const double *restrict w, const double *restrict dw,
-               const double *restrict coeff, const I *restrict paths,
-               double *restrict J, double *restrict B, double *restrict L,
-               I E, I U, I V, I P) {
+static int split_edges(const void *args, I start, I stop) {
+    const Split *job = args;
+    const I E = stop-start, U = job->U, V = job->V, P = job->P, *paths = job->paths;
     I begin[MAX_IN], end[MAX_IN];
-    if (E < 1 || E > 4096 || !layout(paths, P, U, V, begin, end))
+    if (!layout(paths, P, U, V, begin, end))
         return 1;
+    const double *x = job->x + start*U*C, *g = job->g + start*V*C;
+    const double *w = job->w + start*P*C, *dw = job->dw + start*3*P*C;
+    const double *coeff = job->coeff + start*4*U*V;
+    double *restrict J = job->J + start*3*V*C, *restrict L = job->L + start*9;
+    double *restrict B = job->B ? job->B + start*3*U*C : 0;
     if (!finite_values(x, E*U*C) || !finite_values(g, E*V*C) ||
         !finite_values(w, E*P*C) || !finite_values(dw, E*3*P*C) ||
         !finite_values(coeff, E*4*U*V))
@@ -131,13 +186,58 @@ int mace_split(const double *restrict x, const double *restrict g,
     return 0;
 }
 
+int mace_split(const double *x, const double *g, const double *w, const double *dw,
+               const double *coeff, const I *paths, double *J, double *B, double *L,
+               I E, I U, I V, I P, Team *team) {
+    if (E < 1 || E > 4096)
+        return 1;
+    Split s = {x, g, w, dw, coeff, paths, J, B, L, U, V, P};
+    return dispatch(team, E, split_edges, &s);
+}
+
+typedef struct {
+    const double *x, *scalar, *vector;
+    const I *src, *dst;
+    double *out;
+    I E, M;
+} Scatter;
+
+/* Partition by output slot, never by input edge. Even repeated destinations
+ * and padding within one edge follow the original edge-major reduction. */
+static int scatter_slots(const void *args, I start, I stop) {
+    const Scatter *job = args;
+    const I E = job->E, M = job->M, *src = job->src, *dst = job->dst;
+    const double *x = job->x, *scalar = job->scalar, *vector = job->vector;
+    double *restrict out = job->out;
+    for (I e = 0; e < E; ++e) {
+        const double *s = scalar + 128*e;
+        const double *v = vector + 192*e;
+        for (I m = 0; m < M; ++m) {
+            const I slot = dst[e*M + m];
+            if (slot < start || slot >= stop)
+                continue;
+            for (I a = 0; a < 3; ++a) {
+                const double *u = x + ((src[e]*M + m)*3 + a)*320;
+                double *y = out + (slot*3 + a)*192;
+                for (I c = 0; c < 128; ++c)
+                    y[c] += u[c]*s[c];
+                for (I c = 0; c < 64; ++c) {
+                    const double *h = u + 128 + 3*c;
+                    y[128+c] += h[0]*v[c] + h[1]*v[64+c] + h[2]*v[128+c];
+                }
+            }
+        }
+    }
+    return finite_values(out+start*3*192,(stop-start)*3*192) ? 0 : 5;
+}
+
 /* The two uvu paths have different multiplicities. The vector path sums
  * three consecutive input components in each of 64 independent channels.
  * Destination includes the receiver's offset in the padded image list. */
 int nequip_scatter(const double *restrict x, const double *restrict scalar,
                    const double *restrict vector, const I *restrict src,
                    const I *restrict dst, double *restrict out,
-                   I N, I E, I M, I slots) {
+                   I N, I E, I M, I slots, Team *team) {
     if (N < 1 || E < 1 || M < 1 || slots < 1 || N > 65536 || E > 65536 ||
         M > 65536 || slots > 65536 || N*M > 65536 || E*M > 1048576)
         return 1;
@@ -151,47 +251,29 @@ int nequip_scatter(const double *restrict x, const double *restrict scalar,
     if (!finite_values(x,N*M*3*320) || !finite_values(scalar,E*128) ||
         !finite_values(vector,E*3*64))
         return 4;
-    for (I e = 0; e < E; ++e) {
-        const double *s = scalar + 128*e;
-        const double *v = vector + 192*e;
-        for (I m = 0; m < M; ++m)
-            for (I a = 0; a < 3; ++a) {
-                const double *u = x + ((src[e]*M + m)*3 + a)*320;
-                double *y = out + (dst[e*M + m]*3 + a)*192;
-                for (I c = 0; c < 128; ++c)
-                    y[c] += u[c]*s[c];
-                for (I c = 0; c < 64; ++c) {
-                    const double *h = u + 128 + 3*c;
-                    y[128+c] += h[0]*v[c] + h[1]*v[64+c] + h[2]*v[128+c];
-                }
-            }
-    }
-    return finite_values(out,slots*3*192) ? 0 : 5;
+    Scatter job = {x, scalar, vector, src, dst, out, E, M};
+    return dispatch(team, slots, scatter_slots, &job);
 }
 
-/* Transport every physical link feeding a representative site slot.
- * Links are stable-sorted by destination so all 3 x d x 128 partial sums
- * of one path stay local. A source is [direction, component, channel]. */
-int mace_links(const double *restrict x, const double *restrict kernel,
-               const double *restrict weight, const I *restrict links,
-               const I *restrict paths, double *restrict y,
-               I E, I U, I V, I P, I count, I sources, I targets) {
-    I begin[MAX_IN], end[MAX_IN];
-    if (!layout(paths,P,U,V,begin,end) || E < 1 || E > 4096 ||
-        count < 1 || count > 1048576 || sources < 1 || sources > 65536 ||
-        targets < 1 || targets > 2048)
-        return 1;
-    for (I k = 0; k < count; ++k) {
-        const I *r = links + 3*k;
-        if (r[0] < 0 || r[0] >= E || r[1] < 0 || r[1] >= sources ||
-            r[2] < 0 || r[2] >= targets || (k && r[2] < r[-1]))
-            return 2;
-    }
-    if (!finite_values(x,sources*3*U*C) || !finite_values(kernel,E*U*V) ||
-        !finite_values(weight,E*P*C))
-        return 3;
+typedef struct {
+    const double *x, *kernel, *weight;
+    const I *links, *paths;
+    double *y;
+    I U, V, P, count;
+} Links;
+
+/* The task containing the first link for a destination owns that entire
+ * reduction. Balance the work by link count even for unequal fan-in. */
+static int link_groups(const void *args, I start, I stop) {
+    const Links *job = args;
+    const I U = job->U, V = job->V, P = job->P, count = job->count;
+    const I *links = job->links, *paths = job->paths;
+    const double *x = job->x, *kernel = job->kernel, *weight = job->weight;
+    double *restrict y = job->y;
+    while (start && start < stop && links[3*start+2] == links[3*start-1])
+        ++start;
     double tmp[3][9*C];
-    for (I lo = 0, hi; lo < count; lo = hi) {
+    for (I lo = start, hi; lo < stop; lo = hi) {
         const I target = links[3*lo+2];
         hi = lo+1;
         while (hi < count && links[3*hi+2] == target)
@@ -225,6 +307,34 @@ int mace_links(const double *restrict x, const double *restrict kernel,
             }
         }
     }
+    return 0;
+}
+
+/* Transport every physical link feeding a representative site slot.
+ * Links are stable-sorted by destination so all 3 x d x 128 partial sums
+ * of one path stay local. A source is [direction, component, channel]. */
+int mace_links(const double *restrict x, const double *restrict kernel,
+               const double *restrict weight, const I *restrict links,
+               const I *restrict paths, double *restrict y,
+               I E, I U, I V, I P, I count, I sources, I targets, Team *team) {
+    I begin[MAX_IN], end[MAX_IN];
+    if (!layout(paths,P,U,V,begin,end) || E < 1 || E > 4096 ||
+        count < 1 || count > 1048576 || sources < 1 || sources > 65536 ||
+        targets < 1 || targets > 2048)
+        return 1;
+    for (I k = 0; k < count; ++k) {
+        const I *r = links + 3*k;
+        if (r[0] < 0 || r[0] >= E || r[1] < 0 || r[1] >= sources ||
+            r[2] < 0 || r[2] >= targets || (k && r[2] < r[-1]))
+            return 2;
+    }
+    if (!finite_values(x,sources*3*U*C) || !finite_values(kernel,E*U*V) ||
+        !finite_values(weight,E*P*C))
+        return 3;
+    Links job = {x, kernel, weight, links, paths, y, U, V, P, count};
+    int status = dispatch(team, count, link_groups, &job);
+    if (status)
+        return status;
     return finite_values(y,targets*3*V*C) ? 0 : 4;
 }
 
@@ -242,26 +352,20 @@ static void half_pair(double *H, I i, I j, const double *w, const double *other)
     }
 }
 
-int mace_monomials(const double *restrict x, const double *restrict weight,
-                   const I *restrict rule, const I *restrict species,
-                   double *restrict v, double *restrict J, double *restrict H,
-                   I n, I outputs, I terms, I kinds) {
-    if (n < 1 || n > 128 || outputs < 1 || outputs > D ||
-        terms < 1 || terms > 65536 || kinds < 1 || kinds > 128)
-        return 1;
-    for (I m = 0; m < terms; ++m) {
-        const I *r = rule+4*m;
-        if (r[0] < 0 || r[0] >= outputs || r[1] < 0 || r[1] >= D ||
-            r[2] < -1 || r[2] >= D || r[3] < -1 || r[3] >= D ||
-            (r[2] >= 0 && r[2] < r[1]) || (r[3] >= 0 && (r[2] < 0 || r[3] < r[2])))
-            return 2;
-    }
-    for (I t = 0; t < n; ++t)
-        if (species[t] < 0 || species[t] >= kinds)
-            return 3;
-    if (!finite_values(x,n*D*C) || !finite_values(weight,kinds*terms*C))
-        return 4;
-    for (I t = 0; t < n; ++t) {
+typedef struct {
+    const double *x, *weight;
+    const I *rule, *species;
+    double *v, *J, *H;
+    I outputs, terms;
+} Monomials;
+
+static int polynomial_sites(const void *args, I start, I stop) {
+    const Monomials *job = args;
+    const I outputs = job->outputs, terms = job->terms;
+    const I *rule = job->rule, *species = job->species;
+    const double *x = job->x, *weight = job->weight;
+    double *restrict v = job->v, *restrict J = job->J, *restrict H = job->H;
+    for (I t = start; t < stop; ++t) {
         const double *z = x+t*D*C;
         for (I m = 0; m < terms; ++m) {
             const I *r = rule+4*m;
@@ -301,10 +405,34 @@ int mace_monomials(const double *restrict x, const double *restrict weight,
             }
         }
     }
-    if (!finite_values(v,n*outputs*C) || !finite_values(J,n*outputs*D*C) ||
-        !finite_values(H,n*outputs*D*D*C))
+    I lo = start*outputs*C, size = (stop-start)*outputs*C;
+    if (!finite_values(v+lo,size) || !finite_values(J+lo*D,size*D) ||
+        !finite_values(H+lo*D*D,size*D*D))
         return 5;
     return 0;
+}
+
+int mace_monomials(const double *restrict x, const double *restrict weight,
+                   const I *restrict rule, const I *restrict species,
+                   double *restrict v, double *restrict J, double *restrict H,
+                   I n, I outputs, I terms, I kinds, Team *team) {
+    if (n < 1 || n > 128 || outputs < 1 || outputs > D ||
+        terms < 1 || terms > 65536 || kinds < 1 || kinds > 128)
+        return 1;
+    for (I m = 0; m < terms; ++m) {
+        const I *r = rule+4*m;
+        if (r[0] < 0 || r[0] >= outputs || r[1] < 0 || r[1] >= D ||
+            r[2] < -1 || r[2] >= D || r[3] < -1 || r[3] >= D ||
+            (r[2] >= 0 && r[2] < r[1]) || (r[3] >= 0 && (r[2] < 0 || r[3] < r[2])))
+            return 2;
+    }
+    for (I t = 0; t < n; ++t)
+        if (species[t] < 0 || species[t] >= kinds)
+            return 3;
+    if (!finite_values(x,n*D*C) || !finite_values(weight,kinds*terms*C))
+        return 4;
+    Monomials job = {x, weight, rule, species, v, J, H, outputs, terms};
+    return dispatch(team, n, polynomial_sites, &job);
 }
 
 /* One level of the same subgroup chain as Group.average. Grid contains the

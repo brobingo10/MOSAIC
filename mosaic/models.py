@@ -359,6 +359,9 @@ def execution_report(result):
     gpu = info.get("gpu", {}) if built else info
     memory = {key: value for key, value in support.items() if key.endswith("_bytes")}
     memory.update({key: value for key, value in gpu.items() if key.endswith("_bytes")})
+    for key in ("split_workspace_bytes", "fused_work_bytes"):
+        if key in info:
+            memory[key] = info[key]
     if "fp64_hidden_peak" in support:
         memory["fp64_hidden_peak_bytes"] = support["fp64_hidden_peak"]
     if "phase_estimates" in gpu:
@@ -394,9 +397,15 @@ def execution_report(result):
         "edges": support.get("edges"),
         "cutoff_gap_A_capped": info.get("cutoff_gap_A_capped"),
     }
+    for key in ("cuda_route", "cuda_runtime", "optimization_reason"):
+        if key in gpu:
+            report[key] = gpu[key]
     if optimization := _optimization(info):
         report["optimization"] = optimization
         for key in (
+            "cpu_threads",
+            "native_threads",
+            "reduced_polynomial",
             "symmetry_method",
             "signed_transform",
             "group",
@@ -407,7 +416,18 @@ def execution_report(result):
             "site_layers",
             "site_variant",
             "fused_scatter",
+            "fused_packet_sites",
+            "active_endpoints",
+            "site_transport",
+            "site_polynomial",
+            "representative_derivatives",
+            "signed_work",
+            "bond_packet_edges",
+            "sender_table_rows",
+            "site_panel_rows",
+            "receiver_index",
+            "receiver_host_bytes",
         ):
-            if key in info:
-                report[key] = info[key]
+            if key in info or key in gpu:
+                report[key] = info.get(key, gpu.get(key))
     return report

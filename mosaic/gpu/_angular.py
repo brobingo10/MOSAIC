@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from mosaic._accelerate import Unsupported
-from mosaic._accelerate.angular import Path, path_layout
+from mosaic._accelerate.angular import path_layout, scalar_channels
 
 from ._runtime import Unavailable, current, module, tensors
 
@@ -33,15 +33,7 @@ class AngularPlan:
         self.fin = tp.irreps_in1.dim
         self.fout = tp.irreps_out.dim
         self.nw = tp.weight_numel
-        self.scalar = (
-            specialize
-            and self.fin == 320
-            and self.fout == 192
-            and paths
-            == (Path(0, 0, 128, 1, 1, slice(0, 128)), Path(1, 1, 64, 3, 1, slice(128, 192)))
-            and [(i.i_in1, i.i_in2) for i in tp.instructions] == [(0, 0), (1, 1)]
-            and [(n, ir.dim) for n, ir in tp.irreps_in2] == [(1, 1), (1, 3)]
-        )
+        self.scalar = specialize and scalar_channels(tp, paths) == (128, 64)
         self.probes = max((p.din + p.channels - 1) // p.channels for p in paths)
         self.nbasis = sum(p.din * p.dout for p in paths)
         if self.scalar:

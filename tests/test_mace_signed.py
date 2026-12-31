@@ -118,13 +118,11 @@ class SignedContractions(unittest.TestCase):
 class SignedMACE(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import torch
-
         from mosaic import load_backend
         from mosaic._accelerate import cpu
 
-        if not cpu.library() or torch.get_num_threads() != 1:
-            raise unittest.SkipTest("requires optional kernels and one CPU thread")
+        if not cpu.library():
+            raise unittest.SkipTest("requires optional kernels")
         cls.net = load_backend("mace", tile=7)
 
     def test_both_tables_against_direct_supercell(self):
@@ -168,7 +166,8 @@ class SignedMACE(unittest.TestCase):
             a.positions[1] = np.nextafter(a.positions[1], np.inf)
             info = plan(a, self.net)
             self.assertEqual(info["engine"], "omat")
-            self.assertEqual(info["acceleration_status"], "fallback")
+            self.assertEqual(info["acceleration_status"], "selected")
+            self.assertEqual(info["edge_derivatives"], "cpu")
             self.assertNotIn("symmetry_method", info)
 
     def test_forbidden_character_is_rejected_without_tolerance(self):

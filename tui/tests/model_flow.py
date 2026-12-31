@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Replay released plan/build responses in a PTY. No weights or hardware required."""
+
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
-from smoke import Session, ENTER, RIGHT, ESC, TAB, DOWN
+from smoke import DOWN, ENTER, ESC, RIGHT, TAB, Session
 
-REPLAY = r'''#!/usr/bin/env python3
+REPLAY = r"""#!/usr/bin/env python3
 from pathlib import Path
 import json,sys,time
 f = Path(Path("fixtures").read_text())
@@ -54,103 +55,107 @@ else:
         Path(cmd[2]).write_text("fixture placeholder")
         r["output"]=cmd[2]
 print(json.dumps(doc))
-'''
+"""
+
 
 def replay(binary, d):
-    program = d/"mosaic"
+    program = d / "mosaic"
     program.write_text(REPLAY)
     program.chmod(0o700)
-    (d/"version").write_text(subprocess.check_output([binary,"--version"],text=True).split()[1])
-    (d/"fixtures").write_text(str(Path(__file__).absolute().parent/"fixtures"))
-    cell=d/"one cell"
+    (d / "version").write_text(subprocess.check_output([binary, "--version"], text=True).split()[1])
+    (d / "fixtures").write_text(str(Path(__file__).absolute().parent / "fixtures"))
+    cell = d / "one cell"
     cell.write_text("original structure")
+
     def calls():
-        return [json.loads(line) for line in (d/"calls").read_text().splitlines()]
+        return [json.loads(line) for line in (d / "calls").read_text().splitlines()]
+
     def count(action):
-        return sum(c[0]==action for c in calls())
-    t=Session([binary,"--mosaic",program,"--structure",cell,"--model-dir",d],d,112,34)
+        return sum(c[0] == action for c in calls())
+
+    t = Session([binary, "--mosaic", program, "--structure", cell, "--model-dir", d], d, 112, 34)
     try:
-        (d/"missing").touch()
+        (d / "missing").touch()
         t.wait("Enter Scan model folder")
         t.send(ENTER)
         t.wait("Enter Choose model")
         t.send(ENTER)
         t.wait("Model runtime missing")
-        (d/"missing").unlink()
-        (d/"private").touch()
+        (d / "missing").unlink()
+        (d / "private").touch()
         t.send(ESC)
-        t.pump(.25)
+        t.pump(0.25)
         t.send("r")
         t.wait("my local fit")
         t.wait("Local file")
         assert "SHA-256" not in t.content()
-        t.send(ENTER+ENTER)
+        t.send(ENTER + ENTER)
         t.wait("Enter Load model and plan")
         assert "Trusted pin" not in t.content() and "SHA-256" not in t.content()
-        assert count("plan")==0
-        (d/"changed").touch()
+        assert count("plan") == 0
+        (d / "changed").touch()
         t.press()
         t.wait("Model changed")
-        assert count("plan")==0
-        (d/"changed").unlink()
+        assert count("plan") == 0
+        (d / "changed").unlink()
         t.send(ESC)
-        t.pump(.25)
+        t.pump(0.25)
         t.send("r")
         t.wait("Enter Choose model")
         t.send(ENTER)
         t.wait("Enter Load model and plan")
         t.wait("cuda:0 · Laptop GPU")
-        t.send(TAB+DOWN+RIGHT)
+        t.send(TAB + DOWN + RIGHT)
         t.wait("CPU")
         assert "cuda:1" not in t.content()
-        t.send(RIGHT+TAB)
+        t.send(RIGHT + TAB)
         t.wait("cuda:0 · Laptop GPU")
         t.press()
         t.wait("Enter Build IFCs")
-        assert count("plan")==1 and count("build")==0
+        assert count("plan") == 1 and count("build") == 0
         assert "PyTorch on GPU" in t.content() and "Optimization skipped" in t.content()
         assert "Fallback" not in t.content()
-        (d/"changed").touch()
+        (d / "changed").touch()
         t.press()
         t.wait("Model changed")
-        assert count("build")==0
-        (d/"changed").unlink()
-        (d/"private").unlink()
+        assert count("build") == 0
+        (d / "changed").unlink()
+        (d / "private").unlink()
         t.send(ESC)
-        t.pump(.25)
+        t.pump(0.25)
         t.send("r")
         t.wait("Enter Choose model")
-        n=len(calls())
-        t.send("/omat"+ENTER+ENTER*4)
+        n = len(calls())
+        t.send("/omat" + ENTER + ENTER * 4)
         t.wait("Enter Load model and plan")
-        assert len(calls())==n
+        assert len(calls()) == n
         t.wait("cuda:0 · Laptop GPU")
         t.press()
         t.wait("Enter Build IFCs")
         assert "gpu-mace" in t.content() and "137.6 MiB" in t.content()
         assert "Specialized CUDA" in t.content()
-        t.send(ENTER*5)
-        t.pump(.2)
-        assert count("build")==0
-        t.send("b"+RIGHT)
+        t.send(ENTER * 5)
+        t.pump(0.2)
+        assert count("build") == 0
+        t.send("b" + RIGHT)
         t.wait("Build settings changed")
-        t.send("\033[D"+TAB+ENTER)
+        t.send("\033[D" + TAB + ENTER)
         t.wait("Enter Build IFCs")
         cell.write_text("new structure")
         t.press()
         t.wait("Structure changed")
-        assert count("build")==0
+        assert count("build") == 0
         t.send(ESC)
-        t.pump(.2)
-        t.send(TAB+ENTER)
+        t.pump(0.2)
+        t.send(TAB + ENTER)
         t.wait("Enter Build IFCs")
-        (d/"changed").touch()
+        (d / "changed").touch()
         t.press()
         t.wait("Model changed")
-        assert count("build")==0
-        (d/"changed").unlink()
+        assert count("build") == 0
+        (d / "changed").unlink()
         t.send(ESC)
-        t.pump(.2)
+        t.pump(0.2)
         t.send("r")
         t.wait("Enter Choose model")
         t.send(ENTER)
@@ -162,18 +167,21 @@ def replay(binary, d):
         t.wait("IFC file saved")
         assert "Actual engine" in t.content() and "gpu-mace" in t.content()
         assert "Split derivatives" in t.content() and "Signed symmetry" not in t.content()
-        last=[c for c in calls() if c[0] in ("plan","build")][-2:]
-        assert last[0][2:]==last[1][3:] and count("build")==1
+        last = [c for c in calls() if c[0] in ("plan", "build")][-2:]
+        assert last[0][2:] == last[1][3:] and count("build") == 1
         t.send(ENTER)
         t.wait("Enter Calculate bands")
         assert "Build device cuda:0" in t.content() and "cuda:0 · Laptop GPU" in t.content()
-        assert count("bands")==count("phonons")==0
+        assert count("bands") == count("phonons") == 0
         t.send("q")
-        t.pump(.15)
+        t.pump(0.15)
     finally:
         t.close()
-    print("Fixture flow passed local loading, identity changes and single-GPU plan, build and analysis defaults.")
+    print(
+        "Fixture flow passed local loading, identity changes and single-GPU plan, build and analysis defaults."
+    )
 
-if __name__=="__main__":
+
+if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="model test ") as root:
-        replay(Path(sys.argv[1]).absolute(),Path(root))
+        replay(Path(sys.argv[1]).absolute(), Path(root))

@@ -5,6 +5,8 @@ Here we check the submodules whose algebra or locality the fast paths use.
 These checks run once, before recording the immutable model signature.
 """
 
+import math
+
 import torch
 
 from . import Unsupported
@@ -114,7 +116,11 @@ def _sevennet(net):
                 raise Unsupported("SevenNet skip needs fixed elemental attributes")
         else:
             _native(intro.linear, "e3nn.o3", "Linear")
-        if conv.is_parallel or conv.denominator.numel() != 1 or not float(conv.denominator):
+        if (
+            conv.is_parallel
+            or conv.denominator.numel() != 1
+            or not (math.isfinite(denominator := float(conv.denominator)) and denominator != 0)
+        ):
             raise Unsupported(
                 "requires local SevenNet convolution and nonzero scalar normalization"
             )

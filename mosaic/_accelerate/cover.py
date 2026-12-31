@@ -10,15 +10,22 @@ from mosaic import Crystal, IFCs
 
 from . import Unsupported
 from .lattice import Cover
+from .symmetry import bond_vectors
 
 
 def _edges(p):
     return list(zip(p.dst, p.src, -p.S, strict=True))
 
 
-def check_cover(c, p, support):
+def check_cover(c, p, support, *, work_bytes=None, verify_vectors=False):
     """Every big-cell destination receives exactly its primitive edge multiset."""
-    if len(c) > 256:
+    if work_bytes is not None:
+        # primitive() tries one origin per member of the rarest species.
+        # Its exact integer comparison cost depends on their count.
+        rare = int(np.unique(c.numbers, return_counts=True)[1].min())
+        if len(c) * rare > 1 << 20 or 216 * p.length > work_bytes:
+            raise Unsupported("translation search or output budget")
+    elif len(c) > 256:
         raise Unsupported("translation search budget")
     cv = Cover(c.to_ase())
     if cv.m == 1:
@@ -29,16 +36,31 @@ def check_cover(c, p, support):
     q, _ = support(little)
     if q.depth != p.depth:
         raise Unsupported("nonlocal depth declaration")
+    if work_bytes is not None:
+        # Each primitive block creates m addresses, signed translations,
+        # inverse ranks and a sort workspace. Include the host result,
+        # a sorted copy and validation separately.
+        addresses = cv.m * q.length
+        if 216 * p.length + 256 * addresses > work_bytes:
+            raise Unsupported("translation lift workspace")
     keys = sorted((int(i), int(j), *map(int, r)) for i, j, r in _edges(q))
     image = sorted((cv.rep[i], cv.rep[j], *(r @ cv.W + cv.b[j] - cv.b[i])) for i, j, r in _edges(p))
     if image != sorted(keys * cv.m):
         raise Unsupported("primitive graph does not cover the original graph")
+    # The exact translation can change the order of FP64 additions for a
+    # bond crossing a cell face. Certify the evaluated vectors together
+    # with the labels on every route using this bond convention. Keep the
+    # same requirement for existing callers with a work budget.
+    verify = verify_vectors or work_bytes is not None
+    big = bond_vectors(c, p) if verify else [()] * len(p.src)
+    small = bond_vectors(little, q) if verify else [()] * len(q.src)
     # Check locally too, so matching a global multiset cannot hide a missing edge.
     for i in range(p.n):
         row = sorted(
-            (cv.rep[p.src[e]], *(-p.S[e] @ cv.W + cv.b[p.src[e]] - cv.b[i])) for e in p.edges[i]
+            (cv.rep[p.src[e]], *(-p.S[e] @ cv.W + cv.b[p.src[e]] - cv.b[i]), *big[e])
+            for e in p.edges[i]
         )
-        target = sorted((q.src[e], *-q.S[e]) for e in q.edges[cv.rep[i]])
+        target = sorted((q.src[e], *-q.S[e], *small[e]) for e in q.edges[cv.rep[i]])
         if row != target:
             raise Unsupported("incorrect translated receiver")
     return cv, little

@@ -7,8 +7,9 @@ command, an interactive terminal, automatic band paths and PDF/SVG plots.
 
 ## Install and open the terminal
 
-The **0.7.6** terminal can open saved plots, export PNGs, select a
-visible GPU and load your own models without manual checksum entry.
+**1.0.0** adds multithreaded CPU contractions and expands automatic
+CPU and CUDA selection for eligible MACE, NequIP and SevenNet fits.
+See the [release notes](CHANGELOG.md) for changes and limitations.
 
 Use Python 3.11 or newer. Try the included La₂IrPt example without a model,
 ASE, PyTorch or a GPU.
@@ -135,7 +136,8 @@ python3.12 -m venv mace-env
 python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.10.0'
 python -m pip install 'mosaic-ifc[mace]'
 python -m pip check
-export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+# Example for a job with four CPU cores available
+export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
 export MOSAIC_MODEL_DIR="$PWD/my-potentials"
 mosaic models list --json
 mosaic models info mace-omat-0-medium --json
@@ -271,12 +273,26 @@ fail. Execution errors propagate. Mesh FFTs stay on CPU.
 Startup can outweigh GPU savings for a single command. For repeated
 evaluations in one Python process, keep a table on device within
 `with PreparedSpectrum(fc, device="cuda:0") as op:` from `mosaic.gpu` and call
-`op.frequencies(q)`. Very soft frequencies are sensitive to rounding. Check
-signed squares near zero when comparing solvers.
+`op.frequencies(q)`. Near Γ, FP64 roundoff can change the sign of
+a nearly zero translational frequency. Differences above 2 MHz occurred in
+stress tests. Compare signed squares and check the [residuals](docs/phonons.md)
+before interpreting a small negative value.
+
+## Stable interfaces for 1.x
+
+Use the exports in `mosaic.__all__`, the documented methods of `Crystal`
+and `IFCs`, and the documented model, band, phonon and Phonopy functions.
+Existing command names, flags, units, signed frequencies, phase conventions,
+`mosaic.ifc/1` archives and documented `mosaic.cli/1` fields are supported
+through 1.x. Allow additional fields. Device selection heuristics, optimization
+labels, private modules and human-readable messages can change.
+
+See the [model and checkpoint guide](docs/models.md), [phonon conventions
+and export](docs/phonons.md) and [terminal controls](tui/README.md).
 
 ## Machine-readable commands
 
-Append `--json` to `models list`, `models info`, `plan`, `build`, `bands` and
+Append `--json` to `devices`, `models list`, `models info`, `plan`, `build`, `bands` and
 `phonons`. Read one UTF-8 object on stdout and diagnostics on stderr. The
 fields are `schema` (`mosaic.cli/1`), `command`, `ok`, `result` and `error`.
 Success exits 0 with a null error. Handled failures exit 2 with a null result
@@ -322,20 +338,23 @@ Leave **Acceleration** on **auto** to use the optimizations below. Check
 details, or use `--summary` on the command line. An ordinary build has
 no extra optimization label.
 
-- With one PyTorch CPU thread, eligible two-layer density MACE models can
-  split angular and radial derivatives. Certain first-layer sites can also
-  share a contraction. A separate method can reuse exact Cartesian sign
-  symmetries in dense cells. Eligible NequIP models can accumulate packed
-  messages directly at receivers. The [CPU selection notes](docs/models.md#cpu-selection)
-  describe the optional CPU library and the selection checks.
-- `--device cuda:0` selects the first visible GPU. The specialized full-list
-  kernels require compute capability 12.0 and PyTorch 2.10.0 with CUDA 12.8.
-  Use `--acceleration cuda` to require that path. An ineligible request
+- With one or more PyTorch CPU threads, eligible two-layer density MACE
+  models can split angular and radial derivatives and group compatible
+  sites. Dense cells can benefit from exact Cartesian sign symmetries.
+  Eligible NequIP and SevenNet models can accumulate packed messages
+  directly at receivers. MOSAIC keeps your thread settings. The
+  [CPU selection notes](docs/models.md#cpu-selection) explain how to check
+  which optimizations ran and how many threads the CPU library used.
+- `--device cuda:0` selects the first visible GPU. Bare `cuda` binds the
+  model to the current logical GPU at load time. The MACE and NequIP IFC
+  kernels check the device, the actual NVRTC compiler and the driver.
+  Use `--acceleration cuda` to require the original full lists. An ineligible request
   fails. Automatic selection can choose another engine and reports the
   reason in the summary and `fc.metadata["acceleration_fallback"]`.
   On eligible GPUs, the [automatic CUDA planner](docs/models.md#cuda-selection)
   can reuse exact MACE symmetries, split MACE bond derivatives or prepare
-  NequIP receiver lists together. These choices keep the entire image table.
+  NequIP or SevenNet receiver lists, including under explicit memory limits
+  that admit the extra workspace. These choices keep the entire image table.
 - `--acceleration off` disables the acceleration planner. Use
   `--engine auto --acceleration off` for ordinary engine selection,
   including eligible two-stage density MACE products.
@@ -388,7 +407,9 @@ Numerical agreement alone cannot establish the physical accuracy of a fit.
 
 ## Testing and citation
 
-From the source root run `python -m unittest discover -s tests -v`.
+From the source root, run `python -m unittest tests.test_release_contract -v`
+for an offline check or `python -m unittest discover -s tests -t . -v`
+for the suite.
 Tests for unavailable extras or external checkpoints skip. To include a
 published model, set its checkpoint and test flag, for example
 `MACE_CHECKPOINT` and `MOSAIC_TEST_MACE=1`. For the legacy NequIP round
@@ -398,7 +419,7 @@ verified digest. Run the suite in that model's environment.
 Build the wheel and source archive with `python -m build`
 after installing `build`.
 
-The previous [v0.7.4 downloads](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.4)
+The previous [v0.7.6 downloads](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.6)
 include platform wheels, source, validation results and checksums. The
 [v0.7.1 research archive](https://github.com/brobingo10/MOSAIC/releases/tag/v0.7.1)
 preserves the original derivations, benchmark protocols and reference data.
@@ -406,7 +427,7 @@ preserves the original derivations, benchmark protocols and reference data.
 ### Citation
 
 [Seung-Bin Kwon](https://orcid.org/0009-0007-4870-3783) (2026).
-[*MOSAIC* (v0.7.6)](https://github.com/brobingo10/MOSAIC).
+[*MOSAIC* (v1.0.0)](https://github.com/brobingo10/MOSAIC).
 [Citation metadata](CITATION.cff)
 
 For development builds, cite the exact Git commit you used. Cite the underlying

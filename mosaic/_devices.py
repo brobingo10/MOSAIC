@@ -14,7 +14,7 @@ class ModelDeviceUnavailable(ValueError):
 
 
 def check_model_device(torch, requested):
-    """Use the same logical devices as the picker, including for explicit requests."""
+    """Check the picker's devices and bind bare CUDA to the current logical index."""
     name = str(requested)
     prefix, sep, suffix = name.partition(":")
     if prefix != "cuda" or (sep and not (suffix.isascii() and suffix.isdecimal())):
@@ -27,7 +27,9 @@ def check_model_device(torch, requested):
         # Bare "cuda" always means the current device, even if another works.
         target = name if sep else f"cuda:{torch.cuda.current_device()}"
         if target in visible and torch.device(requested).index == (int(suffix) if sep else None):
-            return
+            # An unindexed torch.device follows later changes of the caller's
+            # current device. The model and all of its tensor buffers do not.
+            return target
         detail = f"Visible CUDA devices: {', '.join(visible)}. {detail}".strip()
     raise ModelDeviceUnavailable(
         f"CUDA device {name} is unavailable. {detail} "

@@ -1,5 +1,6 @@
 """Preflight and execution of full-list CUDA response kernels."""
 
+from copy import deepcopy
 from dataclasses import dataclass
 from importlib.metadata import version
 
@@ -7,6 +8,7 @@ import torch
 
 from mosaic import IFCs
 from mosaic import _omat as omat
+from mosaic._accelerate.eligibility import PROGRAMS, Program
 from mosaic._strategy import select
 from mosaic._support import Support
 from mosaic._trained import default_dtype
@@ -32,14 +34,19 @@ def _identity(b):
     dev = current(b.device)
     if torch.are_deterministic_algorithms_enabled():
         raise Unavailable("atomic FP64 accumulation has order-dependent rounding")
-    if torch.cuda.get_device_capability(dev) != (12, 0) or torch.version.cuda != "12.8":
+    if b.name in ("mace", "nequip"):
+        if not torch.version.cuda or torch.cuda.get_device_properties(dev).warp_size != 32:
+            raise Unavailable("NVIDIA CUDA with 32-thread warps required")
+        if not callable(getattr(torch.cuda, "get_per_process_memory_fraction", None)):
+            raise Unavailable("PyTorch cannot query the CUDA allocator limit")
+    elif torch.cuda.get_device_capability(dev) != (12, 0) or torch.version.cuda != "12.8":
         raise Unavailable("unqualified GPU architecture or CUDA runtime")
     if any(t.device != dev for t in (*b.model.parameters(), *b.model.buffers())):
         raise Unavailable("select the restored model device")
-    family = b.name
-    if family not in ("nequip", "sevennet", "mace", "tace"):
+    program = PROGRAMS.get(b.name)
+    if program not in (Program.ANGULAR, Program.DENSITY, Program.ACE):
         raise Unavailable("unqualified CUDA adapter")
-    if family == "tace":
+    if program is Program.ACE:
         if (
             b.convention != "native"
             or b.depth != 5
@@ -49,9 +56,29 @@ def _identity(b):
             raise Unavailable("requires native uncapped five-layer TACE")
     elif not b._intact():
         raise Unavailable("model changed since restoration")
-    if family in ("nequip", "sevennet") and (not b.affine or not b.center_first):
+    if program is Program.ANGULAR and (not b.affine or not b.center_first):
         raise Unavailable("requires affine center-first receiver steps")
     return dev
+
+
+def _prefer_receiver_maps(p, ops):
+    """Price the indexing separately from its mathematical eligibility."""
+    from mosaic._accelerate.angular import scalar_channels
+
+    if p.depth != 2 or len(ops) != 2:
+        return False
+    if all(op.endpoint.denominator is None for op in ops):
+        return True
+    # With receiver division the gains reproduced on compact scalar/dot
+    # products with enough first-shell work. Other padded layers can still
+    # use the same maps. The base and optional workspace tests follow.
+    last = ops[-1].angular
+    return (
+        all(op.endpoint.denominator is not None for op in ops)
+        and p.total[1] >= 64
+        and 64 <= last.fin <= 320
+        and scalar_channels(last.tp, last.paths) is not None
+    )
 
 
 @dataclass
@@ -69,7 +96,7 @@ class Planner:
         p, gap = support
         if not p.degree or not all(map(len, p.edges)):
             raise Unavailable("isolated site")
-        if b.name == "tace":
+        if PROGRAMS[b.name] is Program.ACE:
             rep = b.model.readout_fn.representation
             if any(
                 layer.rejector.tp.irreps_out.dim > 16768
@@ -82,28 +109,15 @@ class Planner:
             original = "tace"
         else:
             original = select(b, p).engine
-            if b.name == "mace":
-                reason = omat.ineligible(b, p)
-                if reason is not None or original != "omat":
+            if PROGRAMS[b.name] is Program.DENSITY:
+                # The ordinary product engine keeps its separate PyTorch
+                # qualification. Check the same density layout for full CUDA.
+                reason = omat.ineligible(b, p, cuda_ifc=True)
+                if reason is not None or b.product_layout != "native" or b.engine != "auto":
                     raise Unavailable(reason or "unqualified MACE path")
-                # _plan._omat prices these maxima. The CPU polynomial has
-                # no corresponding width restriction.
-                first, last = b.model.interactions
-                if (
-                    first.conv_tp.irreps_out.dim > 2048
-                    or last.conv_tp.irreps_out.dim > 5120
-                    or last.linear_up.irreps_in.dim > 512
-                    or last.linear_up.irreps_out.dim > 512
-                    or any(
-                        layer.linear.irreps_out.dim > 2048
-                        or sum(ir.dim for _, ir in layer.linear.irreps_out) > 16
-                        or any(c > 128 for c, _ in layer.linear.irreps_out)
-                        for layer in (first, last)
-                    )
-                    or any(product.linear.irreps_out.dim > 512 for product in b.model.products)
-                ):
-                    raise Unavailable("density MACE dimensions exceed CUDA workspace model")
-                ops = AngularPlan(last.conv_tp)
+                from ._density import DensityPlan
+
+                ops = DensityPlan(b.model)
             else:
                 from ._affine import prepare
 
@@ -149,21 +163,48 @@ class Planner:
         if self.workspace_bytes is not None:
             budget = min(self.workspace_bytes, budget)
         schedule, info = _plan.select(p, b, ops, budget)
-        module("images.cu")
-        if b.name == "tace":
+        if self.host_table_limit is not None:
+            info["host_limit_bytes"] = self.host_table_limit
+        # Plans and archived metadata are public. Never expose mutable fields
+        # of a cached, context-owned module through them.
+        info["cuda_runtime"] = deepcopy(module("images.cu").runtime)
+        if PROGRAMS[b.name] is Program.ACE:
             module("gate.cu")
         density = receiver = None
-        if self.mode == "auto" and self.workspace_bytes is None and self.host_table_limit is None:
-            if b.name == "mace" and crystal is not None:
+        # Each optional method checks its additional workspace against the
+        # same effective budget before allocating it. All return the same
+        # dense host table. Explicit "cuda" still means original full lists.
+        if self.mode == "auto":
+            if PROGRAMS[b.name] is Program.DENSITY and crystal is not None:
                 from . import _signed, _split
 
                 density = _signed.choose(b, crystal, p, budget, info)
                 if density is None:
                     density = _split.choose(b, p, budget, info)
-            elif b.name == "nequip":
-                from . import _scatter
+            elif PROGRAMS[b.name] is Program.ANGULAR:
+                if _prefer_receiver_maps(p, ops):
+                    from . import _scatter
 
-                receiver = _scatter.choose(b, p, ops, schedule, budget, info)
+                    receiver = _scatter.choose(b, p, ops, schedule, budget, info)
+                else:
+                    info["optimization_reason"] = "full lists preferred for this workload"
+        # Indexing scratch supplements the base dense host estimate. Record
+        # only the selected route, even after an earlier preflight rejection.
+        if density is not None or receiver is not None:
+            info.pop("optimization_reason", None)
+        info["host_admission_bytes"] = (
+            host + info.get("receiver_host_bytes", 0) + info.get("signed_host_bytes", 0)
+        )
+        if density is not None:
+            info["cuda_route"] = "signed" if "symmetry_method" in info else "split"
+        elif receiver is not None:
+            info["cuda_route"] = "receiver_lists"
+        else:
+            info["cuda_route"] = "full_list"
+            if self.mode == "cuda":
+                info["optimization_reason"] = "explicit CUDA acceleration requests full lists"
+            elif PROGRAMS[b.name] in (Program.DENSITY, Program.ANGULAR):
+                info.setdefault("optimization_reason", "outside optional CUDA layouts")
         return _Prepared(
             p,
             gap,
@@ -187,9 +228,12 @@ class Planner:
             cutoff_gap_A_capped=q.gap,
             engine=q.details["engine"],
             gpu=q.details,
+            cuda_route=q.details["cuda_route"],
             derivative="joint bond derivatives and fused signed image transport",
         )
-        if b.name == "tace":
+        if "optimization_reason" in q.details:
+            info["optimization_reason"] = q.details["optimization_reason"]
+        if PROGRAMS[b.name] is Program.ACE:
             from tace.utils.utils import torch_default_dtype
 
             from mosaic._accelerate import tace_jet as _tace_jet
@@ -216,7 +260,7 @@ class Planner:
         else:
             types = torch.tensor([b.species[z] for z in crystal.numbers], device=b.device)
             with default_dtype(torch.float64), torch.jit.optimized_execution(False):
-                if b.name == "mace":
+                if PROGRAMS[b.name] is Program.DENSITY:
                     from . import _omat
 
                     if q.density is None:

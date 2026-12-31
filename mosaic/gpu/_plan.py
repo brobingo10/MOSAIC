@@ -10,6 +10,8 @@ from dataclasses import asdict, dataclass, replace
 import numpy as np
 import torch
 
+from mosaic._accelerate.eligibility import PROGRAMS, Program
+
 MIB = 1 << 20
 
 
@@ -19,6 +21,18 @@ class Schedule:
     angular_rows: int
     edge_slab: int
     return_bytes: int
+
+
+def declined(info, reason):
+    """Record why a priced plan retained full lists, without changing admission."""
+    if "budget_bytes" in info:
+        info["optimization_reason"] = str(reason)
+
+
+def host_fits(info, extra):
+    """Charge optional indices in addition to dense host output and validation."""
+    limit = info.get("host_limit_bytes")
+    return limit is None or info["host_table_bytes"] + extra <= limit
 
 
 def available(device):
@@ -37,8 +51,7 @@ def _affine(p, ops, s):
     dims = []
     for k, op in enumerate(ops, 1):
         ang = op.angular
-        down = op.down if op.nequip else op.post
-        z = down.irreps_out.dim
+        z = op.post.irreps_out.dim
         d = op.up.irreps_in.dim if k > 1 else 0
         dnext = ops[k].up.irreps_in.dim if k < p.depth else 0
         tape += e * (24 * (ang.fout + d) + 8 * ang.nw)
@@ -99,18 +112,6 @@ def _tace(p, s):
     return joint, peak, history, scratch, links
 
 
-def _omat(p, s):
-    n, e = p.n, len(p.src)
-    w = max(p.counts[-1])
-    edges = e * 24 * (2048 + 5120 + 512)
-    # Two retained cubic polynomials and the primal/three geometry VJPs.
-    joint = 48 * MIB + e * 768 * 1024 + n * 12 * MIB
-    history = 24 * p.total[1] * 1024
-    scratch = 24 * w * (5120 + 4 * 2048) + 72 * w * min(w, s.tile)
-    links = 12 * int(np.asarray(p.counts[1])[p.src].sum())
-    return joint, edges + history + scratch + links, history, scratch, links
-
-
 def host_table_bytes(p):
     """Worst-case dense IFC output and validation arrays on the host.
 
@@ -124,12 +125,15 @@ def host_table_bytes(p):
 
 def estimate(p, kind, ops, s):
     """Estimates for one execution. Do not sum disjoint high-water marks."""
-    if kind == "tace":
+    program = PROGRAMS[kind]
+    if program is Program.ACE:
         joint, lift, history, scratch, links = _tace(p, s)
-    elif kind == "mace":
-        joint, lift, history, scratch, links = _omat(p, s)
-    else:
+    elif program is Program.DENSITY:
+        joint, lift, history, scratch, links = ops.density.estimate(p, s)
+    elif program is Program.ANGULAR:
         joint, lift, history, scratch, links = _affine(p, ops, s)
+    else:
+        raise ValueError("unknown CUDA workspace model")
     grid = 72 * p.length
     output = (
         grid * 4
@@ -138,7 +142,13 @@ def estimate(p, kind, ops, s):
     )
     phases = {"geometry": joint, "transport": grid + lift, "finalize": grid + output}
     high = max(phases.values())
+    # On a fresh CUDA stream two allocations (17,659,904 bytes in total
+    # on the qualified runtime) survived the first angular build. Reserve
+    # them independently of tile size, even on an already warm stream.
+    cold = 20 * MIB if program is Program.ANGULAR else 0
     return {
+        **({"density_work": asdict(ops.density)} if program is Program.DENSITY else {}),
+        **({"cold_workspace_bytes": cold} if cold else {}),
         "grid_bytes": grid,
         "host_table_bytes": host_table_bytes(p),
         "history_bytes": history,
@@ -146,7 +156,7 @@ def estimate(p, kind, ops, s):
         "route_bytes": links,
         "phase_estimates": phases,
         "estimate_bytes": high,
-        "admission_bytes": int(high * 1.20) + 8 * MIB,
+        "admission_bytes": int(high * 1.20) + 8 * MIB + cold,
     }
 
 
@@ -155,21 +165,22 @@ def options(p, b, ops):
     n = p.n
     if max(p.counts[-1]) > 2**30 or n > 65535:
         raise MemoryError("image dimensions exceed kernel range")
-    tile = min(b.tile, 128 if b.name != "mace" else 256, max(p.counts[-1]))
-    is_affine = b.name in ("nequip", "sevennet")
+    program = PROGRAMS[b.name]
+    tile = min(b.tile, 256 if program is Program.DENSITY else 128, max(p.counts[-1]))
+    is_affine = program is Program.ANGULAR
     if is_affine:
         tile = min(tile, max(1, 4096 // n))
     cap = 64 * MIB
     width = max((op.angular.fout for op in ops[1:]), default=1) if is_affine else 1
     rows = min(max(p.counts[-1]) * n, max(1, cap // (24 * width))) if is_affine else tile
-    slab = min(128, len(p.src)) if b.name == "tace" else len(p.src)
+    slab = min(128, len(p.src)) if program is Program.ACE else len(p.src)
     s = Schedule(tile, rows, slab, 32 * MIB)
     while True:
         yield s, estimate(p, b.name, ops, s)
         smaller = Schedule(
             max(1, s.tile // 2),
             max(1, s.angular_rows // 2),
-            max(1, s.edge_slab // 2) if b.name == "tace" else s.edge_slab,
+            max(1, s.edge_slab // 2) if program is Program.ACE else s.edge_slab,
             max(MIB, s.return_bytes // 2),
         )
         if smaller == s:
@@ -179,6 +190,7 @@ def options(p, b, ops):
 
 def select(p, b, ops, budget):
     """Prefer full tiles. Recover unrelated phase widths after any reduction."""
+    program = PROGRAMS[b.name]
     previous = []
     for s, mem in options(p, b, ops):
         if mem["admission_bytes"] > budget:
@@ -187,9 +199,9 @@ def select(p, b, ops, budget):
         # Changing geometry slab size need not force one-row Gram tiles.
         # Each candidate must still pass the complete live-byte test.
         knobs = ["tile", "return_bytes"]
-        if b.name == "tace":
+        if program is Program.ACE:
             knobs.append("edge_slab")
-        if b.name in ("nequip", "sevennet"):
+        if program is Program.ANGULAR:
             knobs.append("angular_rows")
         for key in knobs:
             seen = set()
@@ -199,7 +211,7 @@ def select(p, b, ops, budget):
                     continue
                 seen.add(value)
                 trial = replace(s, **{key: value})
-                if key == "tile" and b.name in ("tace", "mace"):
+                if key == "tile" and program in (Program.ACE, Program.DENSITY):
                     trial = replace(trial, angular_rows=value)
                 cost = estimate(p, b.name, ops, trial)
                 if cost["admission_bytes"] <= budget:

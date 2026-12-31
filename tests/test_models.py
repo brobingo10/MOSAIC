@@ -49,8 +49,13 @@ class MaceLayers(unittest.TestCase):
                 self.assertIn(f"engine {expected}", execution_summary(fc))
                 self.assertEqual(execution_summary(fc), execution_summary(plan(atoms, net)))
                 if not options:
-                    self.assertTrue(fc.metadata["acceleration_fallback"])
-                    self.assertIn("fallback", execution_summary(fc))
+                    from mosaic import validate
+
+                    self.assertEqual(fc.metadata["acceleration_status"], "selected")
+                    self.assertEqual(fc.metadata["edge_derivatives"], "torch")
+                    self.assertNotIn("fallback", execution_summary(fc))
+                    raw = validate(fc, net, method="direct", repeats=(9, 1, 1))
+                    self.assertLess(raw["max_abs"]["image_blocks_eV_A2"], 1.0e-8)
         with self.assertRaisesRegex(Unsupported, "CUDA device required"):
             plan(atoms, load_backend("mace", model=native, acceleration="cuda"))
 

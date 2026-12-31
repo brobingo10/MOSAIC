@@ -16,12 +16,19 @@ row. The mesh has 1,728 points. The example is unrelaxed. Treat negative
 frequencies as imaginary modes and check the structure, forces and model
 before interpreting them.
 
+At Γ and very small nonzero q, FP64 summation and diagonalization
+can give tiny translational modes either sign. The signed square root is
+ill-conditioned at zero. Compare `nu * abs(nu)` in THz², inspect
+`fc.diagnostics()` for acoustic and reciprocity residuals and check the
+mass-weighted displacement patterns with `fc.modes(q)`. A soft optical
+mode can also be close to zero. Keep all signs when reporting results.
+
 Use fresh filenames. The commands refuse to replace existing files. With
 neither `-o` nor `--plot`, `bands` writes CSV to stdout. With either option
 it prints a short summary. The plot can be a PDF or SVG. File export works
 without a display.
 
-In the 0.7.6 terminal, choose SVG for interactive viewing.
+In the 1.0.0 terminal, choose SVG for interactive viewing.
 Open a saved plot with `mosaic tui bands.svg` or press **o** in Results.
 Press **n** to save a full-resolution PNG beside the SVG, even if the
 terminal cannot show pictures. See the [viewer controls](../tui/README.md#display-and-files).

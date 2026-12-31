@@ -154,6 +154,8 @@ class SignedCUDA(unittest.TestCase):
         with patch.object(_signed, "verify", side_effect=Unsupported("bad coupling")):
             ordinary = mosaic.calculate(a, self.net)
             self.assertNotIn("symmetry_method", ordinary.metadata)
+            self.assertEqual(ordinary.metadata["cuda_route"], "split")
+            self.assertNotIn("optimization_reason", ordinary.metadata)
             self.assertEqual(ordinary.metadata["engine"], "gpu-mace")
             check(ordinary, auto, mask=False, extended=True)
         planner = _build.Planner(self.net, "auto", None, None)
@@ -165,7 +167,15 @@ class SignedCUDA(unittest.TestCase):
         a.positions[1, 0] = np.nextafter(a.positions[1, 0], np.inf)
         c = mosaic.Crystal.from_ase(a)
         q = planner.prepare(self.net._support(c), crystal=c)
-        self.assertIsNone(q.density)
+        # One changed x coordinate breaks every operation reversing x.
+        # The independent y and z reflections still act exactly.
+        self.assertIsInstance(q.density, _signed.Plan)
+        g = q.density.layout.g
+        self.assertEqual(g.order, 4)
+        self.assertTrue(np.all(g.Q[:, 0, 0] == 1))
+        with patch.object(_signed, "choose", return_value=None):
+            reference = mosaic.calculate(a, self.net)
+        check(reference, mosaic.calculate(a, self.net), mask=False, extended=True)
         self.assertEqual(q.details["engine"], "gpu-mace")
 
     def test_wrapped_perovskite_on_caller_stream(self):

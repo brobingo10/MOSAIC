@@ -1,5 +1,26 @@
 # Release notes
 
+## 1.0.0 · 2026-12-31
+
+- Reuse saved `mosaic.ifc/1` tables with the existing Python, CLI and
+  terminal workflows. JSON commands retain `mosaic.cli/1`.
+- Automatic CPU and CUDA planning checks the loaded operators, signed
+  images, device and workspace. Eligible SevenNet fits can now use the
+  same receiver optimizations as NequIP. Check the build report for the
+  selected method and any fallback.
+- Near Γ, tiny FP64 differences can change the sign of a translational
+  frequency. Signed differences exceeded 2 MHz in stress tests.
+  MOSAIC keeps negative frequencies and applies no acoustic correction.
+
+- Automatic CPU builds can use the MACE derivative split, grouped sites,
+  signed symmetry and NequIP fused scatter at any PyTorch thread count.
+  The optional C kernels can share PyTorch's GNU OpenMP runtime. Rebuild
+  the library when upgrading a source checkout.
+- Plans for these methods report the configured `cpu_threads`. Builds with
+  native contractions also report the largest team used in `native_threads`.
+  Overlapping FP64 builds share the temporary default dtype and restore it
+  after the last call.
+
 ## 0.7.6 · 2026-12-31
 
 - Load your own fits and templates from the terminal without typing a

@@ -1,8 +1,8 @@
 """One shared bond derivative and a streamed image lift for affine networks.
 
 Workers 04 and 11 provide the independent sender/dual construction and
-projection rules. The only architecture-specific functions below describe
-the two endpoints and the fixed-geometry input. No model hooks or patching.
+projection rules. Native semantics are supplied by the same endpoint
+contract as the CPU packed action.
 """
 
 from types import SimpleNamespace
@@ -10,8 +10,8 @@ from types import SimpleNamespace
 import torch
 from torch.autograd import grad
 
+from mosaic._accelerate import Unsupported, endpoints
 from mosaic._accelerate.joint import joint_geometry
-from mosaic._linear import _unbiased
 from mosaic._omat import ElementLinear
 
 from ._angular import AngularPlan
@@ -55,94 +55,44 @@ class FixedSkip:
 class Layer:
     """One approved native affine step. The receiver projection has no bias."""
 
-    def __init__(self, step):
+    def __init__(self, step, endpoint):
         self.step = step
-        if hasattr(step, "conv"):
-            c = step.conv
-            self.norm = getattr(c, "avg_num_neighbors_norm", None)
-            if not _unbiased(c.linear_1, c.linear_2) or (
-                self.norm is None and not hasattr(c, "scatter_norm_factor")
-            ):
-                raise Unavailable("unsupported NequIP endpoint")
-            scalar = getattr(c, "scatter_norm_factor", None)
-            self.scale = 1.0 if scalar is None else float(scalar)
-            self.up, self.down = c.linear_1, c.linear_2
-            self.skip = c.sc
-            if self.skip is not None:
-                try:
-                    ElementLinear(self.skip)
-                except ValueError as exc:
-                    raise Unavailable(str(exc)) from exc
-            self.radial = c.edge_mlp
-            self.pair = step.pair
-            self.residual = step.resnet
-            self.nequip = True
-            self.angular = AngularPlan(c.tp_scatter.tp)
-        else:
-            _, intro, up, con, down, out = step.block
-            if (
-                step.modal >= 0
-                or con.is_parallel
-                or type(intro).__name__ != "SelfConnectionLinearIntro"
-                or type(out).__name__ != "SelfConnectionOutro"
-                or not _unbiased(up.linear, down.linear, intro.linear)
-                or con.denominator.numel() != 1
-            ):
-                raise Unavailable("unsupported SevenNet endpoint")
-            self.denominator = con.denominator.detach()
-            self.up, self.post = up.linear, down.linear
-            self.down = self._seven
-            self.skip = intro.linear
-            self.radial = con.weight_nn
-            self.pair = None
-            self.residual = False
-            self.nequip = False
-            self.angular = AngularPlan(con.convolution)
-
-    def _seven(self, t):
-        return self.post(t / self.denominator)
+        self.endpoint = op = endpoint
+        if op.up_tail or op.down_tail or getattr(step, "modal", -1) >= 0:
+            raise Unavailable("constant suffixes require the native primal")
+        if op.attribute_skip:
+            # Only the learned-attribute convention has CUDA qualification.
+            if op.embed is None:
+                raise Unavailable("unqualified elemental CUDA skip")
+            try:
+                ElementLinear(op.skip)
+            except ValueError as exc:
+                raise Unavailable(str(exc)) from exc
+        self.up, self.post, self.down = op.up, op.down, op.project
+        self.skip, self.attribute_skip = op.skip, op.attribute_skip
+        self.radial, self.pair, self.residual = op.radial, op.pair, op.residual
+        self.angular = AngularPlan(op.tp)
 
     def lift(self, x, src=None):
         out = self.up(x)
-        if not self.nequip:
-            return out
-        if self.norm is None:
-            return out * self.scale
-        # NequIP normalizes the projected sender before the scatter.
-        # Bond leaves use one row per source occurrence. Image tangents
-        # have a separate direction axis behind each primitive site.
-        return out * (self.scale[src] if src is not None else self.scale[:, None, :])
-
-    def local(self, x, attrs):
-        if self.skip is None:
-            return None
-        return self.skip(x, attrs) if self.nequip else self.skip(x)
-
-    def features(self, types, link, r):
-        if self.nequip:
-            attrs = self.step.embed({"atom_types": types})["node_attrs"]
-            data = {"atom_types": types, "edge_index": link, "edge_vectors": r, "node_attrs": attrs}
-            for layer in self.step.basis:
-                data = layer(data)
-            return data, attrs, data["edge_attrs"], data["edge_embedding"]
-        embed, _, _, con, _, _ = self.step.block
-        data = embed({"edge_index": link, "edge_vec": r})
-        return data, None, data[con.key_filter], data[con.key_weight_input]
+        if self.endpoint.norm is not None:
+            # A bond has one row per sender occurrence. Image tangents
+            # have a separate direction axis after each primitive site.
+            return out * (self.scale[src] if src is not None else self.scale[:, None, :])
+        return out if self.scale == 1.0 else out * self.scale
 
 
 def prepare(b):
-    """Caller has already checked the operator layout, signature, species and graph."""
+    """Require one physical basis and independent linear actions at fixed geometry."""
     steps = b._message_steps()
-    first = steps[0]
-    if b.name == "nequip":
-        if any(tuple(v.basis) != tuple(first.basis) or v.embed is not first.embed for v in steps):
-            raise Unavailable("edge basis is not shared")
-    elif b.name == "sevennet":
-        if any(v.block[0] is not first.block[0] for v in steps):
-            raise Unavailable("edge basis is not shared")
-    else:
-        raise Unavailable("unqualified affine adapter")
-    return [Layer(s) for s in steps]
+    if not steps or len(steps) != b.depth:
+        raise Unavailable("incomplete affine steps")
+    try:
+        operations = [endpoints.angular(s) for s in steps]
+        endpoints.shared_basis(operations)
+    except Unsupported as exc:
+        raise Unavailable(str(exc)) from exc
+    return [Layer(s, op) for s, op in zip(steps, operations, strict=True)]
 
 
 @torch.enable_grad()
@@ -161,7 +111,9 @@ def tape(b, crystal, p, types, layers):
         positions[src] - positions[dst] - shift @ positions.new_tensor(crystal.cell)
     ).requires_grad_()
     link = torch.stack((dst, src))
-    data, attrs, angular, radial = layers[0].features(types, link, r)
+    first = layers[0].endpoint
+    data, attrs = first.features(types, link, r)
+    angular, radial = data[first.angular_key], data[first.radial_key]
     old = b._inputs(types)[0].detach()
     constant = []
     state = []
@@ -169,13 +121,10 @@ def tape(b, crystal, p, types, layers):
         old = old.detach().requires_grad_(i > 0)
         x = old[src].detach().requires_grad_(i > 0)
         w = op.radial(radial)
-        if op.nequip and op.norm is not None:
-            op.scale = op.norm({"atom_types": types, "node_features": r.new_ones(n, 1)})[
-                "node_features"
-            ]
+        op.scale = op.endpoint.normalize(types, r)
         m = op.angular.tp(op.lift(x, src), angular, w)
         z = op.down(m.new_zeros((n, m.size(1))).index_add_(0, dst, m))
-        skip = op.local(old, attrs)
+        skip = op.endpoint.local(old, attrs)
         if skip is not None:
             z = z + skip
         # This fresh leaf separates the nonlinear site VJP from the bond VJP.
@@ -274,7 +223,7 @@ def _push(lr, jet, images, prev, limit):
     if prev is not None:
         del x
         if op.skip is not None:
-            skip = FixedSkip(op.skip, jet.attrs) if op.nequip else op.skip
+            skip = FixedSkip(op.skip, jet.attrs) if op.attribute_skip else op.skip
             dz[:, : prev.size(1)].add_(skip(prev))
     return dz
 

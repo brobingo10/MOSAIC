@@ -64,6 +64,7 @@ def check(binary, folder):
     previous = write_program(folder, "0.7.5+local.2", "previous", 1)
     viewer = write_program(folder, "0.7.5+local.3", "viewer", 1)
     optimized = write_program(folder, "0.7.5+local.4", "optimized", 1)
+    stable = write_program(folder, "0.7.6", "stable", 1)
     archive = folder / "example.npz"
     archive.write_bytes(b"unused by the simulator")
     t = Session([binary, "--mosaic", cpu, archive, "--no-images"], folder)
@@ -89,6 +90,7 @@ def check(binary, folder):
         switch(previous, "cuda:0 · Research GPU 0")
         switch(viewer, "cuda:0 · Research GPU 0")
         switch(optimized, "cuda:0 · Research GPU 0")
+        switch(stable, "cuda:0 · Research GPU 0")
         switch(dual, "cuda:0 · Research GPU 0")
         t.send(RIGHT)
         t.wait("cuda:1 · Research GPU 1")
