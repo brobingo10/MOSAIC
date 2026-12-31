@@ -19,11 +19,11 @@ from zipfile import BadZipFile, ZipFile
 
 from ._bundle import MAX_HEADER as _HEADER
 from ._bundle import discover, read_json_object
-from ._mace_script import UnsupportedScript, script_config
+from ._mace_script import UnsupportedScript, head_metadata, script_config
 from ._nequip_metadata import legacy_script, legacy_state, nequip_npz
 from ._pickle_metadata import CONFIGS as _CONFIGS
 from ._pickle_metadata import WEIGHTS as _WEIGHTS
-from ._pickle_metadata import inspect_pickle, model_fields
+from ._pickle_metadata import inspect_pickle, model_fields, model_heads
 from ._registry import BACKENDS
 
 # Keep the trust catalog independent of optional packages.
@@ -179,13 +179,17 @@ def _header(stream, details):
                     "extra/model_type",
                 } <= entries.keys():
                     return "sevennet-deploy", {"sevennet"}
-                if script_config(archive) is not None:
+                if script := script_config(archive):
+                    if metadata := head_metadata(script[1].get("heads")):
+                        details["metadata"] = metadata
                     return "mace-torchscript", {"mace"}
                 return "torchscript", set()
             if "data.pkl" not in entries:
                 return "zip", set()
             with archive.open(entries["data.pkl"]) as metadata:
-                words, module, complete, nequip_training = inspect_pickle(metadata.read(_HEADER))
+                words, module, complete, nequip_training, heads = inspect_pickle(
+                    metadata.read(_HEADER)
+                )
     elif len(first) == 8 and 0 < (size := int.from_bytes(first, "little")) <= _HEADER:
         # The little-endian byte count can resemble a pickle protocol
         # marker (e.g. 640 = 0x0280). Test the complete length first.
@@ -205,6 +209,8 @@ def _header(stream, details):
             families.add(_weights_backend(spec))
             if spec.get("config"):
                 details["architecture"] = "embedded"
+                if families == {"mace"} and (meta := head_metadata(spec["config"].get("heads"))):
+                    details["metadata"] = meta
         return "safetensors", families
     elif first.startswith(b"{"):
         # Prophet stores a single JSON line followed by a torch.save archive.
@@ -220,11 +226,13 @@ def _header(stream, details):
             return "prophet-training", {"prophet"}
         return "unknown", set()
     elif first.startswith(b"\x80") and len(first) > 1 and 1 <= first[1] <= 5:
-        words, module, complete, nequip_training = inspect_pickle(stream.read(_HEADER))
+        words, module, complete, nequip_training, heads = inspect_pickle(stream.read(_HEADER))
     else:
         return "unknown", set()
 
     families = _fingerprints(words)
+    if families == {"mace"} and (meta := head_metadata(heads)):
+        details["metadata"] = meta
     if module:
         fmt = "torch-module"
     elif {"_modules", "_parameters"} <= words:
@@ -419,6 +427,8 @@ def identify(checkpoint=None, *, model=None):
             details["metadata"] = {"layout": "nequip-legacy-state"}
         if families == {"sevennet"}:
             _sevennet_details(names, details)
+        if families == {"mace"} and (meta := head_metadata(model_heads(checkpoint))):
+            details["metadata"] = meta
         return _diagnostics(
             {
                 "backend": next(iter(families)) if len(families) == 1 else None,
@@ -457,12 +467,16 @@ def identify(checkpoint=None, *, model=None):
         # Demangle only live class names, never arbitrary state or config keys.
         origin = re.sub(r"^<torch_package_[0-9]+>\.", "", cls.__module__)
         families = _fingerprints({origin + "." + cls.__name__})
+    details = {}
+    if families == {"mace"} and (meta := head_metadata(getattr(model, "heads", None))):
+        details["metadata"] = meta
     return _diagnostics(
         {
             "backend": next(iter(families)) if len(families) == 1 else None,
             "candidates": sorted(families),
             "format": "live",
             "requires_trust": False,
+            **details,
         }
     )
 

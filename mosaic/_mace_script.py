@@ -15,6 +15,33 @@ class UnsupportedScript(ValueError):
     """Explain an unsupported archive without claiming it can be reconstructed."""
 
 
+class HeadSelectionError(ValueError):
+    """The authorized runtime knows which MACE energy heads can be selected."""
+
+    def __init__(self, heads):
+        self.heads = list(heads)
+        super().__init__(f"choose exactly one MACE head from {self.heads}")
+
+
+def head_metadata(heads):
+    """Return ordered, unambiguous names for display. The loader checks the real model."""
+    if isinstance(heads, str):
+        # Older MACE exports wrote the repr of a list inside the JSON.
+        if len(heads) > 8192 or not heads.lstrip().startswith(("[", "(")):
+            return {}
+        try:
+            heads = ast.literal_eval(heads)
+        except (ValueError, TypeError, SyntaxError, RecursionError, OverflowError):
+            return {}
+    if not isinstance(heads, (list, tuple)) or not 1 <= len(heads) <= 256:
+        return {}
+    if not all(
+        isinstance(h, str) and h.strip() and len(h) <= 512 and h.isprintable() for h in heads
+    ) or len(set(heads)) != len(heads):
+        return {}
+    return {"heads": list(heads)}
+
+
 def script_config(archive):
     """Read bounded JSON only. Older exporters used a YAML suffix for JSON."""
     # A MACE module path permits checking alternative metadata names. It cannot

@@ -200,7 +200,9 @@ Use 'mosaic COMMAND --help' for examples and options.""",
             )
             sub.add_argument("--save", type=Path, help="write a new IFC archive only on success")
         selection = sub.add_argument_group("model-specific selections")
-        selection.add_argument("--head", help="MACE energy head")
+        selection.add_argument(
+            "--head", help="MACE energy head (see 'mosaic models info ID' for saved names)"
+        )
         selection.add_argument("--modal", help="SevenNet modality")
         selection.add_argument("--model-key", help="NequIP model key in a multi-model file")
         selection.add_argument(

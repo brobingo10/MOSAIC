@@ -34,13 +34,16 @@ if cmd[0]=="models":
         m.update(runtime="missing",missing_dependencies=["mace-torch"])
     if Path("private").exists():
         m.update(authorization="required",recognition="recognized",
-                 model_id="sha256:"+m["sha256"],display_name="my local fit")
+                 model_id="sha256:"+m["sha256"],display_name="my local fit",
+                 metadata={"heads":["pre-training","Default"]})
     if Path("changed").exists():
         m.update(sha256="a"*64)
 else:
     assert cmd[cmd.index("--device")+1]=="cuda:0"
     if Path("private").exists():
         r["model_id"]="sha256:"+r["sha256"]
+        assert [s for s in cmd if s.startswith("--head=")]==["--head=Default"]
+        r["variant"]={"head":"Default"}
         r.update(planned_engine="product", execution_kind="ordinary_cuda",
                  acceleration_status="fallback", fallback_reason="requires a single-head fit")
         assert cmd[cmd.index("--sha256")+1]==r["sha256"]
@@ -89,8 +92,13 @@ def replay(binary, d):
         t.wait("my local fit")
         t.wait("Local file")
         assert "SHA-256" not in t.content()
-        t.send(ENTER + ENTER)
+        t.send(ENTER)
+        t.wait("Choose a MACE energy head")
+        assert "pre-training" in t.content() and "Default" in t.content()
+        assert "Model default" not in t.content() and count("plan") == 0
+        t.send(DOWN + ENTER)
         t.wait("Enter Load model and plan")
+        assert "Default" in t.content()
         assert "Trusted pin" not in t.content() and "SHA-256" not in t.content()
         assert count("plan") == 0
         (d / "changed").touch()
@@ -113,6 +121,7 @@ def replay(binary, d):
         t.press()
         t.wait("Enter Build IFCs")
         assert count("plan") == 1 and count("build") == 0
+        assert "Default" in t.content()
         assert "PyTorch on GPU" in t.content() and "Optimization skipped" in t.content()
         assert "Fallback" not in t.content()
         (d / "changed").touch()
@@ -165,8 +174,9 @@ def replay(binary, d):
         t.wait("Signed symmetry")
         t.press()
         t.wait("IFC file saved")
+        t.wait("Split derivatives")
         assert "Actual engine" in t.content() and "gpu-mace" in t.content()
-        assert "Split derivatives" in t.content() and "Signed symmetry" not in t.content()
+        assert "Signed symmetry" not in t.content(), t.content()
         last = [c for c in calls() if c[0] in ("plan", "build")][-2:]
         assert last[0][2:] == last[1][3:] and count("build") == 1
         t.send(ENTER)

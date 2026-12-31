@@ -21,6 +21,9 @@ pub struct Devices {
 impl Backend {
     pub fn devices(&self, version: &str, io: &Progress) -> Result<Devices> {
         if version != env!("CARGO_PKG_VERSION")
+            && version != "1.0.0+local.1"
+            && version != "1.0.0"
+            && version != "0.7.6+local.1"
             && version != "0.7.6"
             && !matches!(version, "0.7.5+local.2" | "0.7.5+local.3" | "0.7.5+local.4")
         {

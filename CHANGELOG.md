@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.0.1 · 2027-01-01
+
+- Choose a MACE energy head in the terminal before planning. Changing
+  the selection requires a fresh plan. Single-head fits still work automatically.
+- Inspect saved names in model order with `mosaic models info ID` or
+  `mosaic.identify(path)`. Some fits require a trusted load to list heads.
+  See [model selection](docs/models.md#choose-a-mace-energy-head).
+
 ## 1.0.0 · 2026-12-31
 
 - Reuse saved `mosaic.ifc/1` tables with the existing Python, CLI and

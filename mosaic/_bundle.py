@@ -74,6 +74,7 @@ class Bundle:
         return copy
 
     def inspect(self):
+        from ._mace_script import head_metadata
         from ._nequip_metadata import legacy_state
         from .checkpoints import (
             _diagnostics,
@@ -90,6 +91,7 @@ class Bundle:
             families.update(_fingerprints(names))
             legacy = legacy_state(names)
         formats, hashes = set(), {}
+        head_lists = set()
         embedded = False
         for name in self.members:
             path = _member(self.directory, name)
@@ -98,6 +100,8 @@ class Bundle:
                     hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
                 continue
             info = _inspect_file(path)
+            if heads := info.get("metadata", {}).get("heads"):
+                head_lists.add(tuple(heads))
             legacy |= _legacy_weights(info)
             hashes[name] = info["sha256"]
             families.update(info["candidates"])
@@ -115,8 +119,14 @@ class Bundle:
             if "format" in cfg:
                 families.add(_weights_backend(cfg))
                 embedded |= bool(cfg.get("config"))
+                cfg = cfg.get("config", {})
             else:
                 embedded = True
+            if meta := head_metadata(cfg.get("heads")):
+                head_lists.add(tuple(meta["heads"]))
+        metadata = {"layout": "nequip-legacy-state"} if legacy else {}
+        if families == {"mace"} and len(head_lists) == 1:
+            metadata = {"heads": list(head_lists.pop())}
         raw = json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()
         digest = hashlib.sha256(b"mosaic.bundle/1\0" + raw).hexdigest()
         return _diagnostics(
@@ -132,7 +142,7 @@ class Bundle:
                 "weight_files": list(self.weights),
                 "members": hashes,
                 **({"architecture": "embedded"} if embedded else {}),
-                **({"metadata": {"layout": "nequip-legacy-state"}} if legacy else {}),
+                **({"metadata": metadata} if metadata else {}),
             }
         )
 

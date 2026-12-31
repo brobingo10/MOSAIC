@@ -172,10 +172,17 @@ class PolynomialProducts(Native):
 
         model, head = architecture(1)
         net = load_backend(model, head=head)
+        self.assertEqual(identify(model=model)["metadata"]["heads"], list(model.heads))
+        torch.save(model, self.path)
+        self.assertEqual(identify(self.path)["metadata"]["heads"], list(model.heads))
+        with self.assertRaisesRegex(ValueError, "choose exactly one MACE head") as error:
+            load_backend(self.path, trust_checkpoint=True)
+        self.assertEqual(error.exception.heads, list(model.heads))
         expected = calculate(self.crystal, net)
         config = convert_to_json_format(extract_config_mace_model(net.model))
         params = {"module." + k: v for k, v in model.state_dict().items()}
         torch.save({"state_dict": params, "config": config}, self.path)
+        self.assertEqual(identify(self.path)["metadata"]["heads"], list(model.heads))
         restored = load_backend(self.path, trust_checkpoint=True, head=head)
         self.assertEqual(restored.describe()["conversion"]["removed_prefix"], "module.")
         self.same(expected, calculate(self.crystal, restored))
@@ -185,6 +192,7 @@ class PolynomialProducts(Native):
             with self.subTest(metadata=name):
                 torch.jit.save(script, str(self.path), _extra_files={name: json.dumps(config)})
                 self.assertEqual(identify(self.path)["format"], "mace-torchscript")
+                self.assertEqual(identify(self.path)["metadata"]["heads"], list(model.heads))
                 restored = load_backend(self.path, trust_checkpoint=True, head=head)
                 conversion = restored.describe()["conversion"]
                 self.assertEqual(conversion["script_config"], name)

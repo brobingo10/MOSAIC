@@ -28,7 +28,7 @@ neither `-o` nor `--plot`, `bands` writes CSV to stdout. With either option
 it prints a short summary. The plot can be a PDF or SVG. File export works
 without a display.
 
-In the 1.0.0 terminal, choose SVG for interactive viewing.
+In the terminal, choose SVG for interactive viewing.
 Open a saved plot with `mosaic tui bands.svg` or press **o** in Results.
 Press **n** to save a full-resolution PNG beside the SVG, even if the
 terminal cannot show pictures. See the [viewer controls](../tui/README.md#display-and-files).

@@ -31,6 +31,9 @@ pub struct Backend {
 // Python installation supplies the model formats and settings it supports.
 const COMPATIBLE: &[&str] = &[
     env!("CARGO_PKG_VERSION"),
+    "1.0.0+local.1",
+    "1.0.0",
+    "0.7.6+local.1",
     "0.7.6",
     "0.7.5+local.4",
     "0.7.5+local.3",
@@ -89,6 +92,7 @@ pub struct Refusal {
     pub code: String,
     pub message: String,
     pub hint: String,
+    pub heads: Value,
 }
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -96,6 +100,31 @@ impl std::fmt::Display for Refusal {
     }
 }
 impl std::error::Error for Refusal {}
+
+// Released 1.0.0 CLIs only report available heads in the error from a
+// requested load. Accept a complete list of plain quoted names. Never
+// interpret Python escapes or take a partial match from a diagnostic.
+fn legacy_heads(message: &str) -> Option<Value> {
+    let mut rest = message
+        .strip_prefix("choose exactly one MACE head from [")?
+        .strip_suffix(']')?;
+    let mut heads = Vec::new();
+    loop {
+        let quote = rest.chars().next()?;
+        if !matches!(quote, '\'' | '"') || heads.len() >= 256 {
+            return None;
+        }
+        let (name, suffix) = rest[1..].split_once(quote)?;
+        if name.contains('\\') || name.len() > 2048 {
+            return None;
+        }
+        heads.push(Value::String(name.into()));
+        if suffix.is_empty() {
+            return Some(Value::Array(heads));
+        }
+        rest = suffix.strip_prefix(", ")?;
+    }
+}
 
 pub fn decode(op: &str, status: i32, stdout: &str) -> Result<Value> {
     let mut doc: Value = serde_json::from_str(stdout).with_context(|| {
@@ -123,6 +152,13 @@ pub fn decode(op: &str, status: i32, stdout: &str) -> Result<Value> {
                 code: code.into(),
                 message: message.into(),
                 hint: hint.into(),
+                heads: match err.get("heads") {
+                    Some(heads) => heads.clone(),
+                    None if matches!(op, "plan" | "build") && code == "invalid_argument" => {
+                        legacy_heads(message).unwrap_or(Value::Null)
+                    }
+                    None => Value::Null,
+                },
             }
             .into());
         }
@@ -418,6 +454,9 @@ mod tests {
     #[test]
     fn keeps_previous_cli_environments_available() {
         for version in [
+            "1.0.0+local.1",
+            "1.0.0",
+            "0.7.6+local.1",
             "0.7.6",
             "0.7.5+local.4",
             "0.7.5",
@@ -431,6 +470,28 @@ mod tests {
         assert!(!COMPATIBLE.contains(&"0.7.1"));
     }
 
+    #[test]
+    fn released_head_refusal_is_data_only() {
+        let response = serde_json::json!({
+            "schema":"mosaic.cli/1", "command":"plan", "ok":false, "result":null,
+            "error":{"code":"invalid_argument", "hint":"See 'mosaic plan --help'.",
+                "message":"choose exactly one MACE head from ['pt_head', 'Default']"}
+        });
+        let error = decode("plan", 2, &response.to_string()).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<Refusal>().unwrap().heads,
+            serde_json::json!(["pt_head", "Default"])
+        );
+        assert_eq!(
+            legacy_heads("choose exactly one MACE head from ['A, B', \"O'Brien\"]"),
+            Some(serde_json::json!(["A, B", "O'Brien"]))
+        );
+        for malformed in ["['a', other()]", "['a'] more", "['a', 'b'", "['a\\nb']"] {
+            assert!(
+                legacy_heads(&format!("choose exactly one MACE head from {malformed}")).is_none()
+            );
+        }
+    }
     #[test]
     fn release_contract() {
         for file in fs::read_dir("tests/fixtures").unwrap() {

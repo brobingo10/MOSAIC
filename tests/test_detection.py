@@ -160,6 +160,96 @@ class Detection(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Multiple TorchScript"):
             entry.load()
 
+    def test_mace_head_names_are_ordered_and_non_executing(self):
+        from mosaic import models
+
+        marker = self.file.with_name("executed")
+        names = ["transfer 2", "Default", "a,b", "O'Brien"]
+        config = {"interaction_cls": "Residual", "MLP_irreps": "16x0e"}
+        for raw in (names, repr(names), repr(tuple(names))):
+            self._zip(
+                **{
+                    "constants.pkl": b"",
+                    "extra/config.yaml": json.dumps({**config, "heads": raw}),
+                }
+            )
+            self.assertEqual(identify(self.file)["metadata"]["heads"], names)
+            (entry,) = models.discover(self.file.parent)
+            self.assertEqual(entry.metadata["heads"], names)
+            with redirect_stdout(io.StringIO()) as out:
+                main(
+                    [
+                        "models",
+                        "info",
+                        entry.model_id,
+                        "--model-dir",
+                        str(self.file.parent),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(
+                json.loads(out.getvalue())["result"]["entry"]["metadata"]["heads"], names
+            )
+        for bad in (
+            ["same", "same"],
+            [],
+            ["good", 2],
+            ["line\nbreak"],
+            ["x" * 513],
+            f"[__import__('pathlib').Path({str(marker)!r}).touch()]",
+        ):
+            self._zip(
+                **{
+                    "constants.pkl": b"",
+                    "extra/config.json": json.dumps({**config, "heads": bad}),
+                }
+            )
+            info = identify(self.file)
+            self.assertEqual(info["backend"], "mace")
+            self.assertNotIn("heads", info.get("metadata", {}))
+        self.assertFalse(marker.exists())
+
+    def test_heads_come_from_the_model_constructor_only(self):
+        from mosaic import models
+
+        state = {"node_embedding.linear.weight": 1, "products.0.symmetric_contractions.a": 2}
+        names = ["high", "low"]
+        with patch.dict(os.environ, MOSAIC_TEST_MARKER=str(self.file.with_name("marker"))):
+            record = {
+                "state_dict": state,
+                "optimizer": {"heads": ["decoy"]},
+                "payload": _Probe(),
+                "hyper_parameters": {"model_kwargs": {"heads": names}},
+            }
+            for protocol in (2, 4, 5):
+                for value in (names, tuple(names)):
+                    record["hyper_parameters"]["model_kwargs"]["heads"] = value
+                    self._zip(**{"data.pkl": pickle.dumps(record, protocol=protocol)})
+                    self.assertEqual(identify(self.file)["metadata"]["heads"], names)
+                    self.assertEqual(identify(record)["metadata"]["heads"], names)
+            del record["hyper_parameters"]
+            self._zip(**{"data.pkl": pickle.dumps(record)})
+            self.assertNotIn("heads", identify(self.file).get("metadata", {}))
+            record.update(state_dict={"nequip.model.Fitted": 0}, config={"heads": names})
+            self._zip(**{"data.pkl": pickle.dumps(record)})
+            (entry,) = models.discover(self.file.parent)
+            self.assertEqual(entry.family, "nequip")
+            self.assertNotIn("heads", entry.metadata)
+            self.assertNotIn("--head", entry.selection_flags)
+            with self.assertRaisesRegex(ValueError, "head requires the mace backend"):
+                load_backend("nequip", checkpoint=self.file, head="low")
+        self.assertFalse(self.file.with_name("marker").exists())
+
+    def test_safetensors_and_bundle_head_metadata(self):
+        spec = {"format": "mosaic.weights/1", "backend": "mace", "config": {"heads": ["B", "A"]}}
+        header = json.dumps({"__metadata__": {"mosaic": json.dumps(spec)}}).encode()
+        path = self.file.with_name("model.safetensors")
+        path.write_bytes(len(header).to_bytes(8, "little") + header)
+        for checkpoint in (path, path.parent):
+            self.assertEqual(identify(checkpoint)["metadata"]["heads"], ["B", "A"])
+        path.with_name("config.json").write_text(json.dumps({"heads": ["A", "B"]}))
+        self.assertNotIn("heads", identify(path.parent).get("metadata", {}))
+
     def test_script_rejects_misleading_or_incomplete_configs(self):
         from mosaic import models
         from mosaic._bundle import MAX_HEADER

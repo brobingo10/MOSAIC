@@ -1,6 +1,6 @@
 """Read names and dictionary boundaries from a bounded torch.save header.
 
-Only literal strings and string-keyed dictionaries carry information here.
+Only literal strings, short string sequences and named dictionaries carry information here.
 Globals are *names*, never imported. Calls, tensors and object construction
 are opaque. No unpickler, persistent IDs, extension registry or storage reads.
 """
@@ -23,6 +23,25 @@ CONFIGS = ("config", "model_config", "model_args", "model_kwargs")
 
 class _Instance:
     module = False
+    heads = None
+
+
+def model_heads(record):
+    """Inspect only the native module state or a unique constructor accepted by _payload."""
+    if isinstance(record, _Instance) and record.module:
+        return record.heads
+    if not isinstance(record, Mapping):
+        return None
+    configs = []
+    for item in (record, record.get("model")):
+        if not isinstance(item, Mapping):
+            continue
+        for key in WEIGHTS:
+            module = item.get(key)
+            if isinstance(module, _Instance) and module.module:
+                return module.heads
+        configs.extend(cfg for _, cfg in constructors(item) if isinstance(cfg, Mapping) and cfg)
+    return configs[0].get("heads") if len(configs) == 1 else None
 
 
 def constructors(record):
@@ -90,7 +109,7 @@ def model_fields(record):
 
 def _record(stream, words):
     # Track the *shape* of the operand stack to distinguish keys from values.
-    # Never materialize tuples, lists, arrays, Python objects or byte strings.
+    # Retain only short sequences of literal strings, never arbitrary containers.
     stack, marks, memo = [], [], {}
     for op, arg, _ in pickletools.genops(stream):
         if len(stack) + len(memo) + len(marks) > 131072:
@@ -129,6 +148,30 @@ def _record(stream, words):
             value, state = stack[-2:]
             if isinstance(value, _Instance) and isinstance(state, dict):
                 value.module = {"_parameters", "_buffers", "_modules"} <= state.keys()
+                if value.module:
+                    value.heads = state.get("heads")
+        elif name in (
+            "EMPTY_LIST",
+            "LIST",
+            "APPEND",
+            "APPENDS",
+            "TUPLE",
+            "TUPLE1",
+            "TUPLE2",
+            "TUPLE3",
+        ):
+            # APPENDS can extend a memoized list in several batches. Invalidate
+            # the entire sequence on overflow or a non-string, including aliases.
+            append = name in ("APPEND", "APPENDS")
+            value = stack[start] if append else []
+            if isinstance(value, list):
+                first = start + int(append)
+                if len(value) + len(stack) - first > 256 or not all(
+                    isinstance(stack[i], str) for i in range(first, len(stack))
+                ):
+                    value[:] = [None]
+                else:
+                    value.extend(stack[first:])
         elif name == "REDUCE" and stack[-2] == "collections OrderedDict":
             value = {}
         elif name in ("EMPTY_DICT", "DICT", "SETITEM", "SETITEMS"):
@@ -144,7 +187,7 @@ def _record(stream, words):
 
 
 def inspect_pickle(data):
-    """Return names, module evidence, completeness and native Lightning evidence."""
+    """Return names, module evidence, completeness, Lightning evidence and head hints."""
     stream, words = io.BytesIO(data), set()
     try:
         # The old non-ZIP torch.save format prefixes three header pickles.
@@ -153,10 +196,11 @@ def inspect_pickle(data):
             if stream.tell() == len(data):
                 break
     except (ValueError, OverflowError, IndexError, KeyError, struct.error, AssertionError):
-        return words, False, False, False
+        return words, False, False, False, None
+    heads = model_heads(root)
     if isinstance(root, dict):
         fields = model_fields(root)
         if fields is not None:
-            return fields, False, True, nequip_training(root) is not None
-        return words, True, True, False
-    return words, isinstance(root, _Instance) and root.module, True, False
+            return fields, False, True, nequip_training(root) is not None, heads
+        return words, True, True, False, heads
+    return words, isinstance(root, _Instance) and root.module, True, False, heads

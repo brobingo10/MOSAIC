@@ -50,6 +50,7 @@ pub fn scan(
     Ok((folder, entries))
 }
 
+pub const HEAD: usize = 0;
 pub const CONFIG: usize = 4;
 pub const TEMPLATE: usize = 5;
 pub const VARIANTS: [(&str, &str); 6] = [
@@ -60,6 +61,28 @@ pub const VARIANTS: [(&str, &str); 6] = [
     ("--config", "JSON config"),
     ("--template", "Template"),
 ];
+
+// Never turn a malformed or partial list into a different set of choices.
+fn head_names(value: &Value) -> Vec<String> {
+    let Some(names) = value.as_array().filter(|a| a.len() <= 256) else {
+        return vec![];
+    };
+    let mut heads = Vec::with_capacity(names.len());
+    for name in names {
+        let Some(name) = name.as_str() else {
+            return vec![];
+        };
+        if name.trim().is_empty()
+            || name.chars().count() > 512
+            || crate::backend::clean(name) != name
+            || heads.iter().any(|h| h == name)
+        {
+            return vec![];
+        }
+        heads.push(name.to_owned());
+    }
+    heads
+}
 
 // These belong to one explicit plan. No user preferences or permissions
 // are saved, and the selected inputs are checked again before building.
@@ -90,22 +113,45 @@ pub struct Selection {
     pub device: String,
     pub acceleration: String,
     pub choices: [String; VARIANTS.len()],
+    pub heads: Vec<String>,
     pub output: PathBuf,
 }
 impl Selection {
     pub fn new(cell: PathBuf, folder: PathBuf, model: Value, output: PathBuf) -> Self {
-        Self {
+        let mut selection = Self {
             cell,
             folder,
             model,
             device: "cpu".into(),
             acceleration: "auto".into(),
             choices: Default::default(),
+            heads: Vec::new(),
             output,
+        };
+        selection.reset_heads();
+        selection
+    }
+    pub fn reset_heads(&mut self) {
+        if self.supports(HEAD) {
+            self.heads = head_names(&self.model["metadata"]["heads"]);
+            self.choices[HEAD].clear();
         }
+    }
+    pub fn runtime_heads(&mut self, value: &Value) -> bool {
+        let names = head_names(value);
+        if !self.supports(HEAD) || names.is_empty() {
+            return false;
+        }
+        self.heads = names;
+        self.choices[HEAD].clear();
+        true
+    }
+    pub fn needs_head(&self) -> bool {
+        self.heads.len() > 1 && !self.heads.contains(&self.choices[HEAD])
     }
     pub fn supports(&self, i: usize) -> bool {
         match i {
+            HEAD if self.model["family"] != "mace" => return false,
             CONFIG if !self.choices[TEMPLATE].is_empty() => return false,
             TEMPLATE if !self.choices[CONFIG].is_empty() => return false,
             _ => {}
@@ -123,6 +169,7 @@ impl Selection {
         ])
     }
     fn options(&self, inputs: &Inputs) -> Result<Vec<String>> {
+        ensure!(!self.needs_head(), "Choose a MACE energy head first.");
         let mut args = self.selector()?;
         args.extend([
             "--device".into(),
@@ -203,6 +250,12 @@ impl Selection {
             v["device"] == self.device,
             "Unexpected build device. Check the log."
         );
+        if self.supports(HEAD) && !self.choices[HEAD].is_empty() {
+            ensure!(
+                v["variant"]["head"] == self.choices[HEAD],
+                "Unexpected MACE energy head. Plan the build again."
+            );
+        }
         Ok(())
     }
     pub fn plan(self, env: Backend, io: &Progress) -> Result<Plan> {
@@ -367,6 +420,8 @@ mod tests {
         .unwrap();
         assert_eq!(p["memory"]["admission_bytes"], 144284057);
         assert_eq!(p["memory"]["output_bytes"], 86400);
+        assert!(s.check_report(&p, "planned_engine").is_err());
+        s.choices[HEAD] = p["variant"]["head"].as_str().unwrap().into();
         assert!(s.check_report(&p, "planned_engine").is_ok());
         assert!(s.check_report(&p, "actual_engine").is_err());
         assert!(s.check_report(&b, "actual_engine").is_ok());

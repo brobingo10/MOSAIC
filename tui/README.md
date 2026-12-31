@@ -3,7 +3,7 @@
 A Rust terminal interface for the installed MOSAIC CLI. The TUI
 delegates model selection, calculations and SVG/PDF export to MOSAIC.
 The native viewer opens plots and saves PNGs without invoking Python.
-The 1.0.0 terminal also works with MOSAIC 0.7.6, 0.7.5, 0.7.4, 0.7.3, 0.7.2 and
+This terminal also works with MOSAIC 1.0.0, 0.7.6, 0.7.5, 0.7.4, 0.7.3, 0.7.2 and
 0.7.2rc2. The selected installation determines which model formats and
 device settings are available.
 
@@ -85,8 +85,12 @@ For construction, select a separate environment with the model runtime.
 
 1. Scan the folder and choose a model. The folder defaults to
    `MOSAIC_MODEL_DIR`, then to MOSAIC's own default.
-2. Choose an energy head or other variant if needed. Press **i** for the
-   format and any missing inputs. For bare weights, enter the original
+2. For multi-head MACE fits, use **↑** and **↓** to highlight the energy
+   head and press **Enter**, or click a name. **Energy head** in the build
+   settings reopens the list. Use **←** and **→** to cycle through it.
+   Single-head fits use their only head. If the names are missing from the
+   inventory, leave the field blank to check at load time. Older CLI versions
+   may require typing the name. Press **i** for the format and any missing inputs. For bare weights, enter the original
    **JSON config** or a matching **Template**. Clear an entry with Ctrl+U
    and Enter to switch between them. Legacy NequIP weights need an unfrozen
    deployment from the same training setup.

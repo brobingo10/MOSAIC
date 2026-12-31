@@ -4,7 +4,7 @@ use crate::{
     backend::{Backend, Job, Progress, Refusal},
     devices::Devices,
     graphics,
-    models::{self, list, text, Plan, Selection, VARIANTS},
+    models::{self, list, text, Plan, Selection, HEAD, VARIANTS},
     picker::{absolute, Picker},
     picture,
 };
@@ -50,6 +50,7 @@ pub enum Action {
     Model,
     ModelInfo,
     Variant(usize),
+    PickHead(usize),
     BuildDevice,
     Acceleration,
     Destination,
@@ -429,6 +430,10 @@ impl App {
             Scan => "Scan model folder",
             Model => "Choose model",
             ModelInfo => "View model details",
+            PickHead(_) => "Use selected head",
+            Variant(HEAD) if self.selection.as_ref().is_some_and(|s| s.heads.len() > 1) => {
+                "Choose energy head"
+            }
             Variant(i) => return format!("Edit {}", VARIANTS[i].1.to_lowercase()),
             BuildDevice | Device if self.devices.manual() => "Enter device",
             BuildDevice | Device if !self.can_switch(a) => "View device details",
@@ -577,7 +582,7 @@ impl App {
                 let m = self.selection.as_ref().unwrap();
                 let mut options = vec![];
                 for i in 0..VARIANTS.len() {
-                    if m.supports(i) {
+                    if m.supports(i) && !(i == HEAD && m.heads.len() == 1) {
                         options.push(Variant(i));
                     }
                 }
@@ -907,6 +912,25 @@ impl App {
         let msg = refusal.map_or_else(|| e.to_string(), |r| r.message.clone());
         let lower = msg.to_lowercase();
         let build = matches!(a, PlanBuild | Build);
+        // Some weight-only files get their head names from a user-supplied
+        // architecture. Only an explicit load can supply those choices.
+        if build
+            && code == "invalid_argument"
+            && refusal.is_some_and(|r| {
+                self.selection
+                    .as_mut()
+                    .is_some_and(|s| s.runtime_heads(&r.heads))
+            })
+        {
+            self.invalidate();
+            self.show(Configure, PlanBuild);
+            if self.selection.as_ref().unwrap().needs_head() {
+                self.pick_head();
+            } else {
+                self.notice = "Using the model's only energy head. Plan the build again.".into();
+            }
+            return;
+        }
         let (body, fix) = if lower.contains("cannot launch")
             || lower.contains("expected mosaic")
             || a == Environment
@@ -1161,7 +1185,10 @@ impl App {
                                 "Choose an existing architecture file."
                             );
                         }
-                        m.choices[i] = v.into();
+                        if m.choices[i] != v {
+                            m.reset_heads();
+                            m.choices[i] = v.into();
+                        }
                     }
                     Variant(i) => m.choices[i] = v.into(),
                     Destination => {
@@ -1297,6 +1324,11 @@ impl App {
             {
                 selection.device = old.device.clone();
                 selection.choices = old.choices.clone();
+                if old.model["metadata"]["heads"] == selection.model["metadata"]["heads"] {
+                    selection.heads = old.heads.clone();
+                } else {
+                    selection.choices[HEAD].clear();
+                }
                 selection.acceleration = old.acceleration.clone();
                 if !old.output.exists() {
                     selection.output = old.output.clone();
@@ -1308,7 +1340,35 @@ impl App {
         }
         self.selection = Some(selection);
         self.show(Configure, PlanBuild);
+        if self.selection.as_ref().unwrap().needs_head() {
+            self.pick_head();
+        }
         Ok(())
+    }
+    fn pick_head(&mut self) {
+        let s = self.selection.as_ref().unwrap();
+        let selected = s
+            .heads
+            .iter()
+            .position(|h| h == &s.choices[HEAD])
+            .unwrap_or(0);
+        let choices = (0..s.heads.len()).map(PickHead).collect();
+        self.focus = Variant(HEAD);
+        self.panel(
+            "Choose a MACE energy head",
+            text(&s.model, "display_name").to_owned(),
+            choices,
+            false,
+        );
+        self.panels.last_mut().unwrap().selected = selected;
+    }
+
+    fn set_head(&mut self, i: usize) {
+        let s = self.selection.as_mut().unwrap();
+        if s.choices[HEAD] != s.heads[i] {
+            s.choices[HEAD] = s.heads[i].clone();
+            self.invalidate();
+        }
     }
     fn set_build_device(&mut self, id: String) {
         let m = self.selection.as_mut().unwrap();
@@ -1323,6 +1383,15 @@ impl App {
     }
     fn change(&mut self, a: Action, by: i32) {
         match a {
+            Variant(HEAD) => {
+                let s = self.selection.as_ref().unwrap();
+                let n = s.heads.len() as i32;
+                if n > 1 {
+                    let i = s.heads.iter().position(|h| h == &s.choices[HEAD]);
+                    let from = i.map_or(if by < 0 { 0 } else { -1 }, |i| i as i32);
+                    self.set_head((from + by).rem_euclid(n) as usize);
+                }
+            }
             Kind(m) => {
                 let next = if by == 0 {
                     m
@@ -1551,8 +1620,19 @@ impl App {
                     false,
                 );
             }
+            PickHead(i) => {
+                self.set_head(i);
+                self.show(Configure, PlanBuild);
+            }
+            Variant(HEAD) if self.selection.as_ref().unwrap().heads.len() > 1 => {
+                self.pick_head();
+            }
             PlanBuild => {
                 let s = self.selection.clone().unwrap();
+                if s.needs_head() {
+                    self.pick_head();
+                    return Ok(());
+                }
                 if s.model["architecture"] == "required"
                     && s.choices[models::CONFIG].is_empty()
                     && s.choices[models::TEMPLATE].is_empty()
@@ -1732,6 +1812,19 @@ impl App {
             return;
         }
         if let Some(p) = self.panels.last_mut() {
+            if matches!(p.choices.first(), Some(PickHead(_))) {
+                let by = match k.code {
+                    Up | Left | BackTab => -1,
+                    Down | Right | Tab => 1,
+                    PageUp => -10,
+                    PageDown => 10,
+                    Home => -1000,
+                    End => 1000,
+                    _ => return,
+                };
+                move_index(&mut p.selected, p.choices.len(), by);
+                return;
+            }
             match k.code {
                 Up | PageUp | Down | PageDown => {
                     let by = match k.code {
@@ -2222,6 +2315,81 @@ mod tests {
         .unwrap()
     }
     #[test]
+    fn choose_a_saved_head_and_change_it_without_loading() {
+        let mut a = dummy();
+        a.cell = Some("atoms".into());
+        a.folder = Some("fits".into());
+        a.entries = vec![json!({
+            "runtime":"installed", "recognition":"recognized", "family":"mace",
+            "model_id":"fit", "display_name":"Test fit", "sha256":"b".repeat(64),
+            "selection_flags":["--head"], "metadata":{"heads":["pt_head","Default","my fit"]}
+        })];
+        a.show(Models, Model);
+        a.choose_model().unwrap();
+        let (menu, layout) = render(&a, 80, 24);
+        assert!(
+            menu.contains("pt_head") && menu.contains("Default") && menu.contains("my fit"),
+            "{menu}"
+        );
+        assert_eq!(a.current(), PickHead(0));
+        key(&mut a, KeyCode::Esc);
+        assert_eq!(a.current(), Variant(HEAD));
+        a.activate(PlanBuild);
+        assert!(a.work.is_none() && a.editor.is_none());
+        key(&mut a, KeyCode::Down);
+        key(&mut a, KeyCode::Enter);
+        assert_eq!(a.current(), PlanBuild);
+        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "Default");
+        key(&mut a, KeyCode::Tab);
+        assert_eq!(a.current(), Variant(HEAD));
+        key(&mut a, KeyCode::Right);
+        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "my fit");
+        key(&mut a, KeyCode::Enter);
+        assert_eq!(a.current(), PickHead(2));
+        let row = (0..24)
+            .find(|&y| layout.target(4, y) == Some((PickHead(0), Some(0))))
+            .unwrap();
+        layout.click(&mut a, 4, row);
+        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "pt_head");
+        assert_eq!(a.current(), PlanBuild);
+        assert!(a.work.is_none() && a.editor.is_none());
+    }
+    #[test]
+    fn single_and_late_head_choices() {
+        let mut a = dummy();
+        a.cell = Some("atoms".into());
+        a.folder = Some("fits".into());
+        a.entries = vec![json!({
+            "runtime":"installed", "recognition":"recognized", "family":"mace",
+            "model_id":"fit", "sha256":"a".repeat(64), "selection_flags":["--head"],
+            "metadata":{"heads":["Only"]}
+        })];
+        a.show(Models, Model);
+        a.choose_model().unwrap();
+        assert_eq!(a.current(), PlanBuild);
+        assert!(!a.sections()[0].contains(&Variant(HEAD)));
+        assert!(render(&a, 80, 24).0.contains("Only"));
+
+        a.entries[0]["metadata"] = json!({});
+        a.entries[0]["model_id"] = json!("other");
+        a.show(Models, Model);
+        a.choose_model().unwrap();
+        let error = json!({"schema":"mosaic.cli/1","command":"plan","ok":false,"result":null,
+            "error":{"code":"invalid_argument","message":"choose","hint":"--head",
+                "heads":(0..45).map(|i| format!("readout {i}")).collect::<Vec<_>>()}});
+        a.failed(
+            PlanBuild,
+            crate::backend::decode("plan", 2, &error.to_string()).unwrap_err(),
+        );
+        assert_eq!(a.current(), PickHead(0));
+        key(&mut a, KeyCode::End);
+        assert_eq!(a.current(), PickHead(44));
+        assert!(render(&a, 80, 24).0.contains("readout 44"));
+        key(&mut a, KeyCode::Enter);
+        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "readout 44");
+        assert_eq!(a.current(), PlanBuild);
+    }
+    #[test]
     fn a_required_head_is_not_a_cuda_error() {
         let mut a = dummy();
         a.set_devices(inventory(1), true);
@@ -2239,6 +2407,7 @@ mod tests {
                 code: "invalid_argument".into(),
                 message: "choose exactly one MACE head from ['A', 'B']".into(),
                 hint: String::new(),
+                heads: Value::Null,
             }
             .into(),
         );
@@ -2252,6 +2421,7 @@ mod tests {
                 code: "ineligible".into(),
                 message: "unqualified GPU architecture or CUDA runtime".into(),
                 hint: String::new(),
+                heads: Value::Null,
             }
             .into(),
         );

@@ -8,6 +8,7 @@ from . import models
 from ._accelerate import Unsupported
 from ._cli_json import json_option
 from ._devices import ModelDeviceUnavailable
+from ._mace_script import HeadSelectionError, head_metadata
 from .checkpoints import _CheckpointError
 
 
@@ -55,6 +56,8 @@ def inventory(args):
             print(f"  {e.reason}")
         if e.architecture:
             print(f"  Architecture {e.architecture}")
+        if e.family == "mace" and e.metadata.get("heads"):
+            print("  Energy heads: " + ", ".join(repr(h) for h in e.metadata["heads"]))
         if e.missing_dependencies:
             print(f"  Missing {', '.join(e.missing_dependencies)}. Use extra {','.join(e.extras)}.")
             if "prophet-mlip" in e.missing_dependencies:
@@ -109,6 +112,13 @@ def show_selection(args, result):
 def _error(exc, command):
     code = "invalid_argument"
     hint = f"See 'mosaic {command} --help'."
+    if isinstance(exc, HeadSelectionError):
+        return {
+            "code": code,
+            "message": str(exc),
+            "hint": "Select one of these MACE energy heads with --head.",
+            **head_metadata(exc.heads),
+        }
     if isinstance(exc, models.SelectionError):
         code, hint = exc.code, "Check the directory and IDs with 'mosaic models list'."
     elif isinstance(exc, ModelDeviceUnavailable):

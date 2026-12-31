@@ -7,8 +7,9 @@ command, an interactive terminal, automatic band paths and PDF/SVG plots.
 
 ## Install and open the terminal
 
-**1.0.0** adds multithreaded CPU contractions and expands automatic
-CPU and CUDA selection for eligible MACE, NequIP and SevenNet fits.
+**1.0.1** lets you choose a MACE energy head in the terminal.
+Multithreaded CPU contractions and automatic
+CPU and CUDA selection remain available for eligible MACE, NequIP and SevenNet fits.
 See the [release notes](CHANGELOG.md) for changes and limitations.
 
 Use Python 3.11 or newer. Try the included La₂IrPt example without a model,
@@ -169,6 +170,10 @@ Check `architecture` and `reason` in `mosaic identify` or press
 usable constructor. The build settings show which inputs you can supply.
 **Unsupported** identifies a format or energy head that needs a different
 export. See [local model formats and recovery](docs/models.md#what-the-header-can-tell-you).
+
+For a multi-head MACE fit, [choose an energy head](docs/models.md#choose-a-mace-energy-head)
+from the terminal list with **↑** or **↓** and **Enter**. For scripts,
+use `--head NAME` or `head="NAME"`. Single-head fits need no selection.
 
 Older native MACE fits can load on CPU even if nested e3nn programs were
 saved on CUDA. MOSAIC preserves each saved neighbor average. Selected
@@ -427,7 +432,7 @@ preserves the original derivations, benchmark protocols and reference data.
 ### Citation
 
 [Seung-Bin Kwon](https://orcid.org/0009-0007-4870-3783) (2026).
-[*MOSAIC* (v1.0.0)](https://github.com/brobingo10/MOSAIC).
+[*MOSAIC* (v1.0.1)](https://github.com/brobingo10/MOSAIC).
 [Citation metadata](CITATION.cff)
 
 For development builds, cite the exact Git commit you used. Cite the underlying

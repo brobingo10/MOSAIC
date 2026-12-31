@@ -6,6 +6,7 @@ from importlib.metadata import version
 
 import torch
 
+from ._mace_script import HeadSelectionError
 from ._trained import TrainedBackend
 from ._weights import model_source, restore
 from .checkpoints import OMAT_MEDIUM, _CheckpointError
@@ -333,7 +334,7 @@ class MACE(TrainedBackend):
         if head is None and len(heads) == 1:
             head = heads[0]
         if heads.count(head) != 1:
-            raise ValueError(f"choose exactly one MACE head from {heads}")
+            raise HeadSelectionError(heads)
         self.head = head
         self.head_index = heads.index(head)
         self.cutoff = float(model.r_max)

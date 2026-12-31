@@ -152,9 +152,34 @@ older per-layer normalization values from the saved attributes and verifies
 the reconstructed tensors. Check the `conversion` record in `mosaic describe`
 for the metadata filename and any migrated attributes.
 
+### Choose a MACE energy head
+
+In the terminal, choose a multi-head MACE fit to see its saved heads in model
+order. Select a name with **↑** or **↓** and press **Enter**, or click the
+name. On **Build settings**, select **Energy head** to reopen the list or
+use **←** and **→** to change it. Changing heads requires a new plan.
+Single-head fits use their only head automatically.
+
+The selected head determines which energy function MOSAIC differentiates for
+forces and IFCs. Use the head for your intended training target. A name such
+as `Default` has no special priority. Head selection applies only to MACE.
+SevenNet uses `--modal` and NequIP uses `--model-key` where applicable.
+
+Use `mosaic models info ID` or `mosaic identify PATH` to inspect available
+names. In Python, read `mosaic.identify(path).get("metadata", {}).get("heads")`.
+Pass the exact name as `--head NAME` to both `plan` and `build`, or as
+`head="NAME"` to `mosaic.load_backend`.
+
+Some checkpoints only reveal their heads when a matching architecture or
+template is loaded. Leave the field blank and choose **Load model and plan**
+for a trusted fit. If a choice is needed, the terminal presents the names
+returned by the loader. With a 1.0.0 CLI, names appear only after an explicit
+load. If that CLI cannot report plain quoted names, enter the exact name
+from the model provider.
+
 ## Private fits and authorization
 
-In the **1.0.0 terminal**, choose your fit and press **Enter** on
+In the terminal, choose your fit and press **Enter** on
 **Load model and plan**. Add an original configuration or template only
 when the model needs it. No checksum entry or separate approval is required.
 Review the plan and choose **Build IFCs**. MOSAIC checks that the inputs

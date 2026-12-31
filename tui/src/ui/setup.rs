@@ -331,9 +331,14 @@ impl Canvas<'_, '_> {
             self.action(x + 22, b, w - 22, ModelInfo, "i", false);
         } else {
             let s = app.selection.as_ref().unwrap();
-            let n = app.sections()[0].len() as u16;
+            let n = app.sections()[0].len() as u16 + u16::from(s.heads.len() == 1);
             let interval = if t + n * 2 <= b - 2 { 2 } else { 1 };
             for (i, (_, label)) in VARIANTS.iter().enumerate() {
+                if i == HEAD && s.heads.len() == 1 {
+                    self.pair(x, t, w, col, label, &s.heads[0]);
+                    t += interval;
+                    continue;
+                }
                 if s.supports(i) {
                     self.field(
                         x - 1,
@@ -344,9 +349,11 @@ impl Canvas<'_, '_> {
                         label,
                         match i {
                             CONFIG | TEMPLATE => fallback(&s.choices[i], "Choose one file"),
+                            HEAD if s.heads.len() > 1 => fallback(&s.choices[i], "Select a head"),
+                            HEAD => fallback(&s.choices[i], "Auto on load"),
                             _ => fallback(&s.choices[i], "Model default"),
                         },
-                        false,
+                        i == HEAD && s.heads.len() > 1,
                     );
                     t += interval;
                 }

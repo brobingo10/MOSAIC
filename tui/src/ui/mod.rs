@@ -10,7 +10,7 @@ use crate::{
         Screen::*,
     },
     backend::clean,
-    models::{list, text, CONFIG, TEMPLATE, VARIANTS},
+    models::{list, text, CONFIG, HEAD, TEMPLATE, VARIANTS},
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -312,10 +312,10 @@ impl Canvas<'_, '_> {
     }
     #[allow(clippy::too_many_arguments)]
     fn row(&mut self, x: u16, y: u16, w: u16, a: Action, index: usize, label: &str, extra: &str) {
-        let current = if a == Files {
-            self.app.picker.index
-        } else {
-            self.app.model_index
+        let current = match a {
+            Files => self.app.picker.index,
+            PickHead(_) => self.app.panels.last().unwrap().selected,
+            _ => self.app.model_index,
         };
         let current = if self.app.editor.as_ref().is_some_and(|e| e.field == Filter) {
             0
@@ -558,7 +558,9 @@ impl Canvas<'_, '_> {
         } else {
             let act = a.current();
             items.push(("Enter", a.label(act), act));
-            if !a.panels.is_empty() {
+            if matches!(act, PickHead(_)) {
+                items.push(("↑↓", "Choose".into(), Back));
+            } else if !a.panels.is_empty() {
                 items.push(("↑↓", "Scroll".into(), Back));
                 if a.panels.last().unwrap().choices.len() > 1 {
                     items.push(("← →", "Choose".into(), Back));
@@ -654,6 +656,7 @@ impl Canvas<'_, '_> {
             Stem => "Base name for the CSV and optional figure",
             Variant(CONFIG) => "Original constructor JSON. Clear to switch to a template.",
             Variant(TEMPLATE) => "Matching native model or unfrozen deployment.",
+            Variant(HEAD) => "Leave blank to check the available heads when you load the model.",
             Variant(_) => "Leave blank for the model default.",
             _ => "Type to replace the selection. Use ← → to edit the existing text.",
         };
@@ -690,6 +693,50 @@ impl Canvas<'_, '_> {
                 .bold(),
         );
         self.rule(3, self.top + 1, w);
+        if matches!(app.current(), PickHead(_)) {
+            let s = app.selection.as_ref().unwrap();
+            let height = (self.bottom - self.top - 5) as usize;
+            let offset = p
+                .selected
+                .saturating_sub(height / 2)
+                .min(s.heads.len().saturating_sub(height));
+            self.right(
+                self.w - 3,
+                self.top,
+                18,
+                &format!("{} / {}", p.selected + 1, s.heads.len()),
+                self.t.muted,
+            );
+            self.dim(3, self.top + 2, w, &p.body);
+            for (i, head) in s.heads.iter().enumerate().skip(offset).take(height) {
+                let marker = if s.choices[HEAD] == *head {
+                    "Selected"
+                } else {
+                    ""
+                };
+                self.row(
+                    3,
+                    self.top + 4 + (i - offset) as u16,
+                    w,
+                    PickHead(i),
+                    i,
+                    head,
+                    marker,
+                );
+            }
+            let selected = &s.heads[p.selected];
+            if width(selected) + 12 > w {
+                self.dim(3, self.bottom, w, &tail(selected, w));
+            } else {
+                self.dim(
+                    3,
+                    self.bottom,
+                    w,
+                    "This choice sets the energy, forces and force constants.",
+                );
+            }
+            return;
+        }
         let body = app
             .work
             .as_ref()
