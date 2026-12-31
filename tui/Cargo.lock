@@ -588,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "mosaic-tui"
-version = "1.0.3+setup.1"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "base64",

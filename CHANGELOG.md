@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 1.0.4 · 2027-01-01
 
 - Save a model folder with `mosaic setup PATH` or **s** on the terminal folder screen.
 - Model commands and the terminal reuse matching Python environments. Setup
