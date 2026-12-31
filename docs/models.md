@@ -154,10 +154,10 @@ for the metadata filename and any migrated attributes.
 
 ### Choose a MACE energy head
 
-In the terminal, choose a multi-head MACE fit to see its saved heads in model
-order. Select a name with **↑** or **↓** and press **Enter**, or click the
-name. On **Build settings**, select **Energy head** to reopen the list or
-use **←** and **→** to change it. Changing heads requires a new plan.
+When a MACE fit lists multiple heads, **Build settings** starts on
+**Energy head**. Use **←** and **→** or click the arrows to cycle through
+names in model order. **Enter** advances to the next head. Press **Tab**
+to focus **Load model and plan**. Changing heads requires a new plan.
 Single-head fits use their only head automatically.
 
 The selected head determines which energy function MOSAIC differentiates for
@@ -172,10 +172,10 @@ Pass the exact name as `--head NAME` to both `plan` and `build`, or as
 
 Some checkpoints only reveal their heads when a matching architecture or
 template is loaded. Leave the field blank and choose **Load model and plan**
-for a trusted fit. If a choice is needed, the terminal presents the names
-returned by the loader. With a 1.0.0 CLI, names appear only after an explicit
-load. If that CLI cannot report plain quoted names, enter the exact name
-from the model provider.
+for a trusted fit. If a choice is needed, the terminal returns to the
+**Energy head** field with the available names. With a 1.0.0 CLI, names
+appear only after an explicit load. If that CLI cannot report plain quoted
+names, enter the exact name from the model provider.
 
 ## Private fits and authorization
 

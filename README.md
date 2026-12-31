@@ -7,7 +7,7 @@ command, an interactive terminal, automatic band paths and PDF/SVG plots.
 
 ## Install and open the terminal
 
-**1.0.1** lets you choose a MACE energy head in the terminal.
+**1.0.2** puts MACE energy head selection directly in **Build settings**.
 Multithreaded CPU contractions and automatic
 CPU and CUDA selection remain available for eligible MACE, NequIP and SevenNet fits.
 See the [release notes](CHANGELOG.md) for changes and limitations.
@@ -119,11 +119,14 @@ In an environment with your model runtime and MOSAIC installed, run
 mosaic tui --structure cell.extxyz --model-dir ./my-potentials
 ```
 
-Choose your fit and press **Enter** on **Load model and plan**. Select
-**Build IFCs** to save the force constants. Scanning only reads metadata
-and file contents. The terminal handles file identity automatically, even
-when a template is needed. Only load models and templates you trust, since
-some formats can run code.
+**Scan model folder** lists models in the folder and its subfolders without
+loading them. Choose a fit to open **Build settings**. For a multi-head
+MACE fit, use **←** or **→** on **Energy head**, then press **Tab**.
+
+Press **Enter** on **Load model and plan**. Review the plan before choosing
+**Build IFCs**. The terminal checks the identity of the model and any
+template automatically. Only load files you trust, since some formats can
+run code.
 
 Start a separate environment for each family. The following CPU workflow
 uses a **local** catalogued MACE-OMAT-0-medium file in `my-potentials/`.
@@ -171,9 +174,9 @@ usable constructor. The build settings show which inputs you can supply.
 **Unsupported** identifies a format or energy head that needs a different
 export. See [local model formats and recovery](docs/models.md#what-the-header-can-tell-you).
 
-For a multi-head MACE fit, [choose an energy head](docs/models.md#choose-a-mace-energy-head)
-from the terminal list with **↑** or **↓** and **Enter**. For scripts,
-use `--head NAME` or `head="NAME"`. Single-head fits need no selection.
+In scripts, [choose an energy head](docs/models.md#choose-a-mace-energy-head)
+for multi-head MACE fits with `--head NAME` or `head="NAME"`. Single-head
+fits need no selection.
 
 Older native MACE fits can load on CPU even if nested e3nn programs were
 saved on CUDA. MOSAIC preserves each saved neighbor average. Selected
@@ -432,7 +435,7 @@ preserves the original derivations, benchmark protocols and reference data.
 ### Citation
 
 [Seung-Bin Kwon](https://orcid.org/0009-0007-4870-3783) (2026).
-[*MOSAIC* (v1.0.1)](https://github.com/brobingo10/MOSAIC).
+[*MOSAIC* (v1.0.2)](https://github.com/brobingo10/MOSAIC).
 [Citation metadata](CITATION.cff)
 
 For development builds, cite the exact Git commit you used. Cite the underlying

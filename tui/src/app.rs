@@ -50,7 +50,6 @@ pub enum Action {
     Model,
     ModelInfo,
     Variant(usize),
-    PickHead(usize),
     BuildDevice,
     Acceleration,
     Destination,
@@ -427,12 +426,12 @@ impl App {
             Filter => "Filter files",
             Environment => "Change environment",
             Folder => "Change model folder",
+            Scan if self.screen == Models => "Rescan folder",
             Scan => "Scan model folder",
             Model => "Choose model",
             ModelInfo => "View model details",
-            PickHead(_) => "Use selected head",
             Variant(HEAD) if self.selection.as_ref().is_some_and(|s| s.heads.len() > 1) => {
-                "Choose energy head"
+                "Next energy head"
             }
             Variant(i) => return format!("Edit {}", VARIANTS[i].1.to_lowercase()),
             BuildDevice | Device if self.devices.manual() => "Enter device",
@@ -923,10 +922,8 @@ impl App {
             })
         {
             self.invalidate();
-            self.show(Configure, PlanBuild);
-            if self.selection.as_ref().unwrap().needs_head() {
-                self.pick_head();
-            } else {
+            self.show_build_settings();
+            if self.focus == PlanBuild {
                 self.notice = "Using the model's only energy head. Plan the build again.".into();
             }
             return;
@@ -1197,11 +1194,12 @@ impl App {
                     }
                     _ => unreachable!(),
                 }
-                if old != *m {
+                let changed = old != *m;
+                if changed {
                     self.invalidate();
                 }
-                self.show(Configure, PlanBuild);
-                if old != *self.selection.as_ref().unwrap() {
+                self.show_build_settings();
+                if changed && self.focus == PlanBuild {
                     self.notice = "Build settings changed. Plan the build again.".into();
                 }
             }
@@ -1339,28 +1337,16 @@ impl App {
             self.invalidate();
         }
         self.selection = Some(selection);
-        self.show(Configure, PlanBuild);
-        if self.selection.as_ref().unwrap().needs_head() {
-            self.pick_head();
-        }
+        self.show_build_settings();
         Ok(())
     }
-    fn pick_head(&mut self) {
-        let s = self.selection.as_ref().unwrap();
-        let selected = s
-            .heads
-            .iter()
-            .position(|h| h == &s.choices[HEAD])
-            .unwrap_or(0);
-        let choices = (0..s.heads.len()).map(PickHead).collect();
-        self.focus = Variant(HEAD);
-        self.panel(
-            "Choose a MACE energy head",
-            text(&s.model, "display_name").to_owned(),
-            choices,
-            false,
-        );
-        self.panels.last_mut().unwrap().selected = selected;
+    fn show_build_settings(&mut self) {
+        let focus = if self.selection.as_ref().unwrap().needs_head() {
+            Variant(HEAD)
+        } else {
+            PlanBuild
+        };
+        self.show(Configure, focus);
     }
 
     fn set_head(&mut self, i: usize) {
@@ -1387,8 +1373,9 @@ impl App {
                 let s = self.selection.as_ref().unwrap();
                 let n = s.heads.len() as i32;
                 if n > 1 {
-                    let i = s.heads.iter().position(|h| h == &s.choices[HEAD]);
-                    let from = i.map_or(if by < 0 { 0 } else { -1 }, |i| i as i32);
+                    let from = s
+                        .head_index()
+                        .map_or(if by < 0 { 0 } else { -1 }, |i| i as i32);
                     self.set_head((from + by).rem_euclid(n) as usize);
                 }
             }
@@ -1620,17 +1607,13 @@ impl App {
                     false,
                 );
             }
-            PickHead(i) => {
-                self.set_head(i);
-                self.show(Configure, PlanBuild);
-            }
             Variant(HEAD) if self.selection.as_ref().unwrap().heads.len() > 1 => {
-                self.pick_head();
+                self.change(a, 1);
             }
             PlanBuild => {
-                let s = self.selection.clone().unwrap();
+                let s = self.selection.as_ref().unwrap();
                 if s.needs_head() {
-                    self.pick_head();
+                    self.show(Configure, Variant(HEAD));
                     return Ok(());
                 }
                 if s.model["architecture"] == "required"
@@ -1647,6 +1630,7 @@ impl App {
                     }
                     return Ok(());
                 }
+                let s = s.clone();
                 self.start(PlanBuild, "Checking build settings", move |env, io| {
                     Ok(Done::Planned(s.plan(env, io)?))
                 });
@@ -1812,19 +1796,6 @@ impl App {
             return;
         }
         if let Some(p) = self.panels.last_mut() {
-            if matches!(p.choices.first(), Some(PickHead(_))) {
-                let by = match k.code {
-                    Up | Left | BackTab => -1,
-                    Down | Right | Tab => 1,
-                    PageUp => -10,
-                    PageDown => 10,
-                    Home => -1000,
-                    End => 1000,
-                    _ => return,
-                };
-                move_index(&mut p.selected, p.choices.len(), by);
-                return;
-            }
             match k.code {
                 Up | PageUp | Down | PageDown => {
                     let by = match k.code {
@@ -1924,6 +1895,14 @@ impl App {
                     move_index(&mut self.rank, self.run.as_ref().unwrap().modes(), by);
                 } else if self.focus == Files || self.focus == Model {
                     self.navigate(by, false);
+                } else if self.focus == Variant(HEAD)
+                    && !matches!(k.code, Up | Down)
+                    && self.selection.as_ref().unwrap().heads.len() > 1
+                {
+                    let s = self.selection.as_ref().unwrap();
+                    let mut i = s.head_index().unwrap_or(0);
+                    move_index(&mut i, s.heads.len(), by);
+                    self.set_head(i);
                 } else {
                     self.navigate(by.signum(), false);
                 }
@@ -2315,7 +2294,7 @@ mod tests {
         .unwrap()
     }
     #[test]
-    fn choose_a_saved_head_and_change_it_without_loading() {
+    fn choose_a_saved_head_in_build_settings_without_loading() {
         let mut a = dummy();
         a.cell = Some("atoms".into());
         a.folder = Some("fits".into());
@@ -2326,33 +2305,51 @@ mod tests {
         })];
         a.show(Models, Model);
         a.choose_model().unwrap();
-        let (menu, layout) = render(&a, 80, 24);
-        assert!(
-            menu.contains("pt_head") && menu.contains("Default") && menu.contains("my fit"),
-            "{menu}"
-        );
-        assert_eq!(a.current(), PickHead(0));
-        key(&mut a, KeyCode::Esc);
+        assert_eq!(a.screen, Configure);
         assert_eq!(a.current(), Variant(HEAD));
-        a.activate(PlanBuild);
-        assert!(a.work.is_none() && a.editor.is_none());
-        key(&mut a, KeyCode::Down);
-        key(&mut a, KeyCode::Enter);
-        assert_eq!(a.current(), PlanBuild);
-        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "Default");
+        assert!(a.panels.is_empty() && a.selection.as_ref().unwrap().needs_head());
+        for (w, h) in [(76, 23), (80, 24), (112, 34)] {
+            let view = render(&a, w, h).0;
+            for label in [
+                "Build settings",
+                "Energy head",
+                "Select a head",
+                "Load model and plan",
+            ] {
+                assert!(view.contains(label), "{view}");
+            }
+        }
         key(&mut a, KeyCode::Tab);
-        assert_eq!(a.current(), Variant(HEAD));
-        key(&mut a, KeyCode::Right);
-        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "my fit");
-        key(&mut a, KeyCode::Enter);
-        assert_eq!(a.current(), PickHead(2));
-        let row = (0..24)
-            .find(|&y| layout.target(4, y) == Some((PickHead(0), Some(0))))
-            .unwrap();
-        layout.click(&mut a, 4, row);
-        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "pt_head");
         assert_eq!(a.current(), PlanBuild);
-        assert!(a.work.is_none() && a.editor.is_none());
+        key(&mut a, KeyCode::Enter);
+        assert_eq!(a.current(), Variant(HEAD));
+        assert!(a.panels.is_empty() && a.work.is_none() && a.editor.is_none());
+        assert!(a.selection.as_ref().unwrap().choices[HEAD].is_empty());
+
+        key(&mut a, KeyCode::Right);
+        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "pt_head");
+        key(&mut a, KeyCode::Enter);
+        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "Default");
+        assert_eq!(a.current(), Variant(HEAD));
+        let (view, layout) = render(&a, 80, 24);
+        let (row, field) = view
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.contains("Energy head"))
+            .unwrap();
+        assert!(field.contains("Default") && field.contains("2/3"));
+        let left = field.chars().position(|c| c == '‹').unwrap();
+        layout.click(&mut a, left as u16, row as u16);
+        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "pt_head");
+        key(&mut a, KeyCode::Left);
+        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "my fit");
+        key(&mut a, KeyCode::Down);
+        assert_eq!(a.current(), BuildDevice);
+        key(&mut a, KeyCode::Tab);
+        assert_eq!(a.current(), PlanBuild);
+        assert!(a.panels.is_empty() && a.work.is_none() && a.editor.is_none());
+        key(&mut a, KeyCode::Esc);
+        assert_eq!(a.screen, Models);
     }
     #[test]
     fn single_and_late_head_choices() {
@@ -2381,12 +2378,17 @@ mod tests {
             PlanBuild,
             crate::backend::decode("plan", 2, &error.to_string()).unwrap_err(),
         );
-        assert_eq!(a.current(), PickHead(0));
+        assert_eq!(a.current(), Variant(HEAD));
+        assert!(a.panels.is_empty() && a.selection.as_ref().unwrap().needs_head());
         key(&mut a, KeyCode::End);
-        assert_eq!(a.current(), PickHead(44));
-        assert!(render(&a, 80, 24).0.contains("readout 44"));
-        key(&mut a, KeyCode::Enter);
+        let view = render(&a, 80, 24).0;
+        assert!(view.contains("Build settings") && view.contains("readout 44"));
         assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "readout 44");
+        key(&mut a, KeyCode::PageUp);
+        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "readout 34");
+        key(&mut a, KeyCode::Home);
+        assert_eq!(a.selection.as_ref().unwrap().choices[HEAD], "readout 0");
+        key(&mut a, KeyCode::Tab);
         assert_eq!(a.current(), PlanBuild);
     }
     #[test]

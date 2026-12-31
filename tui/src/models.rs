@@ -146,8 +146,11 @@ impl Selection {
         self.choices[HEAD].clear();
         true
     }
+    pub fn head_index(&self) -> Option<usize> {
+        self.heads.iter().position(|h| h == &self.choices[HEAD])
+    }
     pub fn needs_head(&self) -> bool {
-        self.heads.len() > 1 && !self.heads.contains(&self.choices[HEAD])
+        self.heads.len() > 1 && self.head_index().is_none()
     }
     pub fn supports(&self, i: usize) -> bool {
         match i {

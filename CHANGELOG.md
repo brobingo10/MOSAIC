@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.0.2 · 2027-01-01
+
+- Choose a MACE energy head directly in **Build settings** with **←** and **→**.
+  This also works when the model reports its heads only after loading.
+- **Rescan folder** refreshes the model list. Scanning never loads weights.
+
 ## 1.0.1 · 2027-01-01
 
 - Choose a MACE energy head in the terminal before planning. Changing

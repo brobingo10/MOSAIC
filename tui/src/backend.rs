@@ -31,6 +31,7 @@ pub struct Backend {
 // Python installation supplies the model formats and settings it supports.
 const COMPATIBLE: &[&str] = &[
     env!("CARGO_PKG_VERSION"),
+    "1.0.1",
     "1.0.0+local.1",
     "1.0.0",
     "0.7.6+local.1",
@@ -454,6 +455,7 @@ mod tests {
     #[test]
     fn keeps_previous_cli_environments_available() {
         for version in [
+            "1.0.1",
             "1.0.0+local.1",
             "1.0.0",
             "0.7.6+local.1",

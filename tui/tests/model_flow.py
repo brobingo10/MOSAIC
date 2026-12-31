@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from smoke import DOWN, ENTER, ESC, RIGHT, TAB, Session
+from smoke import DOWN, ENTER, ESC, LEFT, RIGHT, TAB, UP, Session
 
 REPLAY = r"""#!/usr/bin/env python3
 from pathlib import Path
@@ -82,6 +82,7 @@ def replay(binary, d):
         t.wait("Enter Scan model folder")
         t.send(ENTER)
         t.wait("Enter Choose model")
+        assert "Rescan folder" in t.content() and count("plan") == 0
         t.send(ENTER)
         t.wait("Model runtime missing")
         (d / "missing").unlink()
@@ -92,15 +93,18 @@ def replay(binary, d):
         t.wait("my local fit")
         t.wait("Local file")
         assert "SHA-256" not in t.content()
+        n = len(calls())
         t.send(ENTER)
-        t.wait("Choose a MACE energy head")
-        assert "pre-training" in t.content() and "Default" in t.content()
-        assert "Model default" not in t.content() and count("plan") == 0
-        t.send(DOWN + ENTER)
+        t.wait("Build settings")
+        t.wait("Select a head")
+        assert "Energy head" in t.content() and "Model default" not in t.content()
+        t.send(TAB + ENTER + RIGHT)
+        t.wait("pre-training")
+        t.send(RIGHT + TAB)
         t.wait("Enter Load model and plan")
         assert "Default" in t.content()
         assert "Trusted pin" not in t.content() and "SHA-256" not in t.content()
-        assert count("plan") == 0
+        assert len(calls()) == n
         (d / "changed").touch()
         t.press()
         t.wait("Model changed")
@@ -124,6 +128,12 @@ def replay(binary, d):
         assert "Default" in t.content()
         assert "PyTorch on GPU" in t.content() and "Optimization skipped" in t.content()
         assert "Fallback" not in t.content()
+        t.send("b" + UP + LEFT)
+        t.wait("Build settings changed")
+        assert "pre-training" in t.content() and count("plan") == 1
+        t.send(RIGHT + TAB + ENTER)
+        t.wait("Enter Build IFCs")
+        assert "Default" in t.content() and count("plan") == 2
         (d / "changed").touch()
         t.press()
         t.wait("Model changed")
@@ -148,7 +158,7 @@ def replay(binary, d):
         assert count("build") == 0
         t.send("b" + RIGHT)
         t.wait("Build settings changed")
-        t.send("\033[D" + TAB + ENTER)
+        t.send(LEFT + TAB + ENTER)
         t.wait("Enter Build IFCs")
         cell.write_text("new structure")
         t.press()

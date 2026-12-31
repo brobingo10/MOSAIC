@@ -172,13 +172,7 @@ impl Canvas<'_, '_> {
                 3,
                 y + 9,
                 self.w - 6,
-                "Check files and installed packages without loading weights.",
-            );
-            self.dim(
-                3,
-                y + 10,
-                self.w - 6,
-                "Choose one folder. MOSAIC also scans its subfolders.",
+                "List models in this folder and subfolders without loading them.",
             );
             self.action(3, b - 2, 30, Folder, "d", true);
             self.action(3, b, 28, Scan, "r", true);
@@ -331,6 +325,9 @@ impl Canvas<'_, '_> {
             self.action(x + 22, b, w - 22, ModelInfo, "i", false);
         } else {
             let s = app.selection.as_ref().unwrap();
+            let head = s
+                .head_index()
+                .map(|i| format!("{}  {}/{}", s.heads[i], i + 1, s.heads.len()));
             let n = app.sections()[0].len() as u16 + u16::from(s.heads.len() == 1);
             let interval = if t + n * 2 <= b - 2 { 2 } else { 1 };
             for (i, (_, label)) in VARIANTS.iter().enumerate() {
@@ -349,7 +346,7 @@ impl Canvas<'_, '_> {
                         label,
                         match i {
                             CONFIG | TEMPLATE => fallback(&s.choices[i], "Choose one file"),
-                            HEAD if s.heads.len() > 1 => fallback(&s.choices[i], "Select a head"),
+                            HEAD if s.heads.len() > 1 => head.as_deref().unwrap_or("Select a head"),
                             HEAD => fallback(&s.choices[i], "Auto on load"),
                             _ => fallback(&s.choices[i], "Model default"),
                         },

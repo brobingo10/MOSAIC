@@ -314,7 +314,6 @@ impl Canvas<'_, '_> {
     fn row(&mut self, x: u16, y: u16, w: u16, a: Action, index: usize, label: &str, extra: &str) {
         let current = match a {
             Files => self.app.picker.index,
-            PickHead(_) => self.app.panels.last().unwrap().selected,
             _ => self.app.model_index,
         };
         let current = if self.app.editor.as_ref().is_some_and(|e| e.field == Filter) {
@@ -558,9 +557,7 @@ impl Canvas<'_, '_> {
         } else {
             let act = a.current();
             items.push(("Enter", a.label(act), act));
-            if matches!(act, PickHead(_)) {
-                items.push(("↑↓", "Choose".into(), Back));
-            } else if !a.panels.is_empty() {
+            if !a.panels.is_empty() {
                 items.push(("↑↓", "Scroll".into(), Back));
                 if a.panels.last().unwrap().choices.len() > 1 {
                     items.push(("← →", "Choose".into(), Back));
@@ -693,50 +690,6 @@ impl Canvas<'_, '_> {
                 .bold(),
         );
         self.rule(3, self.top + 1, w);
-        if matches!(app.current(), PickHead(_)) {
-            let s = app.selection.as_ref().unwrap();
-            let height = (self.bottom - self.top - 5) as usize;
-            let offset = p
-                .selected
-                .saturating_sub(height / 2)
-                .min(s.heads.len().saturating_sub(height));
-            self.right(
-                self.w - 3,
-                self.top,
-                18,
-                &format!("{} / {}", p.selected + 1, s.heads.len()),
-                self.t.muted,
-            );
-            self.dim(3, self.top + 2, w, &p.body);
-            for (i, head) in s.heads.iter().enumerate().skip(offset).take(height) {
-                let marker = if s.choices[HEAD] == *head {
-                    "Selected"
-                } else {
-                    ""
-                };
-                self.row(
-                    3,
-                    self.top + 4 + (i - offset) as u16,
-                    w,
-                    PickHead(i),
-                    i,
-                    head,
-                    marker,
-                );
-            }
-            let selected = &s.heads[p.selected];
-            if width(selected) + 12 > w {
-                self.dim(3, self.bottom, w, &tail(selected, w));
-            } else {
-                self.dim(
-                    3,
-                    self.bottom,
-                    w,
-                    "This choice sets the energy, forces and force constants.",
-                );
-            }
-            return;
-        }
         let body = app
             .work
             .as_ref()
