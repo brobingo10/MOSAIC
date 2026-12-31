@@ -7,9 +7,9 @@ command, an interactive terminal, automatic band paths and PDF/SVG plots.
 
 ## Install and open the terminal
 
-**1.0.2** puts MACE energy head selection directly in **Build settings**.
-Multithreaded CPU contractions and automatic
-CPU and CUDA selection remain available for eligible MACE, NequIP and SevenNet fits.
+**1.0.3** can optimize eligible multi-head MACE fits on CPU and CUDA.
+Choose an energy head in **Build settings** or pass `--head NAME`.
+CUDA builds can also use a fixed SevenNet modality.
 See the [release notes](CHANGELOG.md) for changes and limitations.
 
 Use Python 3.11 or newer. Try the included La₂IrPt example without a model,
@@ -439,7 +439,7 @@ preserves the original derivations, benchmark protocols and reference data.
 ### Citation
 
 [Seung-Bin Kwon](https://orcid.org/0009-0007-4870-3783) (2026).
-[*MOSAIC* (v1.0.2)](https://github.com/brobingo10/MOSAIC).
+[*MOSAIC* (v1.0.3)](https://github.com/brobingo10/MOSAIC).
 [Citation metadata](CITATION.cff)
 
 For development builds, cite the exact Git commit you used. Cite the underlying

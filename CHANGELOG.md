@@ -1,11 +1,13 @@
 # Release notes
 
-## Unreleased
+## 1.0.3 · 2027-01-01
 
 - Eligible CPU and CUDA builds use the selected MACE head, including
   residual models without ZBL. CUDA also supports fixed SevenNet modalities.
 - Receiver planning checks both index formats against the available memory.
   Exact lattice reduction can recover a sheared cell with its original image labels.
+- TACE and TECE accept a neighbor limit when the full graph fits. Incremental
+  builds use the model's CUDA device and restore the caller's device.
 
 ## 1.0.2 · 2027-01-01
 
